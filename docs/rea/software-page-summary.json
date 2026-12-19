@@ -1,0 +1,96 @@
+{
+  "evidence_id": "ev_05a730e73c75803d158b8fa0b835ea1d3ac62d327b4e4d3386a03d9d7c0fa905",
+  "operation": "inspect_web_page",
+  "provider": {
+    "id": "rea-cdp-browser",
+    "name": "REA Chrome DevTools Protocol observation provider",
+    "version": "2"
+  },
+  "target": {
+    "target_id": "A833A050FAD6E09A00942FAC956D5392",
+    "type": "page",
+    "title": "Xboard",
+    "url": "http://tauri.localhost/",
+    "origin": "http://tauri.localhost",
+    "attached": false
+  },
+  "capture_window": {
+    "started_at": "2026-12-17T15:52:16.539Z",
+    "ended_at": "2026-12-17T15:52:17.320Z",
+    "observation_ms": 700
+  },
+  "completeness": {
+    "status": "policy_filtered",
+    "conditions": [
+      "attach_limited",
+      "policy_filtered"
+    ],
+    "policy_filtered_sections": [
+      "json_body_shapes",
+      "script_sources",
+      "scripts",
+      "websocket_shapes"
+    ],
+    "attach_limited_sections": [
+      "console_events",
+      "metadata",
+      "network_requests",
+      "websocket_connections",
+      "websocket_frames"
+    ],
+    "truncated_sections": [],
+    "unavailable_sections": [],
+    "excluded": [
+      {
+        "section": "json_body_shapes",
+        "reason": "not_approved",
+        "count": null
+      },
+      {
+        "section": "script_sources",
+        "reason": "not_approved",
+        "count": 44
+      },
+      {
+        "section": "scripts",
+        "reason": "unattributed_origin",
+        "count": 16
+      },
+      {
+        "section": "websocket_shapes",
+        "reason": "not_approved",
+        "count": null
+      }
+    ],
+    "dropped_events": {
+      "scripts": 0,
+      "network_requests": 0,
+      "console_events": 0,
+      "websocket_connections": 0,
+      "websocket_frames": 0,
+      "webmcp_tools": 0,
+      "timeline_events": 0,
+      "total": 0
+    }
+  },
+  "dom_total_nodes": 3115,
+  "accessibility_total_nodes": 1485,
+  "scripts_total": 44,
+  "resources_count": 50,
+  "storage_keys": [
+    "xb-desktop-id",
+    "xb-soft-modules-v1",
+    "xb-sidebar-ads-dismissed-v2",
+    "xb-theme",
+    "xb-last-dau-day",
+    "xb-onboarding-done-v1",
+    "xb-top-menu-v2",
+    "xb-cloud-quota-guest"
+  ],
+  "limitations": [
+    "Observation starts when REA attaches; prior network and console activity is unavailable.",
+    "Raw network headers, bodies, cookies, storage values, console objects, and WebSocket payloads are never retained; explicitly requested primitive console text is retained verbatim, while payload captures retain value-free shapes.",
+    "Source maps are reported only as declarative URLs and are not fetched.",
+    "URL-less scripts and console events without an allowed source URL are excluded because their origin cannot be proven."
+  ]
+}

@@ -1,0 +1,2978 @@
+[
+  {
+    "name": "热门工具",
+    "items": [
+      {
+        "title": "Loomy",
+        "desc": "桌面端 AI 智能体，每天免费5000积分！",
+        "url": "https://loomy.cgref.cn/s/ogewwjvep2",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Loomy-logo.png"
+      },
+      {
+        "title": "LibTV",
+        "desc": "专业AI视频创作平台，最便宜的 Seedance 2.5 ！",
+        "url": "https://libtv.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/libtv-icon.png"
+      },
+      {
+        "title": "Seko",
+        "desc": "首个创编一体的AI视频创作Agent",
+        "url": "https://seko.cgref.cn/s/1oe7lzgn23",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Seko-logo-1.png"
+      },
+      {
+        "title": "AiPPT",
+        "desc": "AI快速生成高质量PPT",
+        "url": "https://www.aippt.cn/?utm_type=Navweb&utm_source=ai-bot&utm_page=aippt&utm_plan=ppt&utm_unit=AIPPT&utm_keyword=50608",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/AiPPT-logo.png"
+      },
+      {
+        "title": "秘塔H3",
+        "desc": "0.09元/秒AI视频生成，无需会员，随用随充",
+        "url": "https://metaso.cn/minimax-h3/?s=aibot2",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/06/metaso-ai-search-icon.png"
+      },
+      {
+        "title": "蛙蛙写作",
+        "desc": "AI小说和内容创作工具",
+        "url": "https://wawawriter.cgref.cn/s/rpexm33k90",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/wawa-logo.png"
+      },
+      {
+        "title": "即梦AI",
+        "desc": "一站式AI视频、图片、数字人创作工具",
+        "url": "https://jimeng.jianying.com/ai-tool/home/?utm_medium=aitools&utm_source=aibot&utm_campaign=null&utm_content=hw_jm_aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/jimeng-logo-1.png"
+      },
+      {
+        "title": "美图设计室",
+        "desc": "AI图像创作和设计平台",
+        "url": "https://www.designkit.cn/?channel=10026",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/meitu-ai-ppt.jpg"
+      },
+      {
+        "title": "updream",
+        "desc": "专业级一站式 AI 视频创作平台",
+        "url": "https://updream.cgref.cn/s/1oe71vme23",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/updream-logo1.png"
+      },
+      {
+        "title": "AniShort",
+        "desc": "AI影视剧协同创作平台，重构短剧生产流程",
+        "url": "https://anishort.cgref.cn/s/2znrlqynr7",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/AniShort-logo.png"
+      },
+      {
+        "title": "办公小浣熊",
+        "desc": "专业 AI 办公智能体",
+        "url": "https://xiaohuanxiong.com/work/home?utm_source=blmay1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/office.xiaohuanxiong-website2.png"
+      },
+      {
+        "title": "妙呀",
+        "desc": "阿里潮玩AI平台，一站式潮玩创作",
+        "url": "https://www.miaoyaai.cn/activityDetail?activityId=431&sqm=miaoya.aibot.ls.pc",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/miaoyaai-website.png"
+      },
+      {
+        "title": "爆赞AI",
+        "desc": "一站式 AI 视频创作平台，海量爆款模板",
+        "url": "https://baozan.cgref.cn/s/20epwqokw1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/baozan.tv-logo.png"
+      },
+      {
+        "title": "熊猫简历",
+        "desc": "一站式 AI 简历制作平台",
+        "url": "https://pandaresume.cgref.cn/s/59ngmw5nr2",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/pandaresume-logo.png"
+      },
+      {
+        "title": "AdBuddy",
+        "desc": "AI 驱动的腾讯营销智能投放助手",
+        "url": "https://adbuddy.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/AdBuddy-logo.png"
+      },
+      {
+        "title": "BizPeel",
+        "desc": "AI 竞品调研与商业分析工具",
+        "url": "https://bizpeel.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/BizPeel-logo.png"
+      },
+      {
+        "title": "Teamily AI",
+        "desc": "人与智能体协作的 AI 原生即时通讯工具",
+        "url": "https://teamily.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Teamily-AI-logo.png"
+      },
+      {
+        "title": "Skillry",
+        "desc": "面向 AI Agent 的技能市场平台",
+        "url": "https://skillry.cgref.cn/s/rpex3m4e90",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Skillry-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI写作工具",
+    "items": [
+      {
+        "title": "蛙蛙写作",
+        "desc": "AI小说和内容创作工具",
+        "url": "https://wawawriter.cgref.cn/s/rpexm33k90",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/wawa-logo.png"
+      },
+      {
+        "title": "Loomy",
+        "desc": "全能AI写作、AI创作、AI文档处理",
+        "url": "https://ai-bot.cn/sites/73695.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Loomy-logo-2.png"
+      },
+      {
+        "title": "办公小浣熊",
+        "desc": "文案生成、AI知识库创作",
+        "url": "https://xiaohuanxiong.com/work/home?utm_source=blmay1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/sensetime-raccoon-code-icon.png"
+      },
+      {
+        "title": "笔灵AI写作",
+        "desc": "600+写作模板、AI一键生成论文/小说，论文降重降AI",
+        "url": "https://ibiling.cn/?from=ai-bot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/07/ibiling-icon.png"
+      },
+      {
+        "title": "Laper",
+        "desc": "AI 原生剧本创作工具",
+        "url": "https://laper.cgref.cn/s/zdkjqq8n1r",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/Laper-logo1.png"
+      },
+      {
+        "title": "讯飞绘文",
+        "desc": "AI批量原创，多平台矩阵号管理",
+        "url": "https://turbodesk.cgref.cn/s/1le05l8noq",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/turbodesk-logo.png"
+      },
+      {
+        "title": "笔灵AI小说",
+        "desc": "AI一键写全篇+爆文拆解，搞定大纲、素材，新手写作过稿神器！",
+        "url": "https://ibiling.cn/novel-workbench/?from=aibotnovel",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/09/biling-novel-logo.png"
+      },
+      {
+        "title": "沁言学术",
+        "desc": "AI科研写作平台，一站式文献管理",
+        "url": "https://qinyanai.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/qinyanai-logo.png"
+      },
+      {
+        "title": "切问学术",
+        "desc": "AI 科研学术写作智能体",
+        "url": "https://ai-bot.cn/sites/72406.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/qiewenpaper-logo.png"
+      },
+      {
+        "title": "稿易AI论文",
+        "desc": "AI论文写作助手，免费生成2000字大纲",
+        "url": "https://gaoyiai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/01/gaoyiai-logo.png"
+      },
+      {
+        "title": "千笔AI论文",
+        "desc": "全网首家论文无限改稿平台",
+        "url": "https://www.qianbixiezuo.com/?pic=g5DP",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/01/aipaperpass-icon.png"
+      },
+      {
+        "title": "66AI论文",
+        "desc": "高质量、低查重、低AIGC率的AI论文写作工具",
+        "url": "https://www.66paper.cn/AI_A2E1C09",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/66paper-logo.png"
+      },
+      {
+        "title": "剧云",
+        "desc": "免费 AI 智能中文剧本创作平台",
+        "url": "https://jucloud.cgref.cn/s/zdkj0xoe1r",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/jucloud-icon.png"
+      },
+      {
+        "title": "维普科创助手",
+        "desc": "维普的一站式AI科研服务平台",
+        "url": "https://super.cqvip.com/?invite=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/cqvip-icon.png"
+      },
+      {
+        "title": "笔目鱼",
+        "desc": "专业英文论文写作器",
+        "url": "https://www.bmysci.com/?channelCode=aibotad",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/06/bmysci-logo.png"
+      },
+      {
+        "title": "光速写作",
+        "desc": "AI写作、PPT生成工具，单篇最长15000字",
+        "url": "https://www.guangsuxie.com/static/college-write-web/home",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/01/guangsuxie-icon.png"
+      },
+      {
+        "title": "小鱼AI写作",
+        "desc": "一站式AI写作平台，一键生成高质量原创内容",
+        "url": "https://www.xiaoyuxiezuo.com/AI_A2E1C09",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/09/xiaoyuAI-logo.png"
+      },
+      {
+        "title": "墨问",
+        "desc": "专为创作者设计的AI笔记工具",
+        "url": "https://mowen.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/mowen-logo.png"
+      },
+      {
+        "title": "万能小in",
+        "desc": "3分钟4万字150+应用，只需标题，快速生成毕业论文",
+        "url": "https://xiaoin.com.cn/home/index?sharerUserId=1815301629231030274",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/05/xiaoin-logo-1.png"
+      },
+      {
+        "title": "标达人",
+        "desc": "AI标书智写工具，快速生成投标方案",
+        "url": "https://biaodaren.manaont.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/biaodaren-logo.png"
+      },
+      {
+        "title": "文优小助",
+        "desc": "AI 学术写作辅助工具",
+        "url": "https://wenyouxiaozhu.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/wenyouxiaozhu-logo.png"
+      },
+      {
+        "title": "排版小星",
+        "desc": "AI 智能排版工具，一键生成爆款图文",
+        "url": "https://paibanxiaoxing.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/paibanxiaoxing-logo.png"
+      },
+      {
+        "title": "新华妙笔",
+        "desc": "新华社推出的AI公文写作平台",
+        "url": "https://miaobi.xinhuaskl.com/?channel=shuzhi",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/xinhua-miaobi-icon.png"
+      },
+      {
+        "title": "丹青妙笔",
+        "desc": "专为体制内打造的AI公文写作工具",
+        "url": "https://www.danqingmiaobi.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/danqingmiaobi-icon.png"
+      },
+      {
+        "title": "FeelFish",
+        "desc": "专为小说创作者打造的 AI 写作 PC 客户端软件",
+        "url": "https://www.feelfish.com/?fr=aibot",
+        "icon": "https://cdn.feelfish.com/static/icon-fill.png"
+      },
+      {
+        "title": "Loomi",
+        "desc": "创作版Claude Code，AI原生写作工具",
+        "url": "https://loomi.live/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/Loomi-logo.png"
+      },
+      {
+        "title": "ReadPo",
+        "desc": "AI读写助手，支持内容聚合快速阅读并总结",
+        "url": "https://ai-bot.cn/readpo",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/12/ReadPo-logo.png"
+      },
+      {
+        "title": "落笔AI写作",
+        "desc": "专注于小说网文创作的AI写作工具",
+        "url": "https://luobi.net/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/luobi-icon.png"
+      },
+      {
+        "title": "创飞写作",
+        "desc": "新一代智能AIGC写作调度平台",
+        "url": "https://www.chuangfeiai.com/login?invitationCode=MV6433",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/chuangfeiai-icon.png"
+      },
+      {
+        "title": "超级小说家",
+        "desc": "专为网文作家和短剧编剧打造的AI创作助手",
+        "url": "https://www.36ma.com/?fr=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/SuperNovelist-icon1.png"
+      }
+    ]
+  },
+  {
+    "name": "AI图像工具",
+    "items": [
+      {
+        "title": "即梦",
+        "desc": "抖音旗下免费AI图片创作工具",
+        "url": "https://ai-bot.cn/sites/17772.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/jimeng-logo-1.png"
+      },
+      {
+        "title": "PixPix",
+        "desc": "聚合全球顶级 AI 模型的电商图创作平台",
+        "url": "https://ai-bot.cn/sites/82119.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/PixPix-icon.png"
+      },
+      {
+        "title": "稿定AI",
+        "desc": "一站式AI设计工具集，免费AI绘图、图片转AI绘画、AI抠图消除",
+        "url": "https://www.gaoding.art/utms/9f9e3162fb274b11810089a93ea547f1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/05/gaoding-design-icon.png"
+      },
+      {
+        "title": "阿贝智能",
+        "desc": "一站式AI绘本创作平台，副业变现必备",
+        "url": "https://abeiai.com/?r=133",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/abeiai-logo.jpg"
+      },
+      {
+        "title": "Midjourney",
+        "desc": "AI图像和插画生成工具",
+        "url": "https://www.midjourney.com/home",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/midjourney-icon.png"
+      },
+      {
+        "title": "Stable Diffusion",
+        "desc": "StabilityAI推出的文本到图像生成AI",
+        "url": "https://ai-bot.cn/sites/123.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/stability-ai-icon.png"
+      },
+      {
+        "title": "美图设计室",
+        "desc": "AI图像创作和设计平台",
+        "url": "https://ai-bot.cn/sites/2400.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/meitu-ai-ppt.jpg"
+      },
+      {
+        "title": "椒图AI",
+        "desc": "深度适配中文场景的AI图像工具",
+        "url": "https://ai-bot.cn/sites/61891.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/jiaotuai-logo.png"
+      },
+      {
+        "title": "RunningHub",
+        "desc": "基于云端ComfyUI的AI图像与视频创作平台",
+        "url": "https://www.runninghub.cn/?inviteCode=bemsxzdr",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/RunningHub-logo1.png"
+      },
+      {
+        "title": "可灵AI",
+        "desc": "快手推出的AI图像和视频创作平台",
+        "url": "https://app.klingai.com/cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/03/klingai-logo.png"
+      },
+      {
+        "title": "呜哩",
+        "desc": "阿里推出的AIGC创意生产力平台",
+        "url": "https://wuli.art/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/wuli.art-logo1.png"
+      },
+      {
+        "title": "insMind",
+        "desc": "稿定面向全球市场推出的AI图片编辑工具",
+        "url": "https://www.insmind.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/insMind-logo.png"
+      },
+      {
+        "title": "抠抠图",
+        "desc": "免费在线AI抠图工具，一键批量抠图",
+        "url": "https://ai-bot.cn/sites/70008.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/koukoutu-website.png"
+      },
+      {
+        "title": "135维视",
+        "desc": "AI生图、生视频工作流工具",
+        "url": "https://www.135editor.com/inspo/?source=aibot&track_id=40&hmmd=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/135editor-logo.png"
+      },
+      {
+        "title": "图改改",
+        "desc": "免费 AI 在线图片文字编辑工具，对话式AI编辑",
+        "url": "https://tugaigai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/tugaigai-logo.png"
+      },
+      {
+        "title": "Epixa",
+        "desc": "一站式 AI 图像创作聚合平台",
+        "url": "https://epixa.cn/?adtag=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Epixa-logo.png"
+      },
+      {
+        "title": "意流 eluai",
+        "desc": "面向电商商家、设计师和内容创作者的 AI 视觉创作平台",
+        "url": "https://eluai.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/eluai-logo.png"
+      },
+      {
+        "title": "改稿鸦",
+        "desc": "免费AI辅助图片编辑器",
+        "url": "https://lovepsai.com/?f=aigjj",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/lovepsai-logo.png"
+      },
+      {
+        "title": "SciDraw AI",
+        "desc": "AI 科研绘图平台，文字描述一键生成论文配图",
+        "url": "https://sci-draw.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/SciDraw-AI-logo.png"
+      },
+      {
+        "title": "千问创作",
+        "desc": "夸克团队推出的AI图像与视频创作平台",
+        "url": "https://ai-bot.cn/sites/63437.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/create.qianwen-logo.png"
+      },
+      {
+        "title": "AlphaVow",
+        "desc": "一站式 AI 批量图像处理工具",
+        "url": "https://alphavow.com/?ref=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/AlphaVow-logo.png"
+      },
+      {
+        "title": "ChatArt",
+        "desc": "一站式 AI 创作工具，聚合国内外主流 AI 模型",
+        "url": "https://www.chatartpro.com/tw/?utm_medium=link&utm_source=aibot&utm_campaign=FYTChatArt&utm_term=chatart20260825",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/ChatArt-website.png"
+      },
+      {
+        "title": "Krene",
+        "desc": "深耕游戏/影视美术创作领域的 AIGC 创作平台",
+        "url": "https://www.krene.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/Krene-website.png"
+      },
+      {
+        "title": "AI改图神器",
+        "desc": "AI在线图像编辑工具",
+        "url": "https://img.logosc.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/aidesigntools-logo.png"
+      },
+      {
+        "title": "米粿AI",
+        "desc": "懂画师的渐进式分层绘画助手，主攻日系二次元绘画",
+        "url": "https://miguo.ai?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/miguoai-icon.png"
+      },
+      {
+        "title": "咖图AI",
+        "desc": "AI图像设计平台，搭载NanoBanana Pro模型",
+        "url": "https://www.katuai.cn/?from=ai-bot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/katuai-icon.png"
+      },
+      {
+        "title": "视觉工厂",
+        "desc": "AI创作工具，支持AI生图和视频生成服务",
+        "url": "https://d.aijuh.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/d.aijuh-logo.png"
+      },
+      {
+        "title": "秒绘AI",
+        "desc": "一键生成爆款图文，免费发布小红书",
+        "url": "https://miaohuiai.cc/?from=ai-bot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/miaohuiai-icon.png"
+      },
+      {
+        "title": "妙话AI",
+        "desc": "专为内容创作者设计的创意图片生成工具",
+        "url": "https://imiaohua.com/?utm=r2254801",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/miaohua-icon.png"
+      },
+      {
+        "title": "炉米Lumi",
+        "desc": "字节跳动推出的AIGC图像创作平台",
+        "url": "https://ai-bot.cn/lumi",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/11/lumi-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI视频工具",
+    "items": [
+      {
+        "title": "LibTV",
+        "desc": "专业AI视频创作平台，最便宜的 Seedance 2.5 ！",
+        "url": "https://libtv.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/libtv-icon.png"
+      },
+      {
+        "title": "Seko",
+        "desc": "首个创编一体的AI视频创作Agent",
+        "url": "https://ai-bot.cn/sites/58360.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Seko-logo-1.png"
+      },
+      {
+        "title": "即梦AI",
+        "desc": "一站式AI视频、图片、数字人创作工具",
+        "url": "https://jimeng.jianying.com/ai-tool/home/?utm_medium=aitools&utm_source=aibot&utm_campaign=null&utm_content=hw_jm_aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/jimeng-logo-1.png"
+      },
+      {
+        "title": "updream",
+        "desc": "专业级一站式 AI 视频创作平台",
+        "url": "https://updream.cgref.cn/s/1oe71vme23",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/updream-logo1.png"
+      },
+      {
+        "title": "AniShort",
+        "desc": "AI影视剧协同创作平台，重构短剧生产流程",
+        "url": "https://anishort.cgref.cn/s/2znrlqynr7",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/AniShort-logo.png"
+      },
+      {
+        "title": "SoundView",
+        "desc": "讯飞推出的AI短视频智能创作平台",
+        "url": "https://soundviewai.cgref.cn/s/jgemgwwemy",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/12/SoundView-logo.jpg"
+      },
+      {
+        "title": "蛙蛙漫剧",
+        "desc": "AI小说-剧本-漫剧视频全链路生产",
+        "url": "https://wawawriter.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/wawa-video-create-website2.png"
+      },
+      {
+        "title": "PixTV",
+        "desc": "一站式 AI 多模态创作工具",
+        "url": "https://pixtv.cgref.cn/s/2znrdr6er7",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/PixTV-logo-2.png"
+      },
+      {
+        "title": "花生AI",
+        "desc": "B站推出的AI视频创作工具",
+        "url": "https://huasheng.cgref.cn/s/41evjv1ev8",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/huashengai-icon.png"
+      },
+      {
+        "title": "爆赞AI",
+        "desc": "一站式 AI 视频创作平台，海量爆款模板",
+        "url": "https://baozan.cgref.cn/s/20epwqokw1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/baozan.tv-logo.png"
+      },
+      {
+        "title": "白日梦",
+        "desc": "领先AI创作平台，可生成最长50分钟的视频",
+        "url": "https://aibrm.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/aibrm-icon.png"
+      },
+      {
+        "title": "VibeKnow",
+        "desc": "全球首个 AI 知识视频创作平台",
+        "url": "https://vibeknow.cgref.cn/s/3mnz07jeo1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/VibeKnow-logo.png"
+      },
+      {
+        "title": "蝉镜",
+        "desc": "AI数字人视频生成平台",
+        "url": "https://www.chanjing.cc/refc/?type=hzBuy&id=BEB41KJUj-n9rTc5kxR5WGKv6bdmvm_rv5Qpxs0XNFc",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/chanjing-icon.png"
+      },
+      {
+        "title": "立刻MV",
+        "desc": "一站式 AI 音乐视频（MV）创作工具",
+        "url": "https://lickmv.cgref.cn/s/qmnoyy3e29",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/LickMV-website.png"
+      },
+      {
+        "title": "Seedance",
+        "desc": "字节跳动 Seed 团队推出的多模态 AI 视频生成模型",
+        "url": "https://volcengine.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/Seed-icon.jpg"
+      },
+      {
+        "title": "可灵AI",
+        "desc": "快手推出的AI视频生成工具",
+        "url": "https://kling.kuaishou.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/03/klingai-logo.png"
+      },
+      {
+        "title": "Fotor",
+        "desc": "专业的商用和自媒体视频创作Agent",
+        "url": "https://www.fotor.com.cn/agent/?utm_source=CZQD&utm_medium=aibot&utm_campaign=%E5%9E%82%E7%9B%B4%E6%B8%A0%E9%81%93%E6%8E%A8%E5%B9%BF&_channel_track_key=8ydOUtRH",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Fotor-logo-2.png"
+      },
+      {
+        "title": "Pollo AI",
+        "desc": "一站式AI图像和视频创作平台",
+        "url": "https://fas.st/t/nFLHVC4T",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/Pollo-AI-logo.png"
+      },
+      {
+        "title": "Klap",
+        "desc": "AI 视频剪辑工具，长视频一键转短视频",
+        "url": "https://klap.app/?via=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Klap-logo.png"
+      },
+      {
+        "title": "Vivix",
+        "desc": "专注实时互动多模态模型的AI创作平台",
+        "url": "https://vivix.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/Vivix-logo.png"
+      },
+      {
+        "title": "立刻成片",
+        "desc": "AI 短视频生成工具，先声音后画面",
+        "url": "https://lickv.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/LickV-logo.png"
+      },
+      {
+        "title": "Higgsfield",
+        "desc": "AI视频生成工具，支持专业运镜效果",
+        "url": "https://higgsfield.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/Higgsfield-logo.png"
+      },
+      {
+        "title": "TapNow",
+        "desc": "AI视觉内容创作平台，提供多种预设工作流",
+        "url": "https://www.tapnow.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/TapNow-logo.png"
+      },
+      {
+        "title": "Pavo",
+        "desc": "Agnes AI 推出的AI短剧视频创作平台",
+        "url": "https://app.pavo-ai.work/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/Pavo-logo.png"
+      },
+      {
+        "title": "likli",
+        "desc": "可灵面向内容制作场景推出的 Agent 创作工作台",
+        "url": "https://likli.net/home/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/likli-logo.png"
+      },
+      {
+        "title": "Filmora.TV",
+        "desc": "TVC 创作新范式，创意到成片的一站式 AI 工作台",
+        "url": "https://tv.filmora.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Filmora.TV-logo.png"
+      },
+      {
+        "title": "EveryGen AI",
+        "desc": "集故事短片、商品广告、原创短视频与参考视频再创作于一体的 AI 创作工作室。",
+        "url": "https://everygen-ai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/EveryGen-AI-logo.png"
+      },
+      {
+        "title": "OnSolo",
+        "desc": "腾讯推出的AI原生短剧创作平台",
+        "url": "https://onsolo.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/OnSolo-logo1.png"
+      },
+      {
+        "title": "绘梦工坊AI",
+        "desc": "一站式AIGC创作引擎",
+        "url": "https://huimengi.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/huimengi-logo.png"
+      },
+      {
+        "title": "造剧",
+        "desc": "一站式 AI 短剧、AI 漫剧与 AI 视频制作平台",
+        "url": "https://zaoju.art/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/zaoju-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI办公工具",
+    "items": [
+      {
+        "title": "Loomy",
+        "desc": "免费一键生成PPT，每天领5000积分！",
+        "url": "https://ai-bot.cn/sites/73695.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Loomy-icon.png"
+      },
+      {
+        "title": "办公小浣熊",
+        "desc": "专业 AI 办公智能体",
+        "url": "https://xiaohuanxiong.com/work/home?utm_source=blmay1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/office.xiaohuanxiong-website2.png"
+      },
+      {
+        "title": "AiPPT",
+        "desc": "AI快速生成高质量PPT",
+        "url": "https://www.aippt.cn/?utm_type=Navweb&utm_source=ai-bot&utm_page=aippt&utm_plan=ppt&utm_unit=AIPPT&utm_keyword=50608",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/AiPPT-logo.png"
+      },
+      {
+        "title": "文多多AiPPT",
+        "desc": "AI一键生成PPT，支持AI配图和智能资料整合",
+        "url": "https://docmee.cn/?source=ai-bot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/09/wenduoduo-Logo.png"
+      },
+      {
+        "title": "千问AIPPT",
+        "desc": "阿里千问推出的AI PPT创作工具",
+        "url": "https://dis.chatdesks.cn/chatdesk/tyaibot.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/qianwenai-logo.png"
+      },
+      {
+        "title": "咔片PPT",
+        "desc": "AI PPT制作工具，设计美化全流程自动化",
+        "url": "https://cappt.cgref.cn/s/ogewxgrkp2",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/03/cappt-logo-1.png"
+      },
+      {
+        "title": "讯飞智文",
+        "desc": "一键生成PPT和Word",
+        "url": "https://zhiwen.cgref.cn/s/qyk4w5ln87",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/zhiwen.xfyun-website2.png"
+      },
+      {
+        "title": "博思AIPPT",
+        "desc": "PPT效率神器，AI一键生成PPT",
+        "url": "https://pptgo.cn/?utm_source=referrals&utm_content=aibot&_channel_track_key=LkU8aJjk",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/06/pptgo-icon.png"
+      },
+      {
+        "title": "iSlide AIPPT",
+        "desc": "AI一键设计精美PPT，只需一句标题",
+        "url": "https://islide.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/02/islide-icon.png"
+      },
+      {
+        "title": "二狗PPT",
+        "desc": "去 AI 味中式职场 PPT 生成工具",
+        "url": "https://2dogppt.cgref.cn/s/2znrpzoer7",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/2dogppt-logo.png"
+      },
+      {
+        "title": "稿定PPT",
+        "desc": "稿定推出的PPT模板资源库",
+        "url": "https://www.gaoding.com/utms/c2eb98df0bf24cd9a4b691b0e8d2914e",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/05/gaoding-design-icon.png"
+      },
+      {
+        "title": "Pi智能PPT",
+        "desc": "一键生成PPT，复制精美模板",
+        "url": "https://pi.deepvinci.tech/idea?share_token=CUFCN44CB6WIA",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/pi-logo.png"
+      },
+      {
+        "title": "笔格AIPPT",
+        "desc": "高效的AI PPT生成工具",
+        "url": "https://www.bigppt.cn/?hmmd=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/bigppt-icon.png"
+      },
+      {
+        "title": "百度文库AI助手",
+        "desc": "基于文心一言的一站式智能文档助手",
+        "url": "https://wenku.baidu.com/ndlaunch/browse/chat?fr=dist_wk_aiasis&dist_source=kfpt-WD&utm_account=dist&keyword=PPT&searchFr=1&third_id=wkds_98a21f011a37f111f0855b83_400000159",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/baidu-wenku-website2.png"
+      },
+      {
+        "title": "Gamma",
+        "desc": "AI幻灯片演示生成工具",
+        "url": "https://try.gamma.app/dlp8wf0pq5r8",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/Gamma-logo-1-1.png"
+      },
+      {
+        "title": "笔灵AIPPT",
+        "desc": "一键生成PPT和千字演讲稿",
+        "url": "https://ibiling.cn/ppt-zone?from=aibotaippt",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/biling-aippt-logo.png"
+      },
+      {
+        "title": "AiPPT插件",
+        "desc": "AiPPT推出的AI PPT制作工具（插件版）",
+        "url": "https://aippt-plugin.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/aippt.plugin-logo.png"
+      },
+      {
+        "title": "Napkin",
+        "desc": "将文本内容快速转换成演示图像的AI办公工具",
+        "url": "https://www.napkin.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/Napkin-logo.png"
+      },
+      {
+        "title": "Swishy",
+        "desc": "AI 动态设计与动画生成平台",
+        "url": "https://www.swishy.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/Swishy-icon.png"
+      },
+      {
+        "title": "ChartGen",
+        "desc": "AI图表生成工具，快速生成专业图表",
+        "url": "https://chartgen.ai/zh-CN?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/chartgen_icon.png"
+      },
+      {
+        "title": "Diagrimo",
+        "desc": "Tenorshare AI推出的AI图表生成工具",
+        "url": "https://www.tenorshare.ai/zh-tw/diagrimo.html?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/Diagrimo-logo-1.png"
+      },
+      {
+        "title": "PicDoc",
+        "desc": "AI文本转图表工具，一键生成多种视觉图表",
+        "url": "https://www.picdoc.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/06/PicDoc-logo.png"
+      },
+      {
+        "title": "Kimi PPT助手",
+        "desc": "Kimi全新自研的PPT助手，一键生成PPT",
+        "url": "https://www.kimi.com/slides",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/05/kimi-ai-logo.png"
+      },
+      {
+        "title": "夸克PPT",
+        "desc": "夸克团队推出的AI PPT生成工具",
+        "url": "https://ppt.quark.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/11/quark-logo-1.png"
+      },
+      {
+        "title": "GAIPPT",
+        "desc": "AI智能美化PPT工具，上传PPT一键美化",
+        "url": "https://www.gaippt.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/11/GaiPPT-logo.png"
+      },
+      {
+        "title": "美图AI PPT",
+        "desc": "美图秀秀推出的免费在线AI生成PPT设计工具",
+        "url": "https://www.designkit.com/ppt/?channel=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/meitu-ai-ppt.jpg"
+      },
+      {
+        "title": "飞象老师",
+        "desc": "猿辅导推出的国内首个AI教学和备课工具",
+        "url": "https://www.feixianglaoshi.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/feixianglaoshi-icon.png"
+      },
+      {
+        "title": "一点PPT",
+        "desc": "一句话生成专业PPT，AI自动排版配图",
+        "url": "https://www.1dppt.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/yidianppt-icon1.png"
+      },
+      {
+        "title": "NarraLand",
+        "desc": "AI智能演示内容创作平台",
+        "url": "https://www.narraland.com?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/NarraLand-icon.png"
+      },
+      {
+        "title": "课灵 PPT",
+        "desc": "AI免费生成PPT课件",
+        "url": "https://www.classppt.cn/?utm_source=ai-bot.cn",
+        "icon": "https://www.classppt.cn/img/logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI聊天助手",
+    "items": [
+      {
+        "title": "豆包",
+        "desc": "新用户登录即可领30天免费体验套餐",
+        "url": "https://www.doubao.com/chat/?channel=hw_db_aibot&source=hw_db_aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/doubao-icon.png"
+      },
+      {
+        "title": "千问",
+        "desc": "全能AI助手，基于Qwen模型",
+        "url": "https://dis.chatdesks.cn/chatdesk/tyaibot.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/tongyi-logo.png"
+      },
+      {
+        "title": "DeepSeek",
+        "desc": "幻方量化推出的AI智能助手和开源大模型",
+        "url": "https://deepseek.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/deepseek-chat-icon.png"
+      },
+      {
+        "title": "ChatGPT",
+        "desc": "OpenAI 推出的AI聊天机器人",
+        "url": "https://chatgpt.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Chatgpt-logo.png"
+      },
+      {
+        "title": "Claude",
+        "desc": "Anthropic公司推出的对话式AI智能助手",
+        "url": "https://claude.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/Claude-website-2.png"
+      },
+      {
+        "title": "Gemini",
+        "desc": "Google推出的AI聊天对话机器人Gemini",
+        "url": "https://deepmind.google/technologies/gemini",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Gemini-logo.png"
+      },
+      {
+        "title": "Kimi智能助手",
+        "desc": "月之暗面推出的AI智能助手",
+        "url": "https://www.kimi.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/05/kimi-ai-logo.png"
+      },
+      {
+        "title": "Z.ai",
+        "desc": "智谱面向全球推出的AI模型体验平台",
+        "url": "https://z.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/Z.ai-logo.png"
+      },
+      {
+        "title": "腾讯元宝",
+        "desc": "腾讯推出的免费AI智能助手",
+        "url": "https://yuanbao.paluai.com/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/txyuanbao-website3.png"
+      },
+      {
+        "title": "Grok",
+        "desc": "马斯克旗下xAI推出的人工智能助手",
+        "url": "https://grok.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Grok-logo-2.png"
+      },
+      {
+        "title": "Duck.ai",
+        "desc": "DuckDuckGo 推出的免费 AI 聊天平台",
+        "url": "https://duck.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/duck.ai-logo.png"
+      },
+      {
+        "title": "Knocket",
+        "desc": "腾讯推出的轻量级智能 IM 接待系统",
+        "url": "https://knocket.trtc.io/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Knocket-logo.png"
+      },
+      {
+        "title": "MiniMax",
+        "desc": "MiniMax推出的AI智能问答助手",
+        "url": "https://chat.minimaxi.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/03/MiniMax-logo.png"
+      },
+      {
+        "title": "讯飞星火",
+        "desc": "AI智能助手，PPT生成、深度研究",
+        "url": "https://xinghuo.xfyun.cn/desk/?ch=xfxh-aigjtf01",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/xinghuo.xfyun-logo.png"
+      },
+      {
+        "title": "LongCat",
+        "desc": "美团推出的自研大模型AI对话平台",
+        "url": "https://longcat.chat/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/LongCat-icon.png"
+      },
+      {
+        "title": "文心一言",
+        "desc": "百度推出的基于文心大模型的AI智能助手",
+        "url": "https://wenxin.baidu.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/baidu-yiyan-icon.png"
+      },
+      {
+        "title": "智谱清言",
+        "desc": "智谱推出的全能AI助手",
+        "url": "https://chatglm.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/08/zhipu-ai-chatglm-icon.png"
+      },
+      {
+        "title": "逗逗AI",
+        "desc": "AI游戏陪玩，支持原神、黑神话、LOL！",
+        "url": "https://doudou.paluai.com/web_aitool",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/12/doudou-logo.png"
+      },
+      {
+        "title": "SealReply",
+        "desc": "免费的网站在线客服系统",
+        "url": "https://ai-bot.cn/sites/89731.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/SealReply-logo.png"
+      },
+      {
+        "title": "异见圆桌",
+        "desc": "AI圆桌，听见不同立场的声音",
+        "url": "https://www.yijian.chat/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/yijian-logo.png"
+      },
+      {
+        "title": "知达AI",
+        "desc": "专为教育全场景打造的AI智能助教",
+        "url": "https://www.zida.school/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/zhida-icon.png"
+      },
+      {
+        "title": "华为小艺",
+        "desc": "华为旗下小艺AI助手网页端，已接入DeepSeek-R1",
+        "url": "https://ai-bot.cn/huawei-xiaoyi",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/xiaoyi-huawei-logo.png"
+      },
+      {
+        "title": "Lorka AI",
+        "desc": "多模型 AI 聚合对话平台",
+        "url": "https://www.lorka.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/Lorka-AI-icon.png"
+      },
+      {
+        "title": "问小白",
+        "desc": "AI智能助手，支持DeepSeek满血版",
+        "url": "https://www.wenxiaobai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/04/wenxiaobai-logo-2.png"
+      },
+      {
+        "title": "百灵大模型",
+        "desc": "蚂蚁集团推出的 Ling-1T 大模型对话体验平台",
+        "url": "https://ling.tbox.cn/chat?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/10/ling-chat-icon.png"
+      },
+      {
+        "title": "书生大模型",
+        "desc": "上海人工智能实验室推出的系列AI模型",
+        "url": "https://ai-bot.cn/sites/53308.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/06/shusheng-logo.png"
+      },
+      {
+        "title": "阶跃AI",
+        "desc": "阶跃星辰推出的支持多模态的AI聊天机器人",
+        "url": "https://www.stepfun.com/chats/new?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/03/stepchat-icon.png"
+      },
+      {
+        "title": "百小医",
+        "desc": "百川智能推出的AI家庭医生平台",
+        "url": "https://ying.baichuan-ai.com/chat?from=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/yi.baichuan-logo.png"
+      },
+      {
+        "title": "天工AI",
+        "desc": "昆仑万维推出的AI智能助手",
+        "url": "https://www.tiangong.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/08/tiangong-ai-search-icon.png"
+      },
+      {
+        "title": "商量SenseChat",
+        "desc": "商汤科技推出的免费AI聊天助手",
+        "url": "https://chat.sensetime.com/wb/home?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/sensechat-new-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI智能体",
+    "items": [
+      {
+        "title": "Loomy",
+        "desc": "桌面端 AI 智能体，每天免费5000积分！",
+        "url": "https://loomy.cgref.cn/s/ogewwjvep2",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Loomy-logo.png"
+      },
+      {
+        "title": "Seko",
+        "desc": "首个创编一体的AI视频创作Agent",
+        "url": "https://seko.cgref.cn/s/1oe7lzgn23",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Seko-logo-1.png"
+      },
+      {
+        "title": "WorkBuddy",
+        "desc": "腾讯云推出的AI原生桌面智能体工作台",
+        "url": "https://dis.chatdesks.cn/workbuddy/?channel=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/WorkBuddy-logo.png"
+      },
+      {
+        "title": "豆包工作",
+        "desc": "工作新习惯，你说豆包干",
+        "url": "https://dis.csqixiang.cn/dbwork?channel=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/dbwork-logo.png"
+      },
+      {
+        "title": "爱派AiPy",
+        "desc": "本地Manus、国内能用、内网能用，开源免费",
+        "url": "https://aipyaipy.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/AiPy-website-2-1.png"
+      },
+      {
+        "title": "百度搭子",
+        "desc": "百度推出的桌面端 AI 智能体",
+        "url": "https://dumate.cn/download?track=1063479t&sub_track=02bh&dutoken=3.s%3A%2F%C2%A5%5EJD%24aiO4fnh%5E%25",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/DuMate-logo-2.png"
+      },
+      {
+        "title": "码上飞",
+        "desc": "一句话生成微信小程序、APP、H5网页",
+        "url": "https://ai-bot.cn/sites/60995.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/CodeFlying-icon-1.png"
+      },
+      {
+        "title": "ArkClaw",
+        "desc": "火山引擎推出的云端托管版OpenClaw服务",
+        "url": "https://volcengine.cgref.cn/aibottt",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/ArkClaw-icon.png"
+      },
+      {
+        "title": "超级麦吉",
+        "desc": "开源的企业级 AI Agent 协作平台",
+        "url": "https://letsmagic.cgref.cn/s/5ln12ygerw",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/letsmagic-logo.png"
+      },
+      {
+        "title": "Grok Bot",
+        "desc": "SpaceXAI 推出的个人专属 AI Agent",
+        "url": "https://x.ai/bot?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/grok-bot-icon.png"
+      },
+      {
+        "title": "DeepSeek Harness",
+        "desc": "DeepSeek 开源的 AI Agent 产品",
+        "url": "https://www.deepseek.com/harness/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/DeepSeek-Harness-website-3.png"
+      },
+      {
+        "title": "Muse",
+        "desc": "Meta 推出的个人 AI 智能体应用",
+        "url": "https://muse.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/Muse-logo.png"
+      },
+      {
+        "title": "Flowith",
+        "desc": "画布式AI智能体工具",
+        "url": "https://flowith.cgref.cn/s/rpe38l9n05",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/flowith-icon.png"
+      },
+      {
+        "title": "切问学术",
+        "desc": "FudanNLP团队推出的AI学术智能体",
+        "url": "https://qiewenpaper.cgref.cn/s/rpex7zvk90",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/qiewenpaper-logo.png"
+      },
+      {
+        "title": "椒图AI",
+        "desc": "深度适配中文场景的AI修图智能体",
+        "url": "https://www.jiaotuai.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/jiaotuai-logo.png"
+      },
+      {
+        "title": "Teamily AI",
+        "desc": "人与智能体协作的 AI 原生即时通讯工具",
+        "url": "https://teamily.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Teamily-AI-logo.png"
+      },
+      {
+        "title": "AirJelly",
+        "desc": "全球首个感知上下文的主动式智能体",
+        "url": "https://www.airjelly.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/AirJelly-logo.png"
+      },
+      {
+        "title": "元空AI Work",
+        "desc": "元空智能推出的 AI 办公平台",
+        "url": "https://www.yuankongai.com?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/yuankongai-work-logo.png"
+      },
+      {
+        "title": "AdBuddy",
+        "desc": "AI 驱动的腾讯营销智能投放助手",
+        "url": "https://adbuddy.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/AdBuddy-logo.png"
+      },
+      {
+        "title": "AIPRD",
+        "desc": "AI 产品需求工作台",
+        "url": "https://aiprd.zuoxue.com/go/i3QmU5aZ",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/aiprd-logo.png"
+      },
+      {
+        "title": "PatX知小寻",
+        "desc": "AI原生专利智能体",
+        "url": "https://www.aigrow.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/patx.aigrow-logo.png"
+      },
+      {
+        "title": "Tokeny",
+        "desc": "面向个人和小团队的桌面 AI 工作助手",
+        "url": "https://tokeny-ai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Tokeny-logo.png"
+      },
+      {
+        "title": "Rena览财",
+        "desc": "腾讯推出的个人股票分析 Agent",
+        "url": "https://rena.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/rena.qq-logo.png"
+      },
+      {
+        "title": "AStudio",
+        "desc": "科大讯飞推出的全场景 AI 生产力工作台",
+        "url": "https://agent.xfyun.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/AStudio-website.png"
+      },
+      {
+        "title": "OpenClaw",
+        "desc": "开源免费的个人 AI 助手",
+        "url": "https://clawd.bot/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/未命名18-26.png"
+      },
+      {
+        "title": "Tabbit",
+        "desc": "美团光年之外推出的AI原生浏览器",
+        "url": "https://www.tabbit.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/tabbit-icon.png"
+      },
+      {
+        "title": "TraeWork",
+        "desc": "字节跳动推出的 AI 原生工作台",
+        "url": "https://www.trae.cn/sem/?utm_source=advertising&utm_medium=aibot_ug_cpa&utm_term=hw_trae_aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/TRAE-logo.png"
+      },
+      {
+        "title": "元空AI Science",
+        "desc": "元空智能推出的通用科研智能实验台",
+        "url": "https://www.e2sci.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/yuankongai-work-logo.png"
+      },
+      {
+        "title": "百雀智能",
+        "desc": "AI外贸获客服务，按企业标准筛选并交付精准询盘",
+        "url": "https://www.larkagent.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/LarkAgent-AI-logo.png"
+      },
+      {
+        "title": "LightVela",
+        "desc": "腾讯推出的云端 AI Agent 托管平台",
+        "url": "https://lightvela.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/LightVela-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI编程工具",
+    "items": [
+      {
+        "title": "TRAE-AI编程",
+        "desc": "新用户注册赠2500积分，管理项目，也交付成果",
+        "url": "https://www.trae.cn/sem/?utm_source=advertising&utm_medium=aibot_ug_cpa&utm_term=hw_trae_aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/TRAE-logo.png"
+      },
+      {
+        "title": "码上飞",
+        "desc": "免费生成小程序/APP/网页，一句话生成任意应用",
+        "url": "https://ai-bot.cn/sites/60995.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/CodeFlying-icon-1.png"
+      },
+      {
+        "title": "Codex",
+        "desc": "OpenAI 推出的 AI 编程智能体",
+        "url": "https://openai.com/codex/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/Codex-logo.png"
+      },
+      {
+        "title": "Claude Code",
+        "desc": "Anthropic 推出的AI编程工具",
+        "url": "https://www.anthropic.com/claude-code?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Claude-Code-logo.png"
+      },
+      {
+        "title": "OpenCode",
+        "desc": "开源 AI 编程工具 ， Claude Code 最佳平替",
+        "url": "https://opencode.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/OpenCode-logo.png"
+      },
+      {
+        "title": "ZCode",
+        "desc": "智谱推出的轻量级AI IDE编程工具",
+        "url": "https://zcode-ai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/ZCode-logo.png"
+      },
+      {
+        "title": "Agent.Space",
+        "desc": "面向 AI 编程 Agent 的云端工作空间",
+        "url": "https://agentspace.cgref.cn/s/omkl2mve4d",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Agent.Space-logo.png"
+      },
+      {
+        "title": "Qoder",
+        "desc": "阿里巴巴推出的 AI Agentic 编程工具",
+        "url": "https://qoder.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Qoder-logo.png"
+      },
+      {
+        "title": "Kimi Code",
+        "desc": "Kimi 专为开发者推出的AI编程工具",
+        "url": "https://www.kimi.com/code?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Kimi-Code-logo.png"
+      },
+      {
+        "title": "Kilo Code",
+        "desc": "开源的 AI 编程扩展插件",
+        "url": "https://kilo.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/Kilo-Code-logo.png"
+      },
+      {
+        "title": "Google Antigravity",
+        "desc": "谷歌推出的 AI IDE 编程智能体",
+        "url": "https://antigravity.google/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/Google-Antigravity-logo.png"
+      },
+      {
+        "title": "Kiro",
+        "desc": "亚马逊公司推出的 AI IDE",
+        "url": "https://kiro.dev/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Kiro-logo.png"
+      },
+      {
+        "title": "Cursor",
+        "desc": "AI代码编辑器，快速进行编程和软件开发",
+        "url": "https://www.cursor.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/10/Cursor-logo.png"
+      },
+      {
+        "title": "Cline",
+        "desc": "开源免费的 AI 编程智能体",
+        "url": "https://cline.bot/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/Cline-logo.png"
+      },
+      {
+        "title": "MiniMax Code",
+        "desc": "AI 编程与办公助手",
+        "url": "https://ai-bot.cn/sites/90025.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/MiniMax-Code-logo.png"
+      },
+      {
+        "title": "MiMo Code",
+        "desc": "小米大模型团队开源的新一代 AI 编程助手",
+        "url": "https://mimo.xiaomi.com/mimocode",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/MiMo-Code-icon.png"
+      },
+      {
+        "title": "YouWare",
+        "desc": "一站式 AI 编程社区与开发平台",
+        "url": "https://www.youware.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/YouWare-logo.png"
+      },
+      {
+        "title": "CodeBuddy IDE",
+        "desc": "腾讯推出的全栈开发AI IDE",
+        "url": "https://www.codebuddy.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/codebuddy-logo-1.png"
+      },
+      {
+        "title": "Lovable",
+        "desc": "全栈AI编程工具，一句话构建网站应用",
+        "url": "https://lovable.dev/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/Lovable-logo.png"
+      },
+      {
+        "title": "CatPaw",
+        "desc": "美团推出的 AI IDE 编程工具",
+        "url": "https://catpaw.meituan.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/CatPaw-logo.png"
+      },
+      {
+        "title": "网易CodeWave",
+        "desc": "网易智企推出的企业级可控 AI Coding 平台",
+        "url": "https://codewave.163.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/codewave-logo.png"
+      },
+      {
+        "title": "Augment Code",
+        "desc": "AI编程辅助工具，专为大型代码库设计",
+        "url": "https://www.augmentcode.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/augment-code-icon.png"
+      },
+      {
+        "title": "AgnesCode",
+        "desc": "Agnes AI 推出的桌面端 AI 编程工作台",
+        "url": "https://agnes-ai.com/agnescode?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/Agnes-AI-logo.png"
+      },
+      {
+        "title": "通义灵码",
+        "desc": "阿里推出的免费AI编程工具，基于通义大模型",
+        "url": "https://lingma.aliyun.com/lingma",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/tongyi-lingma-icon-1.png"
+      },
+      {
+        "title": "GitHub Copilot",
+        "desc": "GitHub推出的AI编程工具",
+        "url": "https://github.com/features/copilot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/github-copilot-icon.png"
+      },
+      {
+        "title": "Firebase Studio",
+        "desc": "谷歌推出的AI编程工具，一站式开发全栈应用",
+        "url": "https://ai-bot.cn/firebase-studio",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/04/Firebase-Studio-logo.png"
+      },
+      {
+        "title": "Windsurf",
+        "desc": "Codeium公司推出的AI编程工具",
+        "url": "https://ai-bot.cn/windsurf",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/11/Windsurf-logo.png"
+      },
+      {
+        "title": "Bolt.new",
+        "desc": "StackBlitz 推出的全栈AI代码工具，可以看作 Artfacts、V0 和 Replit 的结合体",
+        "url": "https://ai-bot.cn/bolt%E2%80%A4new",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/Bolt.new-logo.png"
+      },
+      {
+        "title": "InfCode",
+        "desc": "词元无限推出的企业级AI编程工具",
+        "url": "https://www.tokfinity.com/infcode?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/InfCode-logo.png"
+      },
+      {
+        "title": "CodeFlicker",
+        "desc": "快手推出的AI原生IDE编程工具",
+        "url": "https://www.codeflicker.ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/10/CodeFlicker-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI开发平台",
+    "items": [
+      {
+        "title": "秒悟Meoo",
+        "desc": "阿里推出的首个对话式AI开发工具",
+        "url": "https://click.meoo.com/m/20000000664",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/Meoo-logo.png"
+      },
+      {
+        "title": "码上飞",
+        "desc": "一句话生成微信小程序、APP、H5网页",
+        "url": "https://codeflying.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/CodeFlying-icon-1.png"
+      },
+      {
+        "title": "Zion",
+        "desc": "全栈 Vibe No-Coding AI 应用开发工具",
+        "url": "https://functorz.cgref.cn/s/p3kq687nol",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Zion-logo.png"
+      },
+      {
+        "title": "ZenMux",
+        "desc": "全球首个带保险赔付机制的企业级大模型聚合平台",
+        "url": "https://zenmux.ai/invite/5MQIGW",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/ZenMux-logo.png"
+      },
+      {
+        "title": "BigModel",
+        "desc": "智谱推出的企业级大模型开放平台（MaaS）",
+        "url": "https://www.bigmodel.cn/invite?icode=8%2FRtwp%2FTVGbptzuiAgmqdX3uFJ1nZ0jLLgipQkYjpcA%3D",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/BigModel-logo.png"
+      },
+      {
+        "title": "阿里云百炼",
+        "desc": "一站式大模型开发与应用构建平台",
+        "url": "https://www.aliyun.com/minisite/goods?userCode=ex9ez2fz",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/04/aliyun-bailian-logo.png"
+      },
+      {
+        "title": "方舟 Coding Plan",
+        "desc": "火山引擎推出的大模型 API 套餐订阅服务",
+        "url": "https://volcengine.cgref.cn/codingplan",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/volcengine-codingplan-logo.png"
+      },
+      {
+        "title": "Google AI Studio",
+        "desc": "免费体验和测试 Google 最新的 AI 模型",
+        "url": "https://aistudio.google.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/Google-AI-Studio-icon.png"
+      },
+      {
+        "title": "FastGPT",
+        "desc": "免费AI工作流搭建工具 自动化提高效率",
+        "url": "https://cloud.fastgpt.cn/dashboard/templateMarket?utm_source=ad&utm_medium=aibot&utm_content=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/10/FastGPT-icon.png"
+      },
+      {
+        "title": "n8n",
+        "desc": "开源的低代码AI工作流自动化工具",
+        "url": "https://n8n.io/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/n8n-icon.png"
+      },
+      {
+        "title": "Dify",
+        "desc": "LangGenius 开源的 AI 应用开发平台",
+        "url": "https://dify.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Dify-logo.png"
+      },
+      {
+        "title": "Eazo",
+        "desc": "AI App生成平台，一句话可生成完整应用",
+        "url": "https://eazo.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Eazo-logo.png"
+      },
+      {
+        "title": "Wron",
+        "desc": "AI 无代码应用开发平台",
+        "url": "https://www.wron.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Wron-logo.png"
+      },
+      {
+        "title": "Wanaka Studio",
+        "desc": "Wanaka 推出的 AI 原生游戏引擎",
+        "url": "https://studio.wanaka.app/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/Canva-Brush-logo.png"
+      },
+      {
+        "title": "袋马",
+        "desc": "高德推出的 AI 应用生成平台",
+        "url": "https://www.daimax.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/DAIMAX-logo.png"
+      },
+      {
+        "title": "扣子",
+        "desc": "工作交给扣子，创造不必等待",
+        "url": "https://www.coze.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/Coze-logo-2.png"
+      },
+      {
+        "title": "秒哒",
+        "desc": "无代码AI应用开发平台，一句话做应用",
+        "url": "https://www.miaoda.cn/?invitecode=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/miaoda-logo.png"
+      },
+      {
+        "title": "千问云",
+        "desc": "阿里云推出的全新MaaS模型服务平台",
+        "url": "https://www.qianwenai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/qianwenai-logo.png"
+      },
+      {
+        "title": "StreamLake",
+        "desc": "快手推出的音视频及 AI 开放平台",
+        "url": "https://streamlake.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/StreamLake-logo.png"
+      },
+      {
+        "title": "造化工坊",
+        "desc": "腾讯光子工作室推出的AI互动游戏创作平台",
+        "url": "https://zaohua.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/zaohua-logo.png"
+      },
+      {
+        "title": "TArk元舟",
+        "desc": "点动科技推出的大模型 API 聚合平台",
+        "url": "https://www.tarkcloud.com/zh-CN?login=true&ref=C9GSROZZZO",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/tarkcloud-logo.png"
+      },
+      {
+        "title": "Playabl",
+        "desc": "AI 原生游戏创作平台，用户生成游戏的 TikTok",
+        "url": "https://playabl.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/Playabl-logo.png"
+      },
+      {
+        "title": "AstraFlow星图",
+        "desc": "开发者专属一站式AI开发平台",
+        "url": "https://www.ucloud.cn/site/active/astraflow?ytag=geo_waituo_aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/AstraFlow-logo.png"
+      },
+      {
+        "title": "OpenRouter",
+        "desc": "AI 模型 API 聚合平台，一个接口调用500多个模型",
+        "url": "https://openrouter.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/OpenRouter-logo.png"
+      },
+      {
+        "title": "SiliconFlow",
+        "desc": "生成式AI计算基础设施平台",
+        "url": "https://cloud.siliconflow.cn/i/SjhsJgfH",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/06/SiliconFlow-logo.png"
+      },
+      {
+        "title": "OfoxAI",
+        "desc": "统一大模型 API 聚合网关",
+        "url": "https://ofox.io/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/OfoxAI-logo.png"
+      },
+      {
+        "title": "QMuse",
+        "desc": "蚂蚁集团推出的AI无代码应用生成平台",
+        "url": "https://www.qmusespace.com/home?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/QMuse-logo.png"
+      },
+      {
+        "title": "麦芽AI",
+        "desc": "多范式兼容，全流程 AI 项目开发",
+        "url": "https://www.myaifast.com/company/login?inviteCode=AGENT202605120003&type=register&inviteSource=agent",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/myai-icon.png"
+      },
+      {
+        "title": "Trickle AI",
+        "desc": "一站式无代码 AI 开发平台",
+        "url": "https://trickle.so/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Trickle-AI-logo.png"
+      },
+      {
+        "title": "WorldClaw",
+        "desc": "World Liberty Financial 团队推出的 AI 模型聚合平台",
+        "url": "https://worldclaw.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/WorldClaw-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI设计工具",
+    "items": [
+      {
+        "title": "妙呀",
+        "desc": "阿里潮玩AI平台，一站式潮玩创作",
+        "url": "https://www.miaoyaai.cn/activityDetail?activityId=431&sqm=miaoya.aibot.ls.pc",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/miaoyaai-website.png"
+      },
+      {
+        "title": "稿定AI",
+        "desc": "一站式AI创作和设计平台",
+        "url": "https://www.gaoding.art/utms/9f9e3162fb274b11810089a93ea547f1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/gaoding.art-logo.png"
+      },
+      {
+        "title": "墨刀AI",
+        "desc": "AI秒生原型稿",
+        "url": "https://modao.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/05/modao-icon.png"
+      },
+      {
+        "title": "Figma AI",
+        "desc": "Figma推出的原生AI设计工具",
+        "url": "https://www.figma.com/ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/figma-icon.png"
+      },
+      {
+        "title": "Holopix AI",
+        "desc": "专为游戏、动漫、插画设计打造的AI设计平台",
+        "url": "https://holopix.cn/?inviteCode=741737",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Holopix-AI-logo.png"
+      },
+      {
+        "title": "Lovart",
+        "desc": "全球首个AI设计Agent",
+        "url": "https://ai-bot.cn/sites/67498.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/Lovart-logo.png"
+      },
+      {
+        "title": "美图设计室",
+        "desc": "AI图像创作和设计平台",
+        "url": "https://www.designkit.cn/?channel=10026",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/meitu-ai-ppt.jpg"
+      },
+      {
+        "title": "135 AI排版",
+        "desc": "公众号AI图文排版和智能文案生成工具",
+        "url": "https://www.135editor.com/ai_editor/?track_id=34&hmmd=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/135-ai-editor-icon.png"
+      },
+      {
+        "title": "创客贴AI",
+        "desc": "AI辅助的智能在线设计工具",
+        "url": "https://chuangkit.cgref.cn/s/2znrq69kr7",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/chuangkit-aiart-icon.png"
+      },
+      {
+        "title": "堆友AI",
+        "desc": "专为设计师打造的AI设计服务平台",
+        "url": "https://d.design/?from=ab13",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/d.design-logo1.png"
+      },
+      {
+        "title": "OJO",
+        "desc": "全球首个 AI 设计 Agent 团队工作台",
+        "url": "https://ojo.art/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/OJO-logo.png"
+      },
+      {
+        "title": "Seede AI",
+        "desc": "面向普通人的 AI 原生设计工具",
+        "url": "https://seede.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Seede-AI-logo.png"
+      },
+      {
+        "title": "Pixso AI",
+        "desc": "Pixso推出的AI设计工具",
+        "url": "https://paico.cn/?utm_source=referrals&utm_content=aibot&_channel_track_key=e20XAlbs",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/Pixso-AI-logo.png"
+      },
+      {
+        "title": "Wegic",
+        "desc": "AI网页设计和建站开发工具",
+        "url": "https://try.wegic.ai/sf415pbzl8ub",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/05/wegic-icon.png"
+      },
+      {
+        "title": "Recraft AI",
+        "desc": "免费无限AI画板，生成高质量矢量艺术画、图标、3D图片和插画",
+        "url": "https://www.recraft.ai/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/06/recraft-ai-icon.png"
+      },
+      {
+        "title": "稿好了",
+        "desc": "面向电商场景的在线AI设计工具",
+        "url": "https://www.gaohaole.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/gaohaole-logo.png"
+      },
+      {
+        "title": "Stitch",
+        "desc": "Google Labs 推出的 AI 原生设计工具",
+        "url": "https://stitch.withgoogle.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Stitch-logo-2.png"
+      },
+      {
+        "title": "Miora",
+        "desc": "腾讯推出的 AI 原生设计协作工具",
+        "url": "https://miora.design/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Miora-icon.png"
+      },
+      {
+        "title": "Ardot",
+        "desc": "腾讯推出的 AI 智能设计工具",
+        "url": "https://d.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Ardot-logo.png"
+      },
+      {
+        "title": "GstarRender AI",
+        "desc": "浩辰软件推出的AI设计生成引擎",
+        "url": "https://www.gstarcad.com/ai/render/?clientType-GstarRender&fromEvent=AIwebsite",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/gstarcad-logo.png"
+      },
+      {
+        "title": "Open Design",
+        "desc": "开源本地优先的 AI 设计工作空间",
+        "url": "https://open-design.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/Open-Design-icon.png"
+      },
+      {
+        "title": "Onlook",
+        "desc": "开源AI视觉编辑工具，设计修改自动同步代码",
+        "url": "https://ai-bot.cn/onlook",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/Onlook-logo.png"
+      },
+      {
+        "title": "Ribbi",
+        "desc": "专为设计师打造的自进化创意 AI Agent",
+        "url": "https://ribbi.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Sub2API-logo.png"
+      },
+      {
+        "title": "Tavafa塔维法",
+        "desc": "PS+AI图片处理平台",
+        "url": "http://www.tavafa.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/Tavafa-logo.png"
+      },
+      {
+        "title": "Interiorize",
+        "desc": "专注于空间改造的 AI 室内设计工具",
+        "url": "https://interiorize.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/Interiorize-icon.png"
+      },
+      {
+        "title": "QuiverAI",
+        "desc": "AI矢量图形生成工具，输出可编辑的 SVG 代码",
+        "url": "https://quiver.ai?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/QuiverAI-icon.png"
+      },
+      {
+        "title": "GemDesign",
+        "desc": "AI原生高保真原型设计工具",
+        "url": "https://design.gemcoder.com/?ci=bot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/GemDesign-logo.png"
+      },
+      {
+        "title": "Pic Copilot",
+        "desc": "阿里国际推出的AI电商设计工具",
+        "url": "https://www.piccopilot.com/create/?utm_source=aff&utm_medium=aibot1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/11/pic-copilot-logo.png"
+      },
+      {
+        "title": "星流AI",
+        "desc": "一站式 AI 设计与创作工具",
+        "url": "https://lovart.cgref.cn/s/j7n6jwme1g",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/xingliu.art-logo.png"
+      },
+      {
+        "title": "魔力工作室",
+        "desc": "Canva可画推出的一站式AI创作套件",
+        "url": "https://www.canva.cn/magic/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/canva-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI音频工具",
+    "items": [
+      {
+        "title": "魔音工坊",
+        "desc": "AI配音工具，轻松配出媲美真人的声音",
+        "url": "https://www.moyin.com/?channelCode=AIGJJ01_20240905",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/moyin-icon.png"
+      },
+      {
+        "title": "讯飞智作",
+        "desc": "AI文本配音工具，数字人课程、营销视频制作",
+        "url": "https://xfzhizuo.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/peiyin-xunfei-icon.png"
+      },
+      {
+        "title": "逗哥配音",
+        "desc": "一站式AI配音工具，抖音爆款配音始发地",
+        "url": "https://www.douge.com/companyProfile?from=J7jaYv",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/douge-website2.png"
+      },
+      {
+        "title": "讯飞译制",
+        "desc": "科大讯飞推出的AI音视频本地化平台",
+        "url": "https://yizhi.iflyrec.com/?regFrom=XFTJ932&id=XFTJ932",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/yizhi-xunfei-icon.png"
+      },
+      {
+        "title": "Suno",
+        "desc": "高质量的AI音乐创作平台",
+        "url": "https://www.suno.ai/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/suno-ai-icon.png"
+      },
+      {
+        "title": "音述AI",
+        "desc": "全球首个AI音乐社区",
+        "url": "https://yinshu.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/yinshu-logo.png"
+      },
+      {
+        "title": "ElevenLabs",
+        "desc": "AI文本转语音，支持包含中文在内的29种语言",
+        "url": "https://try.elevenlabs.io/mqbahm8egbk8",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/08/elevenlabs-icon.png"
+      },
+      {
+        "title": "琅琅配音",
+        "desc": "智能文本转语音工具",
+        "url": "https://lang123.top/?rmd=64546",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/lang123-logo.png"
+      },
+      {
+        "title": "千音漫语",
+        "desc": "AI声音创作助手，支持声音克隆",
+        "url": "https://ai-bot.cn/qianyin",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/qianyin123-logo.png"
+      },
+      {
+        "title": "MiniMax Audio",
+        "desc": "MiniMax推出的AI语音合成工具，支持声音克隆",
+        "url": "https://ai-bot.cn/minimax-audio",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/03/MiniMax-logo.png"
+      },
+      {
+        "title": "MusicBuddy",
+        "desc": "腾讯音乐推出的 AI 音乐创作平台",
+        "url": "https://www.musicbuddy.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/MusicBuddy-logo.png"
+      },
+      {
+        "title": "Noiz AI",
+        "desc": "AI配音工具，支持文本转语音和声音克隆",
+        "url": "https://ai-bot.cn/noiz-ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/04/Noiz-AI-logo.png"
+      },
+      {
+        "title": "妙响",
+        "desc": "汽水音乐旗下 AI 音乐创作发行平台",
+        "url": "https://music.douyin.com/studio?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/music.douyin-logo.png"
+      },
+      {
+        "title": "Tunee",
+        "desc": "首个对话式音乐创作AI智能体",
+        "url": "https://www.tunee.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/10/Tunee-logo.png"
+      },
+      {
+        "title": "miya.fm",
+        "desc": "ACE 推出的个人音乐 Agent",
+        "url": "https://miya.fm/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/miya.fm-logo.png"
+      },
+      {
+        "title": "讯飞听见",
+        "desc": "科大讯飞推出的在线AI语音转文字工具",
+        "url": "https://www.iflyrec.com/zhuanwenzi.html?from=ai-bot_zwz",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/meeting-iflyrec-icon.png"
+      },
+      {
+        "title": "Gemini Notebook",
+        "desc": "谷歌推出的AI笔记应用，5分钟生成一段对话播客",
+        "url": "https://notebooklm.google/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/NotebookLM-logo.png"
+      },
+      {
+        "title": "Flow Music",
+        "desc": "Google Labs推出的AI音乐创作平台",
+        "url": "https://www.flowmusic.app/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/Google-Flow-Music-icon.png"
+      },
+      {
+        "title": "Vemus未音",
+        "desc": "腾讯音乐旗下首款一站式AI音乐创作工具",
+        "url": "https://y.qq.com/vemus/index.html?adtag=aibot_ai_musictool_homepage",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/Vemus-icon.png"
+      },
+      {
+        "title": "海绵音乐",
+        "desc": "字节跳动推出的免费AI音乐创作和发现平台",
+        "url": "https://www.haimian.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/06/haimianyinyue-logo.png"
+      },
+      {
+        "title": "气泡音扒谱",
+        "desc": "AI 辅助扒谱与音乐练习工具",
+        "url": "https://loop.qipaoyin.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/loop.qipaoyin-logo.png"
+      },
+      {
+        "title": "MELO音乐",
+        "desc": "AI 音乐生成平台，支持多模态创作能力",
+        "url": "https://www.51melo.com/?from=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/melo-icon.png"
+      },
+      {
+        "title": "MeloLab",
+        "desc": "一站式 AI 音乐生成与编辑平台",
+        "url": "https://melolab.ai/?utm_source=ai-bot.cn",
+        "icon": "https://melolab.ai/logos/logo.svg"
+      },
+      {
+        "title": "万象有声",
+        "desc": "AI 一站式有声内容创作平台",
+        "url": "https://www.audimind.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/Audimind-icon.png"
+      },
+      {
+        "title": "Nafy AI",
+        "desc": "在线 AI 音乐生成器，支持扩展、替换、翻唱",
+        "url": "https://nafy.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/Nafy-AI-icon-1.png"
+      },
+      {
+        "title": "UniScribe",
+        "desc": "AI 免费在线音视频转文字平台",
+        "url": "https://www.uniscribe.co/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/UniScribe-logo.png"
+      },
+      {
+        "title": "轻析 LiteSight",
+        "desc": "AI 视频内容提取工具，自动转文字",
+        "url": "https://qx.utiliverse.site/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/LiteSight-icon.png"
+      },
+      {
+        "title": "TurboScribe",
+        "desc": "专业 AI 音视频转文字工具",
+        "url": "https://turboscribe.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/TurboScribe-icon.png"
+      },
+      {
+        "title": "多维视界",
+        "desc": "一站式AI音视频智能分析平台",
+        "url": "https://dwsj.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/dwsj-icon-1.png"
+      },
+      {
+        "title": "天谱乐",
+        "desc": "唱鸭团队推出的首个多模态音乐生成大模型",
+        "url": "https://ai-bot.cn/tianpuyue",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/12/tianpuyue-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI搜索引擎",
+    "items": [
+      {
+        "title": "夸克AI",
+        "desc": "集AI搜索、网盘、文档、创作等功能于一体的应用",
+        "url": "https://dis.chatdesks.cn/chatdesk/kuakeaibot.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/11/quark-logo-1.png"
+      },
+      {
+        "title": "秘塔AI搜索",
+        "desc": "最好用的AI搜索工具，没有广告，直达结果",
+        "url": "https://metaso.cn/?s=aibot1&referrer_s=aibot1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/metaso-logo.png"
+      },
+      {
+        "title": "Perplexity",
+        "desc": "AI搜索引擎与深度研究工具",
+        "url": "https://www.perplexity.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/10/Perplexity-logo.png"
+      },
+      {
+        "title": "玻尔",
+        "desc": "新一代科研知识库与AI学术搜索平台",
+        "url": "https://www.bohrium.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/bohrium-logo.png"
+      },
+      {
+        "title": "AMiner",
+        "desc": "智谱AI推出的大模型学术平台",
+        "url": "https://www.aminer.cn/open/research?f=aibot_search_dr_v1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/aminer-logo.png"
+      },
+      {
+        "title": "心流",
+        "desc": "阿里旗下推出的AI搜索助手",
+        "url": "https://iflow.cn/?utm_source=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/iflow-icon.png"
+      },
+      {
+        "title": "元宝搜索",
+        "desc": "腾讯推出的 AI 搜索引擎",
+        "url": "https://so.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/so.qq-logo.png"
+      },
+      {
+        "title": "CleverSee",
+        "desc": "阿里云推出的 AI 原生搜索与问答平台",
+        "url": "https://www.aliyun.com/product/cleversee?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/CleverSee-logo.png"
+      },
+      {
+        "title": "点点",
+        "desc": "小红书推出的 AI 搜索应用，主打生活场景",
+        "url": "https://ai-bot.cn/diandian",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/diandian-logo-1.png"
+      },
+      {
+        "title": "Devv",
+        "desc": "面向程序员的新一代AI搜索引擎",
+        "url": "https://devv.ai/zh?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/01/devv-ai-icon.png"
+      },
+      {
+        "title": "知乎直答",
+        "desc": "知乎推出的AI搜索引擎，直达问题答案",
+        "url": "https://zhida.zhihu.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/06/zhihu-zhida-icon.png"
+      },
+      {
+        "title": "蜜崽检索",
+        "desc": "AI 学术检索与研究辅助工具",
+        "url": "https://s.mizai.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/mizai-icon.png"
+      },
+      {
+        "title": "纳米AI",
+        "desc": "360推出的新一代超级AI搜索工具",
+        "url": "https://www.n.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/n.AI-logo.png"
+      },
+      {
+        "title": "百度AI探索版",
+        "desc": "百度推出的深度AI搜索引擎",
+        "url": "https://think.baidu.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/08/baidu-zuojia-icon.png"
+      },
+      {
+        "title": "Felo",
+        "desc": "免费AI智能搜索引擎，支持社交联网搜索和多语种问答结果",
+        "url": "https://felo.ai/search?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/Felo-ai-logo.png"
+      },
+      {
+        "title": "天工AI搜索",
+        "desc": "昆仑万维最新推出的结合大模型的AI搜索引擎",
+        "url": "https://tiangong.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/08/tiangong-ai-search-icon.png"
+      },
+      {
+        "title": "Exa AI",
+        "desc": "专门为AI模型设计的搜索引擎平台",
+        "url": "https://exa.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/Exa-AI-logo.png"
+      },
+      {
+        "title": "博查AI搜索",
+        "desc": "支持多模型的AI搜索引擎",
+        "url": "https://bochaai.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/bocha-ai-icon.png"
+      },
+      {
+        "title": "WisPaper",
+        "desc": "复旦团队推出的 AI 学术搜索工具",
+        "url": "https://www.wispaper.ai/?utm_source=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/WisPaper-logo.png"
+      },
+      {
+        "title": "CuspAI",
+        "desc": "剑桥大学推出的材料学专业AI搜索工具",
+        "url": "https://www.cusp.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/CuspAI-website.png"
+      },
+      {
+        "title": "MaxAEO",
+        "desc": "AI 搜索可见度监测与优化工具",
+        "url": "https://maxaeo.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/MaxAEO-logo.png"
+      },
+      {
+        "title": "SheepGeo",
+        "desc": "国内首个AI GEO（生成式引擎优化）分析平台",
+        "url": "https://sheepgeo.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/SheepGeo-icon.png"
+      },
+      {
+        "title": "博简智慧专利",
+        "desc": "AI专利查新检索与撰写平台",
+        "url": "https://pagentia.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/pagentia-logo.png"
+      },
+      {
+        "title": "链企AI",
+        "desc": "链企智能推出的AI商业搜索和AI标书写作工具",
+        "url": "https://www.lianqiai.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/lianqiai-webiste.png"
+      },
+      {
+        "title": "360AI搜索",
+        "desc": "360推出的新一代AI搜索引擎",
+        "url": "https://so.360.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/05/360-ai-search-icon.png"
+      },
+      {
+        "title": "问问小宇宙",
+        "desc": "小宇宙推出的AI搜索产品",
+        "url": "https://ask.xiaoyuzhoufm.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/xiaoyuzhou-website.png"
+      },
+      {
+        "title": "Dexa AI",
+        "desc": "AI播客搜索工具",
+        "url": "https://dexa.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/dexa-ai-icon.png"
+      },
+      {
+        "title": "XAnswer",
+        "desc": "支持生成思维导图的免费AI搜索工具",
+        "url": "https://www.xanswer.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/XAnswer-logo.png"
+      },
+      {
+        "title": "Glean",
+        "desc": "专为职场人设计的AI搜索引擎",
+        "url": "https://www.glean.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/Glean-logo.png"
+      },
+      {
+        "title": "AlphaSense",
+        "desc": "专为金融专业人士设计的AI搜索工具",
+        "url": "https://www.alpha-sense.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/08/AlphaSense-logo.png"
+      }
+    ]
+  },
+  {
+    "name": "AI学习网站",
+    "items": [
+      {
+        "title": "AI大学堂",
+        "desc": "科大讯飞推出的在线AI学习平台",
+        "url": "https://www.aidaxue.com/?ch=daxue_collection_1",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/aidaxue-icon.png"
+      },
+      {
+        "title": "AI分享圈",
+        "desc": "最好最全的AI免费资源分享网站",
+        "url": "https://aisharenet.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/Sharenet.ai-logo.png"
+      },
+      {
+        "title": "OpenAI Academy",
+        "desc": "OpenAI 推出的免费 AI 学习平台",
+        "url": "https://ai-bot.cn/openai-academy",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/07/SearchGPT-logo.png"
+      },
+      {
+        "title": "Day of AI",
+        "desc": "麻省理工学院（MIT）推出的免费AI学习平台",
+        "url": "https://dayofai.org/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/12/Day-of-AI-logo-1.png"
+      },
+      {
+        "title": "fast.ai",
+        "desc": "免费开源的深度学习和AI学习网站，让每个人都参与到AI！",
+        "url": "https://www.fast.ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/fast-ai-icon.png"
+      },
+      {
+        "title": "学吧导航",
+        "desc": "学习爱好者首选的学霸导航网站",
+        "url": "https://www.xue8nav.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/08/xue8nav-logo.png"
+      },
+      {
+        "title": "懂了鸭",
+        "desc": "腾讯推出的 AI 趣味学习社区",
+        "url": "https://dongleya.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/dongleya-logo.png"
+      },
+      {
+        "title": "LearnBuddy",
+        "desc": "腾讯推出的专家同行的AI自主学习平台",
+        "url": "https://learningbuddy.tencent.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/07/LearnBuddy-logo.png"
+      },
+      {
+        "title": "Wayground",
+        "desc": "专为老师设计的 AI 教学与学习工具",
+        "url": "https://wayground.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Wayground-logo.png"
+      },
+      {
+        "title": "大学岛",
+        "desc": "大学生的一站式AI成长平台",
+        "url": "https://daxuedao.zscampus.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/daxuedao-logo.png"
+      },
+      {
+        "title": "庞征博引",
+        "desc": "把想学的主题写成连载文章的 AI 学习工具",
+        "url": "https://pangzhengboyin.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/pangzhengboyin-logo.png"
+      },
+      {
+        "title": "Lynote",
+        "desc": "面向学生、研究者和职场人士的 AI 学习助手",
+        "url": "https://lynote.ai/zh?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/03/Lynote-logo.png"
+      },
+      {
+        "title": "Coursera",
+        "desc": "知名MOOC平台，提供众多人工智能和机器学习课程",
+        "url": "https://www.coursera.org/collections/best-machine-learning-ai?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/coursera-icon.png"
+      },
+      {
+        "title": "Elements of AI",
+        "desc": "免费在线AI通识学习课程",
+        "url": "https://www.elementsofai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/elements-of-ai-icon.png"
+      },
+      {
+        "title": "DeepLearning.AI",
+        "desc": "深度学习和人工智能学习平台",
+        "url": "https://www.deeplearning.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/deeplearning-ai-icon.png"
+      },
+      {
+        "title": "动手学深度学习",
+        "desc": "结合理论与实践的深度学习教材和课程",
+        "url": "https://zh.d2l.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/d2l-icon.png"
+      },
+      {
+        "title": "MachineLearningMastery",
+        "desc": "免费在线的机器学习平台，提供从基础到高级全面教程",
+        "url": "https://machinelearningmastery.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/machinelearningmastery-icon.png"
+      },
+      {
+        "title": "Generative AI for Beginners",
+        "desc": "微软推出的面向初学者的免费生成式人工智能课程",
+        "url": "https://microsoft.github.io/generative-ai-for-beginners/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/genai-for-beginners-icon.png"
+      },
+      {
+        "title": "ML for Beginners",
+        "desc": "微软推出的免费开源的机器学习课程，GitHub标星7万+",
+        "url": "https://microsoft.github.io/ML-For-Beginners/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/ml-for-beginners-icon.png"
+      },
+      {
+        "title": "Kaggle",
+        "desc": "机器学习和数据科学社区",
+        "url": "https://www.kaggle.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/kaggle-icon.png"
+      },
+      {
+        "title": "神经网络入门",
+        "desc": "Brilliant推出的Introduction to Neural Networks课程",
+        "url": "https://brilliant.org/courses/intro-neural-networks/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/brilliant-intro-neural-networks-website-2.png"
+      },
+      {
+        "title": "Trancy",
+        "desc": "AI驱动的语言学习工具",
+        "url": "https://trancy.org/zh-cn?referrer=65803e3f65752510b033ade9",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/trancy-ai-icon.png"
+      },
+      {
+        "title": "Reading Coach",
+        "desc": "微软推出的免费个性化AI阅读学习教练",
+        "url": "https://coach.microsoft.com/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/01/reading-coach-icon.png"
+      },
+      {
+        "title": "飞桨AI Studio",
+        "desc": "百度推出的AI学习与实训社区",
+        "url": "https://aistudio.baidu.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/paddlepaddle-icon.png"
+      },
+      {
+        "title": "腾讯扣叮",
+        "desc": "腾讯推出的青少年编程教育平台",
+        "url": "https://coding.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/qqcoding-website-1.png"
+      },
+      {
+        "title": "阿里云AI学习路线",
+        "desc": "阿里云推出的人工智能学习路线（学+测）",
+        "url": "https://developer.aliyun.com/learning/roadmap/ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/aliyun-icon.png"
+      },
+      {
+        "title": "Udacity AI学院",
+        "desc": "Udacity推出的School of AI，从入门到高级",
+        "url": "https://www.udacity.com/school/artificial-intelligence?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/Udacity-AI-school-website1.png"
+      },
+      {
+        "title": "Google AI",
+        "desc": "Google AI学习平台",
+        "url": "https://ai.google",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/google-ai-icon.png"
+      },
+      {
+        "title": "ShowMeAI知识社区",
+        "desc": "人工智能领域的资料库和学习社区",
+        "url": "https://www.showmeai.tech/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/showmeai-icon.png"
+      },
+      {
+        "title": "txyz",
+        "desc": "AI文献阅读和学术研究辅助平台",
+        "url": "https://www.txyz.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/04/txyz-ai-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI训练模型",
+    "items": [
+      {
+        "title": "Jev",
+        "desc": "TypeSafe AI 推出的 AI 结构化决策模型",
+        "url": "https://console.typesafe.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/09/Jev-logo1.png"
+      },
+      {
+        "title": "豆包大模型",
+        "desc": "字节跳动推出的AI大模型家族，包括视频生成、语音视觉、通用语言模型等",
+        "url": "https://volcengine.cgref.cn/aibotttt",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/09/doubao-llm-logo1.png"
+      },
+      {
+        "title": "Nano Banana",
+        "desc": "谷歌推出的图像生成与编辑模型",
+        "url": "https://deepmind.google/models/gemini-image/pro",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/Nano-Banana-icon.png"
+      },
+      {
+        "title": "Cherry Studio",
+        "desc": "开源全能 AI 客户端助手",
+        "url": "https://www.cherry-ai.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/CherryStudio-logo.png"
+      },
+      {
+        "title": "Ollama",
+        "desc": "本地运行Llama和其他大语言模型",
+        "url": "https://ollama.ai/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/ollama-icon.png"
+      },
+      {
+        "title": "Seedance",
+        "desc": "字节跳动 Seed 团队推出的多模态 AI 视频生成模型",
+        "url": "https://volcengine.cgref.cn/aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/Seed-icon.jpg"
+      },
+      {
+        "title": "AnythingLLM",
+        "desc": "开源的全栈 AI 客户端，支持本地部署和API集成",
+        "url": "https://ai-bot.cn/anythingllm",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/AnythingLLM-logo.png"
+      },
+      {
+        "title": "Chatbox AI",
+        "desc": "开源的AI客户端助手，支持多种主流AI模型",
+        "url": "https://ai-bot.cn/chatbox-ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/chatboxai-logo.png"
+      },
+      {
+        "title": "魔搭社区",
+        "desc": "阿里达摩院推出的AI模型社区，超过300+开源AI模型",
+        "url": "https://www.modelscope.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/modelscope-icon.png"
+      },
+      {
+        "title": "Dataify",
+        "desc": "数据采集API、高质量数据集、代理资源服务一体化供应",
+        "url": "https://www.dataify.com/?utm_source=aigjj&utm_term=01",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/Dataify-icon.png"
+      },
+      {
+        "title": "无阶未来",
+        "desc": "AI应用与弹性算网平台",
+        "url": "https://www.aivinla.com/register?code=85307444",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/05/aivinla-logo.png"
+      },
+      {
+        "title": "AutoGPT",
+        "desc": "爆火的实现GPT-4完全自主的实验性开源项目，GitHub超10万星",
+        "url": "https://agpt.co/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/AutoGPT-logo.png"
+      },
+      {
+        "title": "Jan",
+        "desc": "本地运行大模型并进行AI对话的工具，免费开源",
+        "url": "https://jan.ai/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/01/jan-ai-icon.png"
+      },
+      {
+        "title": "AgentGPT",
+        "desc": "在浏览器中组装、配置和部署自主人工智能的开源项目",
+        "url": "https://agentgpt.reworkd.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/AgentGPT-logo.png"
+      },
+      {
+        "title": "OpenBMB",
+        "desc": "清华团队支持发起的大规模预训练语言模型库与相关工具",
+        "url": "https://www.openbmb.org/home",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/openbmb-icon.png"
+      },
+      {
+        "title": "Llama 3",
+        "desc": "Meta最新开源推出的新一代大模型",
+        "url": "https://llama.meta.com/llama3/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/meta-icon.png"
+      },
+      {
+        "title": "Gemma",
+        "desc": "谷歌推出的新一代轻量级开放模型",
+        "url": "https://ai.google.dev/gemma?hl=zh-cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/02/google-gemma-icon.png"
+      },
+      {
+        "title": "GPT-4o",
+        "desc": "OpenAI最新发布的多模态AI大模型，可自然流畅地进行语音对话",
+        "url": "https://ai-bot.cn/openai-gpt-4o",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/openai-gpt-model.png"
+      },
+      {
+        "title": "腾讯混元大模型",
+        "desc": "腾讯研发的大语言模型，具备强大的中文创作能力，复杂语境下的逻辑推理能力，以及可靠的任务执行能力",
+        "url": "https://hunyuan.tencent.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/09/hunyuan-tencent-icon.png"
+      },
+      {
+        "title": "书生大模型",
+        "desc": "上海人工智能实验室推出的系列AI模型",
+        "url": "https://intern-ai.org.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/06/shusheng-logo.png"
+      },
+      {
+        "title": "讯飞星辰MaaS",
+        "desc": "一站式AI大模型体验、调用、部署、精调平台",
+        "url": "https://maas.xfyun.cn/modelSquare?ch=maas-lm-G9n9",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/xunfei-xingchen-maas-logo.png"
+      },
+      {
+        "title": "GPT-4",
+        "desc": "OpenAI旗下最新的GPT-4模型",
+        "url": "https://ai-bot.cn/sites/49.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/02/gpt-4-icon.png"
+      },
+      {
+        "title": "DALL·E 3",
+        "desc": "OpenAI旗下最新的图像生成模型",
+        "url": "https://ai-bot.cn/sites/50.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/dall-e-2-icon.png"
+      },
+      {
+        "title": "文心大模型",
+        "desc": "百度推出的产业级知识增强大模型",
+        "url": "https://wenxin.baidu.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/paddlepaddle-icon.png"
+      },
+      {
+        "title": "LLaMA",
+        "desc": "Meta（Facebook）推出的AI大语言模型",
+        "url": "https://github.com/facebookresearch/llama",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/meta-icon.png"
+      },
+      {
+        "title": "悟道",
+        "desc": "智源“悟道”大模型，中国首个+世界最大人工智能大模型",
+        "url": "https://www.baai.ac.cn/portal/article/index/cid/49/id/518.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/wudao-icon.png"
+      },
+      {
+        "title": "MiracleVision奇想智能",
+        "desc": "美图推出的AI视觉大模型，支持AI图像、设计和视频创作",
+        "url": "https://www.miraclevision.com/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/12/miraclevision-icon.png"
+      },
+      {
+        "title": "Gradio",
+        "desc": "开源的搭建机器学习模型UI界面的Python库",
+        "url": "https://gradio.app",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/05/gradio-icon.png"
+      },
+      {
+        "title": "DeepFloyd IF",
+        "desc": "StabilityAI旗下的DeepFloyd团队推出的图片生成模型",
+        "url": "https://deepfloyd.ai/deepfloyd-if",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/05/deepfloyd-icon.png"
+      },
+      {
+        "title": "Cohere",
+        "desc": "构建AI产品的大语言模型平台",
+        "url": "https://cohere.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/05/cohere-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI模型评测",
+    "items": [
+      {
+        "title": "MagicArena",
+        "desc": "字节推出的视觉生成模型对战平台",
+        "url": "https://aigcarena.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/11/aigcarena-icon.png"
+      },
+      {
+        "title": "MMLU",
+        "desc": "大规模多任务语言理解基准",
+        "url": "https://paperswithcode.com/sota/multi-task-language-understanding-on-mmlu",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/mmlu-benchmark-icon.png"
+      },
+      {
+        "title": "Open LLM Leaderboard",
+        "desc": "Hugging Face推出的开源大模型排行榜单",
+        "url": "https://huggingface.co/spaces/HuggingFaceH4/open_llm_leaderboard?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/huggingface-icon.png"
+      },
+      {
+        "title": "C-Eval",
+        "desc": "一个全面的中文基础模型评估套件",
+        "url": "https://cevalbenchmark.com/index_zh.html#home_zh?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/c-eval-icon.png"
+      },
+      {
+        "title": "FlagEval",
+        "desc": "智源研究院推出的FlagEval（天秤）大模型评测平台",
+        "url": "https://flageval.baai.ac.cn/#/trending",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/flageval-icon.png"
+      },
+      {
+        "title": "SuperCLUE",
+        "desc": "中文通用大模型综合性测评基准",
+        "url": "https://www.cluebenchmarks.com/static/superclue.html?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/superclue-icon.png"
+      },
+      {
+        "title": "AGI-Eval",
+        "desc": "AI大模型评测社区",
+        "url": "https://agi-eval.cn/mvp/home?sourcePage=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/12/AGI-Eval-logo.png"
+      },
+      {
+        "title": "OpenCompass",
+        "desc": "上海人工智能实验室推出的大模型开放评测体系",
+        "url": "https://opencompass.org.cn/leaderboard-llm?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/opencompass-icon.png"
+      },
+      {
+        "title": "CMMLU",
+        "desc": "一个综合性的大模型中文评估基准",
+        "url": "https://github.com/haonan-li/CMMLU",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/cmmlu-benchmark-icon.png"
+      },
+      {
+        "title": "MMBench",
+        "desc": "全方位的多模态大模型能力评测体系",
+        "url": "https://mmbench.opencompass.org.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/mmbench-icon.png"
+      },
+      {
+        "title": "HELM",
+        "desc": "斯坦福大学推出的大模型评测体系",
+        "url": "https://crfm.stanford.edu/helm/latest/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/helm-benchmark.png"
+      },
+      {
+        "title": "LMArena",
+        "desc": "AI模型评估平台",
+        "url": "https://lmarena.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/LMArena-website.png"
+      },
+      {
+        "title": "LLMEval3",
+        "desc": "由复旦大学NLP实验室推出的大模型评测基准",
+        "url": "http://llmeval.com/index",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/llm-eval-icon.png"
+      },
+      {
+        "title": "H2O EvalGPT",
+        "desc": "H2O.ai推出的基于Elo评级方法的大模型评估系统",
+        "url": "https://evalgpt.ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/h2o-evalgpt-icon.png"
+      },
+      {
+        "title": "PubMedQA",
+        "desc": "生物医学研究问答数据集和模型得分排行榜",
+        "url": "https://pubmedqa.github.io/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/pubmedqa-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI内容检测",
+    "items": [
+      {
+        "title": "朱雀AI检测",
+        "desc": "腾讯推出的AI内容检测助手",
+        "url": "https://matrix.tencent.com/ai-detect/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/02/matrix-tencent-logo.png"
+      },
+      {
+        "title": "GPTZero",
+        "desc": "超过百万人都在用的免费AI内容检测工具",
+        "url": "https://gptzero.me",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/11/gptzero-icon-new.png"
+      },
+      {
+        "title": "StudyCorgi ChatGPT Detector",
+        "desc": "免费的检测论文是否由ChatGPT生成的工具",
+        "url": "https://studycorgi.com/free-writing-tools/chat-gpt-detector",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/studycorgi-icon.png"
+      },
+      {
+        "title": "AISEO AI Content Detector",
+        "desc": "AISEO推出的AI内容检测器",
+        "url": "https://aiseo.ai/tools/ai-content-detector.html",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/aiseo-ai-icon.png"
+      },
+      {
+        "title": "Proofig",
+        "desc": "AI检测科研图像是否造假抄袭",
+        "url": "https://www.proofig.com/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/01/proofig-ai-icon.png"
+      },
+      {
+        "title": "Writecream AI Content Detector",
+        "desc": "Writecream推出的AI内容检测工具",
+        "url": "https://www.writecream.com/ai-content-detector",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/writecream-icon.png"
+      },
+      {
+        "title": "Smodin AI Content Detector",
+        "desc": "多语种AI内容检测工具",
+        "url": "https://smodin.io/ai-content-detector",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/smodin-icon.png"
+      },
+      {
+        "title": "Sapling AI Content Detector",
+        "desc": "Sapling.ai推出的免费在线AI内容检测工具",
+        "url": "https://sapling.ai/utilities/ai-content-detector",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/sapling-ai-icon.png"
+      },
+      {
+        "title": "睿信论文检测",
+        "desc": "中科睿鉴推出的一站式学术诚信检测系统",
+        "url": "https://rx.ruijianai.com/login?inviteCode=C6br36ylOBph",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/02/ruixin-icon-1.png"
+      },
+      {
+        "title": "挖错网",
+        "desc": "AI内容审核校对平台，一键检测内容自动纠错",
+        "url": "https://wacuowang.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/04/wacuowang-logo-1.png"
+      },
+      {
+        "title": "团象",
+        "desc": "AI内容检测与优化平台",
+        "url": "https://xueshu.tuanxiang.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/xueshu.tuanxiang-website2.png"
+      },
+      {
+        "title": "AI Content Detector",
+        "desc": "Writer推出的AI内容检测工具",
+        "url": "https://writer.com/ai-content-detector",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/writer-icon.png"
+      },
+      {
+        "title": "Originality.AI",
+        "desc": "原创度和AI内容检测",
+        "url": "https://originality.ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/originality-ai-icon.png"
+      },
+      {
+        "title": "CopyLeaks",
+        "desc": "AI内容检测和分级",
+        "url": "https://copyleaks.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/copyleaks-icon.png"
+      },
+      {
+        "title": "Winston AI",
+        "desc": "强大的AI内容检测解决方案",
+        "url": "https://gowinston.ai",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/winston-ai-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI提示指令",
+    "items": [
+      {
+        "title": "PromptPilot",
+        "desc": "火山方舟推出的AI提示词解决方案平台",
+        "url": "https://promptpilot.volcengine.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/01/PromptPilot-website3.png"
+      },
+      {
+        "title": "幂简AI提示词商城",
+        "desc": "AI提示词交易与管理平台，支持定制",
+        "url": "https://prompts.explinks.com/?ref=aibot",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/prompts.explinks-icon.png"
+      },
+      {
+        "title": "提示工程指南",
+        "desc": "提示工程指南（Prompt Engine...",
+        "url": "https://www.promptingguide.ai/zh",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/06/prompt-engineering-guide-icon.png"
+      },
+      {
+        "title": "Google AI提示词库",
+        "desc": "谷歌推出的AI提示词库",
+        "url": "https://cloud.google.com/vertex-ai/generative-ai/docs/prompt-gallery?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/09/Google-Cloud-prompt-gallery-logo.png"
+      },
+      {
+        "title": "MeiGen",
+        "desc": "免费 AI Prompt 社区与一键生成平台",
+        "url": "https://www.meigen.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/06/MeiGen-icon.png"
+      },
+      {
+        "title": "PromptPerfect",
+        "desc": "PromptPerfect 是一款专业好...",
+        "url": "https://promptperfect.jinaai.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/10/promptperfect-icon.png"
+      },
+      {
+        "title": "Stable Diffusion Prompt Book",
+        "desc": "OpenArt平台推出的免费提示词指南手册",
+        "url": "https://openart.ai/promptbook",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/openart-ai-icon.png"
+      },
+      {
+        "title": "LocalBanana",
+        "desc": "专注于AI图像Prompt收集与结构化的平台",
+        "url": "https://www.localbanana.io/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/12/Local-Banana-icon-1.png"
+      },
+      {
+        "title": "PromptHero",
+        "desc": "AI提示词优化与搜索平台",
+        "url": "https://prompthero.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/prompt-hero-icon.png"
+      },
+      {
+        "title": "ClickPrompt",
+        "desc": "在线AI提示词设计工具",
+        "url": "https://prompt.phodal.com",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/clickprompt-icon.png"
+      },
+      {
+        "title": "AI Prompt Generator",
+        "desc": "AI Prompt Generator是什么 A...",
+        "url": "https://www.aipromptgenerator.net/zh?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/AI-Prompt-Generator-logo.png"
+      },
+      {
+        "title": "AI Short",
+        "desc": "AI提示词管理和共享平台，多种场景的快捷指令",
+        "url": "https://www.aishort.top/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/AI-Short-logo.png"
+      },
+      {
+        "title": "LangGPT",
+        "desc": "LangGPT是什么 LangGPT是一种...",
+        "url": "https://github.com/langgptai/LangGPT",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2024/10/LangGPT-logo1.png"
+      },
+      {
+        "title": "Generrated",
+        "desc": "AI提示词参考平台",
+        "url": "https://generrated.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/generrated-icon.png"
+      },
+      {
+        "title": "PublicPrompts",
+        "desc": "PublicPrompts是什么 PublicP...",
+        "url": "https://publicprompts.art",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/public-prompts-icon.png"
+      },
+      {
+        "title": "Snack Prompt",
+        "desc": "输入正确的提示词，可以让Cha...",
+        "url": "https://snackprompt.com/?ref=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/04/snack-prompt-icon.png"
+      },
+      {
+        "title": "AIPRM",
+        "desc": "AI 提示词库和提示词管理工具",
+        "url": "https://www.aiprm.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/aiprm-icon.png"
+      },
+      {
+        "title": "PromptFolder",
+        "desc": "AI提示词生成和管理工具",
+        "url": "https://prompt.noonshot.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2025/07/PromptFolder-logo.png"
+      },
+      {
+        "title": "AI Prompt Genius",
+        "desc": "AI提示词库创建和管理工具",
+        "url": "https://www.aipromptgenius.app/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/chatgpt-prompt-genius-icon.png"
+      },
+      {
+        "title": "PromptBase",
+        "desc": "AI Prompt交易平台",
+        "url": "https://ai-bot.cn/promptbase",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/promptbase-icon.png"
+      },
+      {
+        "title": "AI Prompt Library",
+        "desc": "免费的AI 提示词资源平台",
+        "url": "https://moxby.com/ai-prompt-library?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/promptvine-icon.png"
+      },
+      {
+        "title": "Awesome ChatGPT Prompts",
+        "desc": "AI提示词收集和整理工具",
+        "url": "https://prompts.chat/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/awesome-chatgpt-prompt-icon.png"
+      },
+      {
+        "title": "Learning Prompt",
+        "desc": "免费的AI提示词学习平台",
+        "url": "https://learningprompt.wiki/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2023/03/learning-prompt-icon.png"
+      }
+    ]
+  },
+  {
+    "name": "AI副业工具",
+    "items": [
+      {
+        "title": "CakeGrowth",
+        "desc": "首个专注 AI 应用的一站式联盟营销平台",
+        "url": "https://cakegrowth.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/CakeGrowth-logo.png"
+      },
+      {
+        "title": "模兜",
+        "desc": "AI数据众包与专家服务平台",
+        "url": "https://modoudance.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/08/modoudance-logo.png"
+      },
+      {
+        "title": "BizPeel",
+        "desc": "AI 竞品调研与商业分析工具",
+        "url": "https://bizpeel.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/11/BizPeel-logo.png"
+      },
+      {
+        "title": "Linktree",
+        "desc": "链接聚合工具，支持多链接整合至单一页面",
+        "url": "https://linktr.ee/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/Linktree-logo.png"
+      },
+      {
+        "title": "Bitly",
+        "desc": "链接管理平台与 URL 短链接服务",
+        "url": "https://bitly.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/UniClaw-logo.png"
+      },
+      {
+        "title": "PartnerStack",
+        "desc": "领先的合作伙伴生态系统平台",
+        "url": "https://partnerstack.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/PartnerStack-website-2.png"
+      },
+      {
+        "title": "impact.com",
+        "desc": "AI 原生合作伙伴关系管理平台",
+        "url": "https://impact.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/impact.com-logo.png"
+      },
+      {
+        "title": "Waffo Pancake",
+        "desc": "面向 AI 开发者和独立团队的全球收款工具",
+        "url": "https://www.waffo.ai/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Waffo-Pancake-logo.png"
+      },
+      {
+        "title": "Antom",
+        "desc": "蚂蚁国际旗下的AI全球支付与数字化平台",
+        "url": "https://www.antom.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/10/Antom-logo.png"
+      },
+      {
+        "title": "微信公众平台",
+        "desc": "腾讯推出的官方内容创作与服务平台",
+        "url": "https://mp.weixin.qq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/mp.weixin.qq-logo.png"
+      },
+      {
+        "title": "头条号",
+        "desc": "字节跳动推出的内容创作平台",
+        "url": "https://mp.toutiao.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/toutiao-website3.png"
+      },
+      {
+        "title": "新榜",
+        "desc": "新媒体数据服务平台",
+        "url": "https://www.newrank.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/newrank-logo.png"
+      },
+      {
+        "title": "稀土掘金",
+        "desc": "领先的技术内容社区与开发者服务平台",
+        "url": "https://juejin.cn/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/juejin-logo.png"
+      },
+      {
+        "title": "知乎",
+        "desc": "内容创作者的一站式创作服务与变现平台",
+        "url": "https://www.zhihu.com/creator?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/zhihu.creator-logo.png"
+      },
+      {
+        "title": "CSDN",
+        "desc": "专业的开发者社区",
+        "url": "https://www.csdn.net/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/csdn-logo.png"
+      },
+      {
+        "title": "百家号",
+        "desc": "百度推出的内容创作平台，集创作、发布、变现于一体",
+        "url": "https://baijiahao.baidu.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/04/baijiahao-logo.png"
+      },
+      {
+        "title": "小红书创作服务平台",
+        "desc": "一站式创作者服务工作平台",
+        "url": "https://creator.xiaohongshu.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/creator.xiaohongshu-logo.png"
+      },
+      {
+        "title": "小报童",
+        "desc": "flomo 团队推出的付费内容服务平台",
+        "url": "https://xiaobot.net/home.html?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/xiaobaotong-icon.png"
+      },
+      {
+        "title": "知识星球",
+        "desc": "内容创作者的知识社群运营工具",
+        "url": "https://www.zsxq.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/zsxq-icon.png"
+      },
+      {
+        "title": "小鹅通",
+        "desc": "专注私域运营的一站式SaaS平台",
+        "url": "https://sem.xiaoe-tech.com/?utm_source=ai-bot.cn",
+        "icon": "https://ai-bot.cn/wp-content/uploads/2026/05/xiaoe-tech-icon.png"
+      }
+    ]
+  }
+]

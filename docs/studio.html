@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>GXboard · 0.5.0 实机画廊</title>
+<style>
+:root{--canvas:#f4f6fc;--ink:#181d34;--accent:#5748d9;--muted:#565f79;--line:#dfe3f2;--paper:white;font-family:Inter,"Segoe UI","Microsoft YaHei UI",sans-serif;background:var(--canvas);color:var(--ink)}
+@media(prefers-color-scheme:dark){:root{--canvas:#121524;--ink:#f3f4ff;--accent:#b0a5ff;--muted:#b4bdd7;--line:#313657;--paper:#1c2036}}
+*{box-sizing:border-box}
+body{max-width:1410px;margin:auto;padding:22px 4vw 42px}
+header,nav,figcaption,.mark,.arrows{display:flex;align-items:center;gap:10px}
+header,figcaption{justify-content:space-between}
+header{padding:0 0 18px;border-bottom:1px solid var(--line)}
+.mark{font-size:21px;letter-spacing:-.6px}.mark img{width:34px}.mark small{font:12px ui-monospace,monospace;color:var(--muted);letter-spacing:0}
+a{color:var(--accent);text-decoration:none}
+button,header a{font:inherit;font-size:14px}
+button{border:1px solid transparent;padding:8px 15px;cursor:pointer;border-radius:10px;background:transparent;color:var(--muted)}
+button:hover{border-color:var(--line);background:var(--paper)}
+button[aria-pressed=true]{background:#5d50dc;color:white}
+button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+nav{margin:22px 0 16px;gap:6px;flex-wrap:wrap}
+figure{margin:0}figure>a{display:block;background:var(--paper);border-radius:15px;overflow:hidden;box-shadow:0 15px 48px #22367918}
+figure img{display:block;width:100%;max-height:76vh;object-fit:contain;background:var(--canvas)}
+figcaption{padding-top:19px;font-size:14px;color:var(--muted);line-height:1.7}
+strong{color:var(--ink);margin-right:10px}.arrows{flex:none;gap:6px}
+.arrows button{border-color:var(--line);background:var(--paper);font-size:18px;padding:4px 13px}
+@media(max-width:640px){.mark small{display:none}nav button{font-size:13px;padding:6px 9px}figcaption{display:block}.arrows{margin-top:10px}}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .15s,color .15s}}
+</style>
+</head>
+<body>
+<header><div class="mark"><img src="../assets/studio/glyph.svg" alt=""><b>GXboard</b><small>0.5.0 / Windows</small></div><a href="RELEASE-0.5.md">功能与验证记录 ↗</a></header>
+<nav aria-label="选择实机画面"></nav>
+<figure>
+<a id="full" href="screenshots/0.5/gxboard-home.jpeg" target="_blank" rel="noopener"><img id="shot" width="1322" height="851" style="height:auto" src="screenshots/0.5/gxboard-home.jpeg" alt="GXboard 工作台"></a>
+<figcaption><div aria-live="polite"><strong id="title">工作台</strong><span id="caption"></span></div><div class="arrows"><button aria-label="上一张" id="prev">←</button><button aria-label="下一张" id="next">→</button></div></figcaption>
+</figure>
+<script>
+const views=[
+ ["home","工作台","固定常用工具，从这里进入数据库、终端、API 调试和软件服务。"],
+ ["dark","深色模式","切换整套外观，保留连接区、工作入口和工具位置。"],
+ ["search","命令搜索","Ctrl+K 打开命令搜索，输入关键词，使用方向键和回车选择。"],
+ ["chart","查询图表","练习场中六个服务的请求数。切换数值列可查看延迟分布。"],
+ ["notes","分栏笔记","查询结果生成可编辑的 Markdown 表格，右侧实时预览。"],
+ ["batch","批量编辑","在 SQLite 表里暂存两处修改，核对高亮位置后再一起提交。"],
+ ["servers","服务器","新建 SSH 连接或打开本地终端，顶部可以切换服务器管理任务。"],
+ ["software","软件服务","按分类、安装状态和名称筛选，选择版本或管理受管服务。"],
+ ["performance","接口报告","开发版使用本机模拟服务验证并发上限和延迟统计，十次请求全部完成。"]
+];
+const el=id=>document.getElementById(id);
+const nav=document.querySelector('nav');
+let i=0;
+const tabs=views.map(([name,label],index)=>{
+ const button=document.createElement('button');
+ button.textContent=label;
+ button.onclick=()=>show(index);
+ nav.append(button);
+ return button;
+});
+function show(n){
+ i=(n+views.length)%views.length;
+ const [name,label,desc]=views[i];
+ tabs.forEach((tab,j)=>tab.setAttribute('aria-pressed',String(j===i)));
+ el('full').href=el('shot').src='screenshots/0.5/gxboard-'+name+'.jpeg';
+ el('shot').alt='GXboard '+label;
+ el('title').textContent=label;
+ el('caption').textContent=desc;
+ if(location.hash!=='#'+name)location.hash='#'+name;
+}
+el('prev').onclick=()=>show(i-1);
+el('next').onclick=()=>show(i+1);
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='ArrowLeft')show(i-1);
+ if(e.key==='ArrowRight')show(i+1);
+});
+function sync(){show(Math.max(0,views.findIndex(v=>v[0]===location.hash.slice(1))))}
+window.addEventListener('hashchange',sync);
+sync();
+</script>
+</body>
+</html>

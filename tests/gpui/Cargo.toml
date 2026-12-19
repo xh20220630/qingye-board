@@ -1,0 +1,19 @@
+[package]
+name = "gxboard-menu-tests"
+version = "0.8.1"
+edition = "2024"
+publish = false
+
+[patch.crates-io]
+gpui = { path = "../../packages/gpui" }
+
+[dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }
+gpui-component = { path = "../../packages/gpui-component", features = ["test-support"] }
+
+[lib]
+path = "menu.rs"
+doctest = false
+
+[profile.dev]
+opt-level = 1

@@ -1,0 +1,56 @@
+[package]
+name = "quiet-md-editor"
+version = "0.1.0"
+edition = "2024"
+description = "Quiet.md's block Markdown editor / renderer as an embeddable GPUI library"
+license = "MIT"
+authors = ["icai", "s1dashu"]
+readme = "README.md"
+repository = "https://github.com/icai/quiet-md-editor"
+homepage = "https://reminder.w3cub.com/"
+keywords = ["markdown", "editor", "gpui", "wysiwyg"]
+categories = ["gui", "text-editors"]
+publish = false
+
+[lib]
+name = "quiet_md_editor"
+path = "src/lib.rs"
+
+[dependencies]
+gpui = "=0.3.0"
+anyhow = "1"
+async-lock = "3.4"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+# fdl_core 内联后接管的依赖
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+unicode-width = "0.2.2"
+uuid = { version = "1", features = ["v4"] }
+image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+rustc-hash = "2"
+# 包名 katex-rs，代码里是 `katex::`（公式排版）。
+katex-rs = { version = "0.3", default-features = false }
+quick-xml = "0.37"
+regex = "1"
+sys-locale = "0.3"
+base64 = "0.22"
+jpeg-decoder = { version = "0.3", default-features = false }
+log = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc = "0.2"
+
+# 两个 feature 名来自外部/可选代码，本 crate 的 [features] 里没有声明，
+# rustc 的 check-cfg 会把它们报成 "unexpected `cfg` condition value"：
+#   * cargo-clippy — objc 0.2.7 的 sel_impl!/msg_send! 展开里带
+#     `#[cfg_attr(feature = "cargo-clippy", ...)]`（file.rs:998）。
+#   * devtools — image.rs 里可选的 hollow-image 调试钩子。
+# 逐个登记白名单，而不是整条 unexpected_cfgs 关掉：其它拼错的 cfg 仍会报。
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy", "devtools"))'] }

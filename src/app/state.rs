@@ -1,0 +1,576 @@
+use super::GxboardApp;
+use gpui::prelude::*;
+use gpui::*;
+use gpui_component::input::{
+    Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState,
+};
+
+macro_rules! fields {
+    ($($id:ident => $name:ident,)+) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum InputId { $($id,)+ }
+
+        #[derive(Clone, Default,Debug)]
+        pub struct FormFields { $(pub $name: String,)+ }
+
+        impl GxboardApp {
+            pub(super) fn input_value(&self, id: InputId) -> &str {
+                match id { $(InputId::$id => &self.features.forms.$name,)+ }
+            }
+            pub(super) fn input_value_mut(&mut self, id: InputId) -> &mut String {
+                match id { $(InputId::$id => &mut self.features.forms.$name,)+ }
+            }
+        }
+    }
+}
+
+fields! {
+    DdlTable=>ddl_table,
+    DdlField=>ddl_field,
+    DdlOther=>ddl_other,
+    DdlAdd=>ddl_add,
+    DdlConstraint=>ddl_constraint,
+    SchemaName=>schema_name,
+    SchemaFields=>schema_fields,
+    TerminalSearch => terminal_search,
+    ApiLibrary => api_library,
+    Palette => palette,
+    DisplayName => display_name,
+    AccountEndpoint=>account_endpoint,
+    AccountName=>account_name,
+    AccountPassword=>account_password,
+    AccountCode=>account_code,
+    DbKindSearch => db_kind_search,
+    DbUri => db_uri,
+    SettingsSearch => settings_search,
+    SshPassword=>ssh_password,
+    SshTunnelPort=>ssh_tunnel_port,
+    SshTarget=>ssh_target,
+    SshTargetPort=>ssh_target_port,
+    SshRemark=>ssh_remark,
+    SshTimeout=>ssh_timeout,
+    SshProxy=>ssh_proxy,
+    SshEnv=>ssh_env,
+    SshPath=>ssh_path,
+    SshKeepalive=>ssh_keepalive,
+    DbCa => db_ca,
+    DbCert => db_cert,
+    DbCertKey => db_cert_key,
+    DbJump => db_jump,
+    DbJumpProxy => db_jump_proxy,
+    DbJumpPort => db_jump_port,
+    DbJumpUser => db_jump_user,
+    DbJumpKey => db_jump_key,
+    DbJumpPassword=>db_jump_password,
+    DbProxy => db_proxy,
+    DbProxyPort => db_proxy_port,
+    DbProxyUser => db_proxy_user,
+    DbProxyPassword => db_proxy_password,
+    DbName => db_name,
+    DbHost => db_host,
+    DbPort => db_port,
+    DbUser => db_user,
+    DbPassword => db_password,
+    DbDatabase => db_database,
+    DbPath => db_path,
+    DbSql => db_sql,
+    RedisFilter => redis_filter,
+    RedisKey => redis_key,
+    RedisValue => redis_value,
+    ApiUrl => api_url,
+    ApiBody => api_body,
+    ApiExpectStatus => api_expect_status,
+    ApiExpectBody => api_expect_body,
+    ApiSuiteName => api_suite_name,
+    ApiCaseSearch => api_case_search,
+    MonitorName => monitor_name,
+    MonitorUrl => monitor_url,
+    MonitorKeyword => monitor_keyword,
+    SshName => ssh_name,
+    SshHost => ssh_host,
+    SshPort => ssh_port,
+    SshUser => ssh_user,
+    SshIdentity => ssh_identity,
+    SshSearch => ssh_search,
+    DockerSearch=>docker_search,
+    SftpRemote => sftp_remote,
+    SftpFilter => sftp_filter,
+    SftpLocal => sftp_local,
+    SiteName => site_name,
+    SiteDomain => site_domain,
+    SiteLocalDir => site_local_dir,
+    SiteRemoteDir => site_remote_dir,
+    SitePort => site_port,
+    SslDomain => ssl_domain,
+    Webroot => webroot,
+    TunnelName => tunnel_name,
+    TunnelUrl => tunnel_url,
+    TunnelToken => tunnel_token,
+    NoteTitle => note_title,
+    NoteBody => note_body,
+    AiBase => ai_base,
+    AiModel => ai_model,
+    AiKey => ai_key,
+    ChatInput => chat_input,
+    AiCatalogSearch => ai_catalog_search,
+    ToolInput => tool_input,
+    SoftwareSearch => software_search,
+    InstallRoot => install_root,
+    ServiceConfig => service_config,
+    ServicePort => service_port,
+    ServiceUser => service_user,
+    ServicePassword => service_password,
+    LogSearch => log_search,
+    NoteSearch => note_search,
+    DavFolder => dav_folder,
+    DavUser => dav_user,
+    DavPassword => dav_password,
+    DbSearch => db_search,
+    HomeSearch => home_search,
+    DbPrompt => db_prompt,
+    EditCell => edit_cell,
+    RedisArg => redis_arg,
+    RedisFirst => redis_first,
+    RedisSecond => redis_second,
+    CaptureSearch => capture_search,
+    SftpTarget => sftp_target,
+    SftpText => sftp_text,
+    MonitorInterval => monitor_interval,
+    MonitorTimeout=>monitor_timeout,
+    MonitorRetries=>monitor_retries,
+    AlertName=>alert_name,
+    AlertUrl=>alert_url,
+    CustomAccent=>custom_accent,
+    InstructionText=>instruction_text,
+}
+
+impl InputId {
+    fn multiline(self) -> bool {
+        matches!(
+            self,
+            Self::ChatInput
+                | Self::InstructionText
+                | Self::SchemaFields
+                | Self::RedisValue
+                | Self::SshEnv
+                | Self::NoteBody
+                | Self::SftpText
+        )
+    }
+}
+
+type SqlEditor = std::rc::Rc<std::cell::RefCell<Option<WeakEntity<EditorState>>>>;
+
+#[derive(Default)]
+pub struct DbUi {
+    pub designer: super::designer::Designer,
+    pub queries: super::database_ui::Queries,
+    pub panel: super::insights::ResultPanel,
+    pub editor: SqlEditor,
+    pub wizard: super::database_ui::Wizard,
+    pub generation: u64,
+    pub table: String,
+    pub busy: bool,
+    pub ai_prompt: bool,
+    pub page: usize,
+    pub edit: Option<(usize, usize)>,
+    pub pending: std::collections::BTreeMap<(usize, usize), String>,
+    pub redis_op: usize,
+    pub browsed: bool,
+    pub cancel: Option<super::db_export::Cancel>,
+    pub drafts: std::collections::HashMap<String, String>,
+    pub adding: bool,
+    pub editing_id: Option<String>,
+    /// sqlite | mysql | postgres | redis | mongodb
+    pub kind: String,
+    pub selected: Option<String>,
+    pub tables: Vec<String>,
+    pub table_comments: std::collections::HashMap<String, String>,
+    pub result_columns: Vec<String>,
+    pub result_rows: Vec<Vec<String>>,
+    pub message: String,
+    pub message_ok: bool,
+    pub redis_db: u8,
+    pub redis_keys: Vec<String>,
+    pub redis_selected: Option<String>,
+    pub redis_delete: Option<String>,
+    pub redis_kind: String,
+    pub redis_value: String,
+    pub redis_ttl: i64,
+}
+
+#[derive(Default)]
+pub struct ApiUi {
+    pub workbench: super::api_ui::ApiWorkbench,
+    pub request_tab: usize,
+    pub history: Vec<crate::store::ApiStep>,
+    pub history_visible: bool,
+    pub tab: usize,
+    pub method_idx: usize,
+    pub suite_selected: Option<String>,
+    pub suite_running: bool,
+    pub editing_case: Option<(String, String)>,
+    pub deleting: Option<String>,
+    pub status: Option<u16>,
+    pub elapsed_ms: Option<u128>,
+    pub response_headers: String,
+    pub response_body: String,
+    pub error: Option<String>,
+    pub sending: bool,
+}
+
+#[derive(Default)]
+pub struct OpsUi {
+    pub detail: super::ops_ui::OpsDetail,
+    pub tab: usize,
+    pub selected_ssh: Option<String>,
+    pub ssh_running: bool,
+    pub ssh_status: String,
+    pub monitor_running: Option<String>,
+    pub editing_site: Option<String>,
+    pub transfer_confirmation: Option<(String, std::time::Instant)>,
+    pub edit_original: String,
+    pub editing_file: Option<(String, String)>,
+    pub tunnel_starting: bool,
+    pub browser: super::ops_extra_ui::Browser,
+    pub file_generation: u64,
+    pub file_drafts: std::collections::HashMap<(String, String), (String, String)>,
+    pub sftp_running: bool,
+    pub sftp_status: String,
+    pub ssl_output: String,
+    pub tunnel_output: String,
+    pub tunnel_public_url: String,
+    pub tunnel_running: bool,
+}
+
+#[derive(Default)]
+pub struct NotesUi {
+    pub view: usize,
+    pub confirm_delete: bool,
+    pub drafts: std::collections::HashMap<String, (String, String, Option<String>)>,
+    pub quiet_xml: Option<String>,
+    pub rich: Option<super::notebook::Session>,
+    pub focus_body: bool,
+    pub selected: Option<String>,
+    pub syncing: bool,
+    pub storage_visible: bool,
+    pub etag: Option<String>,
+    pub status: String,
+}
+
+#[derive(Default)]
+pub struct ToolboxUi {
+    pub favorites: bool,
+    pub busy: bool,
+    pub category: usize,
+    pub ai_category: usize,
+    pub output: String,
+    pub error: String,
+}
+
+#[derive(Default)]
+pub struct SettingsUi {
+    pub custom: bool,
+    pub release: String,
+    pub release_link: Option<String>,
+    pub guide: Option<usize>,
+    pub models: Vec<String>,
+    pub section: usize,
+    pub message: String,
+}
+
+#[derive(Default)]
+pub struct HomeUi {
+    pub scroll: ScrollHandle,
+    pub panel: bool,
+    pub history: bool,
+    pub connection_info: Option<(String, bool)>,
+    pub account: bool,
+    pub account_busy: bool,
+    pub account_notice: String,
+}
+
+#[derive(Default)]
+pub struct FeatureState {
+    pub assistant: super::assistant::Assistant,
+    pub panes: super::panes::Panes,
+    pub studio: super::studio::Studio,
+    pub active_input: Option<InputId>,
+    pub forms: FormFields,
+    pub db: DbUi,
+    pub api: ApiUi,
+    pub ops: OpsUi,
+    pub notes: NotesUi,
+    pub toolbox: ToolboxUi,
+    pub settings: SettingsUi,
+    pub home: HomeUi,
+}
+
+#[derive(IntoElement)]
+struct Field {
+    composer: super::assistant::Composer,
+    sql_editor: Option<SqlEditor>,
+    owner: WeakEntity<GxboardApp>,
+    id: InputId,
+    text: String,
+    placeholder: &'static str,
+    focus: bool,
+    disabled: bool,
+}
+
+impl RenderOnce for Field {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            composer,
+            sql_editor,
+            owner,
+            id,
+            text,
+            placeholder,
+            focus,
+            disabled,
+        } = self;
+        let key = format!("field-{id:?}-{placeholder}");
+        // Keep the editor and its event subscription for the lifetime of this mounted field.
+        macro_rules! bind {
+            ($state:ident, $setup:expr) => {{
+                let binding = window.use_keyed_state(key, cx, |window, cx| {
+                    let editor = cx.new(|cx| {
+                        let state = $state::new(window, cx)
+                            .placeholder(placeholder)
+                            .default_value(text.clone());
+                        ($setup)(state)
+                    });
+                    let subscription =
+                        cx.subscribe(&editor, move |_, editor, event: &InputEvent, cx| {
+                            let _ = owner.update(cx, |app, cx| match event {
+                                InputEvent::Change => {
+                                    let next = editor.read(cx).value().to_string();
+                                    let body_changed = id == InputId::NoteBody
+                                        && app.features.forms.note_body != next;
+                                    if id == InputId::AiBase && next != app.features.forms.ai_base {
+                                        app.features.forms.ai_key.clear();
+                                    }
+                                    *app.input_value_mut(id) = next;
+                                    if id == InputId::ChatInput {
+                                        app.composer_changed();
+                                    }
+                                    if matches!(id, InputId::NoteTitle | InputId::NoteBody) {
+                                        app.features.notes.confirm_delete = false;
+                                    }
+                                    if id == InputId::ToolInput {
+                                        app.features.toolbox.output.clear();
+                                        app.features.toolbox.error.clear();
+                                    }
+                                    if body_changed {
+                                        app.features.notes.rich = None;
+                                        app.features.notes.quiet_xml = None;
+                                    }
+                                    if id == InputId::DockerSearch {
+                                        app.docker_search_changed();
+                                    }
+                                    if id == InputId::SftpFilter && !app.features.ops.sftp_running {
+                                        app.features.ops.browser.reset_filter();
+                                    }
+                                    if matches!(
+                                        id,
+                                        InputId::SftpLocal
+                                            | InputId::SftpTarget
+                                            | InputId::SftpText
+                                    ) {
+                                        app.features.ops.transfer_confirmation = None;
+                                    }
+                                    if id == InputId::Palette {
+                                        app.features.studio.cursor = 0;
+                                    }
+                                    if id == InputId::SoftwareSearch {
+                                        app.software_scroll.set_offset(point(px(0.), px(0.)));
+                                    }
+                                    cx.notify();
+                                }
+                                InputEvent::PressEnter {
+                                    secondary,
+                                    shift: false,
+                                } => match id {
+                                    InputId::NoteTitle => {
+                                        app.features.notes.focus_body = true;
+                                        app.features.notes.view = 0;
+                                        app.features.active_input = None;
+                                        cx.notify()
+                                    }
+                                    InputId::ChatInput => app.send_ai_message(cx),
+                                    InputId::SftpRemote => app.visit_path(cx),
+                                    InputId::SftpLocal | InputId::SftpTarget => app.run_task(cx),
+                                    InputId::TerminalSearch => app.find_output(cx),
+                                    InputId::DbKindSearch => app.db_next_kind(cx),
+                                    InputId::DbUri => app.db_parse_uri(cx),
+                                    InputId::ApiUrl => app.send_api_request(cx),
+                                    InputId::AccountPassword => app.account_action("login", cx),
+                                    InputId::DbSql if *secondary => app.db_run_sql(cx),
+                                    _ => {}
+                                },
+                                _ => {}
+                            });
+                        });
+                    (editor, subscription)
+                });
+                let editor = binding.read(cx).0.clone();
+                if editor.read(cx).value().as_ref() != text.as_str() {
+                    editor.update(cx, |state, cx| {
+                        let end = text.len();
+                        state.set_value(text, window, cx);
+                        if id == InputId::ChatInput {
+                            state.set_selections(vec![(end..end, false)], cx)
+                        }
+                    });
+                }
+                if focus && !disabled {
+                    if id == InputId::ChatInput {
+                        editor.update(cx, |s, cx| {
+                            let end = s.value().len();
+                            s.set_selections(vec![(end..end, false)], cx)
+                        });
+                    }
+                    window.focus(&editor.focus_handle(cx), cx);
+                }
+                editor
+            }};
+        }
+        let field = if matches!(
+            id,
+            InputId::DbSql | InputId::ApiBody | InputId::ServiceConfig | InputId::SftpText
+        ) {
+            let language = match id {
+                InputId::DbSql => "sql",
+                InputId::ApiBody => "json",
+                _ => "plain",
+            };
+            let state = bind!(EditorState, |s: EditorState| s
+                .language(language)
+                .line_number(true));
+            if let Some(editor) = sql_editor {
+                *editor.borrow_mut() = Some(state.downgrade());
+            }
+            Editor::new(&state)
+                .aria_label(placeholder)
+                .map(|editor| match id {
+                    InputId::SftpText => editor.appearance(false).bordered(false).h(relative(1.)),
+                    InputId::DbSql => editor.h(px(124.)).h_full(),
+                    InputId::ServiceConfig => editor.h(px(340.)),
+                    _ => editor.h(px(124.)),
+                })
+                .into_any_element()
+        } else if id.multiline() {
+            let state = bind!(TextareaState, |s: TextareaState| s
+                .rows(4)
+                .submit_on_enter(id == InputId::ChatInput));
+            if id == InputId::ChatInput {
+                *composer.borrow_mut() = Some(state.downgrade());
+            }
+            Textarea::new(&state)
+                .disabled(disabled)
+                .aria_label(placeholder)
+                .h(px(90.))
+                .when(id == InputId::ChatInput, |s| {
+                    s.appearance(false).bordered(false).h(px(70.))
+                })
+                .when(id == InputId::InstructionText, |s| s.h(px(170.)))
+                .when(id == InputId::NoteBody, |s| s.h_full())
+                .into_any_element()
+        } else {
+            let secret = matches!(
+                id,
+                InputId::AlertUrl
+                    | InputId::SshPassword
+                    | InputId::AccountPassword
+                    | InputId::AccountCode
+                    | InputId::DavPassword
+                    | InputId::ServicePassword
+                    | InputId::DbProxyPassword
+                    | InputId::DbJumpPassword
+                    | InputId::DbPassword
+                    | InputId::AiKey
+                    | InputId::TunnelToken
+            );
+            let state = bind!(InputState, |s: InputState| s.masked(secret));
+            use gpui_component::Sizable;
+            let search = matches!(
+                id,
+                InputId::Palette
+                    | InputId::DockerSearch
+                    | InputId::SftpFilter
+                    | InputId::TerminalSearch
+                    | InputId::ApiLibrary
+                    | InputId::HomeSearch
+                    | InputId::SoftwareSearch
+                    | InputId::DbSearch
+                    | InputId::SshSearch
+                    | InputId::DbKindSearch
+                    | InputId::SettingsSearch
+                    | InputId::AiCatalogSearch
+                    | InputId::NoteSearch
+            );
+            let height = match id {
+                InputId::Palette => 42.,
+                InputId::DbKindSearch | InputId::SettingsSearch | InputId::AiCatalogSearch => 34.,
+                _ if search => 28.,
+                _ => 32.,
+            };
+            let input = Input::new(&state)
+                .disabled(disabled)
+                .aria_label(placeholder)
+                .when(search, |input| {
+                    input.small().text_size(px(13.)).prefix(
+                        svg()
+                            .size(px(14.))
+                            .data(crate::brand_assets::ui_icon("search").as_bytes())
+                            .text_color(crate::theme::fg_muted()),
+                    )
+                });
+            Styled::h(input, px(height))
+                .cleanable(!secret)
+                .when(secret, |input| input.mask_toggle())
+                .into_any_element()
+        };
+        div()
+            .w_full()
+            .min_w(px(0.))
+            .flex_none()
+            .when(
+                matches!(id, InputId::NoteBody | InputId::DbSql | InputId::SftpText),
+                |s| s.h_full(),
+            )
+            .child(field)
+    }
+}
+
+impl GxboardApp {
+    pub(super) fn input_box(
+        &self,
+        id: InputId,
+        placeholder: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.input_box_enabled(id, placeholder, true, cx)
+    }
+
+    pub(super) fn input_box_enabled(
+        &self,
+        id: InputId,
+        placeholder: &'static str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        Field {
+            disabled: !enabled,
+            composer: self.features.assistant.composer.clone(),
+            sql_editor: (id == InputId::DbSql).then(|| self.features.db.editor.clone()),
+            owner: cx.weak_entity(),
+            id,
+            text: self.input_value(id).to_owned(),
+            placeholder,
+            focus: self.features.active_input == Some(id),
+        }
+        .into_any_element()
+    }
+}

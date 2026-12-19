@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GXboard 0.4.0 · 界面对照</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f6f6f5; color: #171717; font: 14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif }
+    main { max-width: 1330px; margin: auto; padding: 24px }
+    header, nav, .controls, .labels { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+    header, .labels { justify-content: space-between }
+    h1 { font-size: 22px; margin: 0; font-weight: 650 }
+    a { color: #525252; text-decoration: underline; text-underline-offset: 4px }
+    nav { margin: 16px 0 }
+    button { font: inherit; color: #444; border-radius: 7px; border: 1px solid #ddd; background: white; padding: 5px 14px; cursor: pointer }
+    button:hover { background: #eee }
+    button[aria-pressed=true] { color: #fff; background: #161616; border-color: #161616 }
+    .labels { font-size: 13px; font-weight: 600; margin: 6px 0 }
+    #pair { --split: 50%; width: 100%; aspect-ratio: 1282/833; position: relative; background: white; box-shadow: 0 1px 5px #0001; outline: 1px solid #0001; overflow: hidden }
+    #pair img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: top left; pointer-events: none; user-select: none }
+    #before { clip-path: inset(0 calc(100% - var(--split)) 0 0) }
+    #handle { pointer-events: none; position: absolute; inset: 0 auto 0 var(--split); width: 2px; background: #1673e6; transform: translateX(-50%) }
+    #handle::after { position: absolute; content: '↔'; left: 1px; top: 50%; transform: translate(-50%, -50%); border: 2px solid white; border-radius: 100%; background: #1673e6; width: 30px; text-align: center; font: bold 21px/30px sans-serif; color: white; box-shadow: 0 1px 4px #0003 }
+    #range { margin: 0; opacity: 0; position: absolute; inset: 0; height: 100%; width: 100%; cursor: ew-resize; touch-action: pan-y }
+    #pair:focus-within { outline: 2px solid #1673e6; outline-offset: 2px }
+    #pair.full #handle { display: none }
+    .controls { margin: 12px 0 }
+    p { margin: 8px 0; color: #555 }
+    #note { color: #202020; font-size: 15px }
+    small { color: #666 }
+    details { margin-top: 20px; padding: 14px 0; border-top: 1px solid #ddd }
+    summary { cursor: pointer; font-weight: 600 }
+    details img { display: block; margin-top: 12px; width: 100%; height: auto; outline: 1px solid #ddd }
+    kbd { font: inherit; padding: 1px 4px; border: 1px solid #ccc; border-radius: 4px; background: white }
+    @media(max-width: 720px) { main { padding: 14px } button { padding: 4px 8px } h1 { font-size: 18px } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>GXboard 0.4.0　界面对照</h1>
+    <a href="REA-0.4.md">查看分析与功能差异</a>
+  </header>
+  <nav aria-label="选择截图"></nav>
+  <div class="labels"><span>原版 Xboard 2.3.2</span><span>GXboard 0.4.0</span></div>
+  <div id="pair">
+    <img id="after" alt="GXboard">
+    <img id="before" alt="Xboard">
+    <div id="handle"></div>
+    <input id="range" type="range" min="0" max="100" value="50" aria-label="原版截图所占比例">
+  </div>
+  <div class="controls">
+    <button data-pos="100">只看原版</button>
+    <button data-pos="50">居中对照</button>
+    <button data-pos="0">只看 GXboard</button>
+    <small>拖动蓝线，或聚焦图片后按左右方向键。</small>
+  </div>
+  <p id="note" aria-live="polite"></p>
+  <p>两组截图来自同一台 Windows 电脑，均为亮色模式。保留了实机光标、悬停效果和不同步的底栏提示。图中的窗口和按钮只用于外观比较。</p>
+  <details>
+    <summary>查看 GXboard 的 SQLite 查询实测</summary>
+    <p>用临时库打开两条只读语句。选中第二条，按 <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 后，结果区显示 id、title、status 三列和一条样例记录。上方未选中的查询没有参与执行。</p>
+    <img loading="lazy" src="screenshots/0.4/gxboard-sqlite-selection.jpeg" alt="GXboard SQL 编辑器选中第二行的查询，结果区显示编号 7、标题 Test connection、状态 open">
+  </details>
+</main>
+<script>
+  const pages = [
+    ['home','首页','左栏宽 324 像素。可对照新建按钮、搜索框和右侧欢迎区。产品名称、字体与部分图标仍有差异。'],
+    ['wizard','新建连接','两排数据库卡片下方是五个服务器入口。可对照搜索框、图标轮廓和底部操作按钮。'],
+    ['database','开发','两边都没有保存连接。重点对照连接树和数据库工作台。留意欢迎插图、标题与新建按钮的大小和相对位置。'],
+    ['ops','运维','两边都在服务器页，未连接远程主机。可对照顶部六个页签、左栏和终端空状态。'],
+    ['api','测试','两边都选中 API 请求，显示未命名的 GET 请求。原版的其他请求与抓包记录不包含在截图中。'],
+    ['software','软件服务','两边均选择全部软件和全部分类。已安装数量取决于本机 PATH 和安装目录，Rustup 按受管工具链识别。'],
+    ['tools','工具箱','两边均为 AI 工具集全部分类。459 是按网址去重后的数量，热门工具保留与其他分类重复的卡片。'],
+    ['settings','设置','两边都选中外观、亮色、墨黑和顶部导航。主题示意图和自定义颜色入口由 GXboard 重新绘制。']
+  ]
+  const get = id => document.getElementById(id)
+  const tabs = document.querySelector('nav')
+  const range = get('range')
+  function split(value) {
+    range.value = value
+    get('pair').style.setProperty('--split', range.value + '%')
+    get('pair').classList.toggle('full', value == 0 || value == 100)
+    document.querySelectorAll('[data-pos]').forEach(b => b.setAttribute('aria-pressed', b.dataset.pos === range.value))
+  }
+  function select(id) {
+    const [key, title, note] = pages.find(item => item[0] === id) || pages[0]
+    for (const [name, prefix] of [['before','xboard'],['after','gxboard']]) {
+      get(name).src = 'screenshots/0.4/' + prefix + '-' + key + '.jpeg'
+      get(name).alt = (name === 'before' ? 'Xboard ' : 'GXboard ') + title
+    }
+    get('note').textContent = note
+    Array.from(tabs.children).forEach(b => b.setAttribute('aria-pressed', b.dataset.id === key))
+  }
+  pages.forEach(([id, label]) => {
+    const button = document.createElement('button')
+    button.textContent = label
+    button.dataset.id = id
+    button.onclick = () => { location.hash = id }
+    tabs.appendChild(button)
+  })
+  window.onhashchange = () => select(location.hash.slice(1))
+  range.oninput = () => split(range.value)
+  document.querySelectorAll('[data-pos]').forEach(b => b.onclick = () => split(b.dataset.pos))
+  select(location.hash.slice(1))
+  split(50)
+</script>
+</body>
+</html>

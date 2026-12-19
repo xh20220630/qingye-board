@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="540" height="336" viewBox="0 0 180 112">
+<defs><pattern id="lines" width="5" height="5" patternTransform="rotate(30)" patternUnits="userSpaceOnUse"><path d="M0 0V5" stroke="#182830" stroke-width="1.7"/></pattern>
+<g id="glint"><path d="M0-10Q1-1 9 0Q1 1 0 10Q-1 1-9 0Q-1-1 0-10Z"/></g>
+<pattern id="shadow-dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".95" fill="#5985a5"/></pattern></defs>
+<g stroke="#182830" fill="#fffef8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+ <ellipse cx="92" cy="97" rx="68" ry="8" stroke="none" fill="url(#shadow-dots)"/>
+ <path d="M14 96H167M25 86H33M141 88H155" fill="none" stroke="#2e404b" stroke-width="1.6"/>
+ <path d="M44 93L36 35Q35 30 42 30H68L80 40H127Q133 40 133 46V95Z" fill="#f5933e"/>
+ <path d="M54 72L48 23L109 14L116 68Z" fill="#6bbaff"/>
+ <path d="M60 75L67 20L129 28L124 81Z" fill="#fffef8"/>
+ <path d="M78 32L113 36M78 41L99 44" fill="none"/>
+ <path d="M43 95L54 55Q55 51 61 51H141Q146 51 145 57L135 91Q134 96 128 96Z" fill="#ffcd50"/>
+ <path d="M45 94L57 54H66L55 94Z" fill="url(#lines)" opacity=".4" stroke="none"/>
+ <path d="M83 69V73M107 69V73M90 76Q95 81 100 76" fill="none" stroke-width="3"/>
+ <use xlink:href="#glint" x="22" y="54" fill="#59d7ad"/><use xlink:href="#glint" x="145" y="20" fill="#ff865e"/>
+ <path fill="none" stroke="#2e404b" d="M157 54L164 49M154 45L155 39M159 63L165 65"/>
+</g>
+</svg>

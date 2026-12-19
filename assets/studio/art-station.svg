@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="540" height="336" viewBox="0 0 180 112">
+<defs><pattern id="lines" width="5" height="5" patternTransform="rotate(30)" patternUnits="userSpaceOnUse"><path d="M0 0V5" stroke="#182830" stroke-width="1.7"/></pattern><g id="glint"><path d="M0-10Q1-1 9 0Q1 1 0 10Q-1 1-9 0Q-1-1 0-10Z"/></g>
+<pattern id="shadow-dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".95" fill="#5985a5"/></pattern><g id="plant">
+ <path d="M13 70Q13 49-4 28M17 67Q14 30 33 7M20 69Q20 52 45 36M14 54Q16 39 5 18" stroke="#329373" fill="none"/>
+ <path d="M3 43Q-14 42-20 20Q0 20 3 43M23 30Q20 6 41-3Q45 14 23 30" fill="#4ed49c"/>
+ <path d="M27 52Q33 28 58 29Q50 48 27 52M12 35Q-1 26 1 5Q17 7 12 35" fill="#9fdf6e"/>
+ <path d="M-12 27L-3 35M36 6L28 19M48 35L37 42M5 12L8 23" fill="none" stroke="#14654f" stroke-width="1.8"/>
+ <path d="M-7 62H38L33 99Q16 104-2 99Z" fill="#ff9773"/>
+ <path stroke="none" fill="url(#lines)" opacity=".55" d="M-6 68H37L36 74H10L13 101L-1 99Z"/>
+ <rect x="-9" y="58" width="49" height="11" rx="2" fill="#ffb48a"/>
+</g></defs>
+<g stroke="#182830" fill="#fffef8" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+ <ellipse cx="90" cy="99" rx="74" ry="9" stroke="none" fill="url(#shadow-dots)"/>
+ <path d="M9 97H171" fill="none" stroke="#2e404b"/>
+ <rect x="44" y="18" width="93" height="70" rx="13" fill="#398fe5"/>
+ <rect x="36" y="18" width="90" height="70" rx="12" fill="#a8daff"/>
+ <rect x="43" y="26" width="76" height="44" rx="7" fill="#182830"/>
+ <path d="M68 43V48M95 43V48M76 54Q81 59 86 54" fill="none" stroke="#90ffdf" stroke-width="3"/>
+ <path d="M50 79H61M65 79H68M105 79H110" fill="none"/>
+ <path d="M24 27L16 21M31 16L27 9" stroke="#dc5933"/>
+ <path d="M49 88L41 96H119L115 88Z" fill="#6bbaff"/>
+ <use xlink:href="#plant" transform="translate(145 55) scale(.41)"/>
+ <use xlink:href="#glint" transform="translate(150 23) scale(.8)" fill="#ffcd50"/><use xlink:href="#glint" transform="translate(21 64) scale(.6)" fill="#59d7ad"/>
+</g>
+</svg>

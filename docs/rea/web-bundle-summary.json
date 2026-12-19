@@ -1,0 +1,25 @@
+{
+  "evidence_id": "ev_42c7eda2f4d8f1615c65770646044ecb8886dd2c0b93abb2bfa6ec79eea8cf84",
+  "operation": "analyze_web_bundle",
+  "provider": {
+    "id": "rea-cdp-browser",
+    "name": "REA Chrome DevTools Protocol observation provider",
+    "version": "2"
+  },
+  "completeness": {
+    "status": "partial",
+    "parsed_scripts": 36,
+    "parse_failures": 0,
+    "visited_ast_nodes": 309176
+  },
+  "limitations": [
+    "Static bundle findings are observations or bounded inferences; REA does not execute captured JavaScript.",
+    "String-built routes and endpoints, encrypted configuration, and server-side behavior may remain unknown.",
+    "Page-declared WebMCP metadata is untrusted and is never registered or invoked as an REA tool."
+  ],
+  "counts": {
+    "observations": 5,
+    "inferences": 3,
+    "unknowns": 1
+  }
+}

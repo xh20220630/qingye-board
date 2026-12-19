@@ -1,0 +1,56 @@
+# GXboard 0.8.1
+
+GXboard 是一款用 Rust 和 GPUI 编写的 Windows 原生开发工作台。工作台汇集最近使用的数据库、请求、服务器、终端、工具和笔记。侧栏、命令面板和收藏都能直达资源。
+
+[0.8.1 菜单与快捷操作](docs/RELEASE-0.8.1.md) · [0.8 笔记本与验证](docs/RELEASE-0.8.md) · [0.7 新功能与验证](docs/RELEASE-0.7.md) · [0.6 使用指南](docs/RELEASE-0.6.md) · [交互原型](GXboard.html) · [界面与动效](docs/DESIGN.md) · [资源来源](docs/ATTRIBUTION.md)
+
+## 启动
+
+双击 `target\release\gxboard-0.8.1.exe`。使用压缩包时先解压，再运行同名文件。图标、插画和组件资源已经嵌入程序。使用 Rust stable MSVC 构建时，Cargo 默认生成 `target\release\gxboard-studio.exe`，可与旧版文件共存。
+
+```powershell
+cargo build --locked --release
+cargo run --locked --release
+```
+
+点击工作台「新建 → SQL 练习场」，按 F5 就能查询本地示例库里六个服务的延迟和请求数。切换到「图表」比较指标，点「存为笔记」把当前数据写成 Markdown 表格。
+
+按 Ctrl+K 搜索操作、连接、工具和软件，用方向键选择，回车打开，Esc 返回。Ctrl+N 打开连接向导。Ctrl+1 至 Ctrl+8 依次进入工作台、数据库、服务器、终端、接口测试、软件服务、工具箱和笔记。按 Ctrl+, 打开设置。
+
+按 Ctrl+8 进入笔记本。在「撰写」正文输入 / 打开 Quiet.md 的块菜单，选中文字使用浮动工具栏，Ctrl+S 保存。分栏左侧可以编辑 Markdown，右侧使用 Quiet.md 阅读组件。直接修改源码会按 Markdown 重建正文，可能丢失部分格式。应用还用同一组件显示对话回答和另存的查询结果。
+
+新版 [系统助手使用与接入指南](docs/ASSISTANT.md) 适用于源码构建的 `target\release\gxboard-studio.exe`。在「设置 → AI 助手」保存模型后，程序会检测 Function Calling 与流式响应。可用 `@` 引用资源、`/` 查找内置命令。外部模型会收到问题和相关上下文，敏感结果发送前可预览和授权。
+
+## 主要入口
+
+| 入口 | 可用操作 |
+| --- | --- |
+| 工作台 | 搜索和收藏资源，按类型筛选，配置快捷工具，打开本地 SQLite 文件，切换外观，展开 AI 侧栏 |
+| 数据库 | 连接向导、URI 导入、表和字段浏览、查询标签、格式化、结果排序、脚本、图表、会话历史、多引擎表设计、主键批量修改、对象查询、CSV 导入、结果导出、Redis 表单 |
+| 服务器 | SSH 与跳板机、隧道、SFTP 文件编辑、Docker、网站部署、SSL 证书、网页监控、内网穿透 |
+| 终端 | 本地 CMD、PowerShell 和交互式 SSH，最多八个会话，双窗格、查找、选区复制、字号及配色 |
+| 接口测试 | HTTP 代理、请求标签、集合与历史、JavaScript 前后置脚本、用例与断言、并发测试和延迟分布 |
+| 软件服务 | 搜索 39 项软件，管理版本、服务、配置文件、日志和安装目录 |
+| 工具箱和笔记 | AI 工具集、收藏、图床、Quiet.md 富文本编辑、Markdown 源码与分栏预览、阅读、WebDAV |
+| 设置 | 外观、常规与托盘、数据库、AI 助手、更新管理、关于我们 |
+
+## 数据与外部程序
+
+- 设置存储在 `%LOCALAPPDATA%\GXboard\state-v8.json`。首次启动依次查找 `state-v7.json`、`state-v6.json`、`state-v5.json`、`state-v4.json`、`state.json`，首次保存时另写新版文件。旧文件保留，两版后续修改独立保存。旧版默认靛紫会迁移到墨色。密码、密钥、对话正文等字段通过 Windows DPAPI 保护。笔记、存为笔记的对话和查询结果、练习库及一般配置是本地明文。
+- 默认软件安装目录为 `%LOCALAPPDATA%\GXboard\soft-services`。移除受管版本时，目录会移入同级的 `.removed`。与旧版共用安装目录时请避免同时操作同一服务。
+- HTTP 请求使用 Windows 的 `curl.exe`。远程访问依赖本机 OpenSSH。数据库隧道需要已信任的主机以及密码、私钥或 SSH Agent。SQL Server 使用 Windows SqlClient，Oracle 需要 64 位 ODBC 驱动。MySQL 和 PostgreSQL 整库导出分别需要 `mysqldump.exe` 和 `pg_dump.exe`。
+- AI 工具目录内置，进入目录时按需加载原版目录中的 HTTPS 图标。设置环境变量 `GXBOARD_OFFLINE=1` 可停用这部分图标下载。这个选项不影响用户主动发起的网络请求。
+- WebDAV 笔记同步、图床、监控通知和模型调用需要自行配置。证书申请和续期依赖 Certbot。使用 Cloudflare 隧道时会按需获取 cloudflared。
+- 左下角「个人空间」可修改称呼、注册独立账号、使用兑换码和同步笔记。自托管服务可选配 Stripe Checkout，详见 [0.7 使用指南](docs/RELEASE-0.7.md)。独立账号与 Xboard 官方账号、会员和云数据不互通。更新检查可读取 `GXBOARD_UPDATE_FEED` 指向的 HTTPS 清单，字段为 `version` 和 `url`，不自动执行下载文件。
+
+## 验证与历史
+
+```powershell
+cargo fmt -p gxboard --check
+cargo check --locked --all-targets
+cargo test --locked
+```
+
+使用独立测试库和回环 SSH 服务时，参考[数据库、SSH 与 SFTP 集成测试](tests/README.md)。
+
+[原版取证记录](docs/REA-ANALYSIS.md) · [0.3.0 功能记录](docs/FUNCTIONALITY.md) · [0.4.0 对照记录](docs/REA-0.4.md) · [0.4.0 八组界面对照](docs/compare.html) · [0.5.0 验证范围](docs/RELEASE-0.5.md)

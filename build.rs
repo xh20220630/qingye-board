@@ -1,0 +1,47 @@
+use resvg::{tiny_skia, usvg};
+use std::{env, fs, path::PathBuf};
+
+fn main() {
+    println!("cargo:rerun-if-changed=assets/studio/glyph.svg");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let tree = usvg::Tree::from_data(
+        include_bytes!("assets/studio/glyph.svg"),
+        &usvg::Options::default(),
+    )
+    .unwrap();
+    let sizes = [16_u32, 24, 32, 48, 64, 128, 256];
+    let mut ico = vec![0, 0, 1, 0, sizes.len() as u8, 0];
+    let mut pixels = Vec::new();
+    for size in sizes {
+        let mut img = tiny_skia::Pixmap::new(size, size).unwrap();
+        let zoom = size as f32 / tree.size().width();
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(zoom, zoom),
+            &mut img.as_mut(),
+        );
+        let png = img.encode_png().unwrap();
+        ico.extend([size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
+        ico.extend((png.len() as u32).to_le_bytes());
+        ico.extend(((6 + 16 * sizes.len() + pixels.len()) as u32).to_le_bytes());
+        pixels.extend(png);
+    }
+    ico.extend(pixels);
+    let icon = output.join("gxboard.ico");
+    fs::write(&icon, ico).unwrap();
+    let rc = output.join("gxboard.rc");
+    fs::write(
+        &rc,
+        format!(
+            "1 ICON \"{}\"\n",
+            icon.display().to_string().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    embed_resource::compile(&rc, embed_resource::NONE)
+        .manifest_optional()
+        .unwrap();
+}
