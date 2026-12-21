@@ -1,9 +1,10 @@
 use super::{GxboardApp, Route, color_svg, kit_icon, state::InputId};
 use crate::theme::*;
+use crate::ui::workspace as ws;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::dialog::{Dialog, DialogFooter};
-use gpui_component::{Disableable, ElementExt, switch::Switch};
+use gpui_component::{Disableable, ElementExt};
 
 mod providers;
 pub(super) use providers::init_providers;
@@ -11,7 +12,7 @@ const SECTIONS: [(&str, &str, &str); 6] = [
     (
         "外观",
         "palette",
-        "主题 亮色 暗色 跟随系统 配色主题 界面布局 顶部导航 侧边导航",
+        "主题 亮色 暗色 跟随系统 配色主题 界面布局 顶部导航 底部 Dock 侧边导航 侧栏",
     ),
     (
         "常规与托盘",
@@ -29,13 +30,13 @@ const SECTIONS: [(&str, &str, &str); 6] = [
         "服务商 模型 接口 API Key OpenAI DeepSeek",
     ),
     ("更新管理", "cloud-download", "软件版本 检查更新"),
-    ("关于我们", "info", "GXboard 版本"),
+    ("关于我们", "info", "qingye_board 版本"),
 ];
 
 const OPTIONS: &[(usize, &str, &str, &str)] = &[
     (0, "theme", "主题", "亮色 浅色 暗色 深色 跟随系统"),
     (0, "color", "配色主题", "强调色 自定义颜色"),
-    (0, "layout", "界面布局", "顶部导航 侧边导航"),
+    (0, "layout", "界面布局", "顶部导航 底部 Dock 侧边导航 侧栏"),
     (0, "reduce-motion", "减少动态效果", "动画 动效"),
     (1, "tray", "启用系统托盘", "后台运行"),
     (1, "close-tray", "关闭时最小化到托盘", "隐藏窗口"),
@@ -64,7 +65,7 @@ const OPTIONS: &[(usize, &str, &str, &str)] = &[
         "授权 权限 工具调用 Function Calling 指令",
     ),
     (4, "update", "检查更新", "软件版本 发布"),
-    (5, "about", "关于 GXboard", "版本 技术方向"),
+    (5, "about", "关于 qingye_board", "版本 技术方向"),
 ];
 
 fn caption(text: &'static str) -> Div {
@@ -78,8 +79,8 @@ fn caption(text: &'static str) -> Div {
 
 fn muted(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .text_size(px(13.))
+        .line_height(px(20.))
         .text_color(fg_muted())
         .child(text.into())
 }
@@ -96,13 +97,14 @@ fn preview(theme: &str) -> impl IntoElement {
         if (theme == "dark" && !dark) || (theme == "light" && dark) {
             continue;
         }
+        // 缩略图使用工作台的浮动导航与闪电标识，避免在 Windows 上展示其他系统的窗口控制。
         let [bg, window, left, ink, dim, stroke, field] = if dark {
             [
-                "#24282e", "#222428", "#292b30", "#f6f6f6", "#45484d", "#44474c", "#2b2e33",
+                "#0a0a0b", "#1c1c1e", "#161618", "#f2f2f4", "#424244", "#49494c", "#111113",
             ]
         } else {
             [
-                "#e4e9ef", "#ffffff", "#f8f9fb", "#111111", "#dfe4e9", "#dfe3e8", "#f6f8fa",
+                "#e9e9eb", "#fdfdfe", "#f5f5f7", "#19191a", "#e1e1e4", "#dcdcdf", "#efeff1",
             ]
         };
         let clip = if dark && theme == "system" {
@@ -110,98 +112,80 @@ fn preview(theme: &str) -> impl IntoElement {
         } else {
             ""
         };
-        source.push_str(&format!(r##"<g {clip}><rect width="262" height="105" fill="{bg}"/><rect x="37" y="17" width="188" height="110" rx="7" fill="{window}"/><path fill="{left}" d="M37 34h57v72H37z"/><circle cx="47" cy="26" r="2" fill="#e7786e"/><circle cx="54" cy="26" r="2" fill="#e7be4e"/><circle cx="61" cy="26" r="2" fill="#48bd93"/><rect x="44" y="42" width="42" height="7" rx="3" fill="{ink}"/><rect x="44" y="56" width="42" height="7" rx="3" fill="{dim}"/><rect x="44" y="70" width="42" height="7" rx="3" fill="{dim}"/><rect x="107" y="42" width="76" height="5" rx="3" fill="{dim}"/><rect x="107" y="58" width="103" height="28" rx="3" fill="{field}" stroke="{stroke}"/><path stroke="{dim}" stroke-width="3" d="M119 68H198M119 75H198"/></g>"##));
+        source.push_str(&format!(r##"<g {clip}><rect width="262" height="105" fill="{bg}"/><path fill="{ink}" d="M59 8 47 19h7l-3 10 12-12h-7Z"/><rect x="79" y="10" width="104" height="16" rx="8" fill="{window}" stroke="{stroke}"/><path stroke="{dim}" stroke-width="4" stroke-linecap="round" d="M90 18h1m13 0h1m51 0h1m13 0h1"/><rect x="114" y="13" width="32" height="10" rx="5" fill="{ink}"/><rect x="41" y="33" width="180" height="84" rx="11" fill="{window}"/><rect x="50" y="43" width="44" height="67" rx="6" fill="{left}"/><path stroke="{dim}" stroke-width="4" stroke-linecap="round" d="M58 53h22M58 65h14M58 77h24M109 53h49"/><rect x="107" y="65" width="89" height="24" rx="5" fill="{field}" stroke="{stroke}"/><path stroke="{dim}" stroke-width="3" d="M116 74H183M116 81H164"/></g>"##));
     }
     source.push_str("</svg>");
     color_svg(&source, 262., 105.)
 }
 
 impl GxboardApp {
-    pub(super) fn render_settings_workspace(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_settings_workspace(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let section = self.features.settings.section.min(SECTIONS.len() - 1);
         let needle = self.features.forms.settings_search.trim().to_lowercase();
-        let side = div()
-            .id("settings-menu")
-            .w(px(204.))
-            .flex_none()
-            .h_full()
-            .bg(surface_color())
-            .border_r_1()
-            .border_color(border())
-            .px(px(12.))
-            .pt(px(16.))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
+        // 设置和业务页共享侧栏，菜单自身滚动，折页与标题始终停在原位。
+        let compact = self.features.panes.compact == Some(true);
+        let side = ws::rail(if compact { 178. } else { 214. })
+            .child(ws::heading("settings", "设置"))
             .child(
                 div()
+                    .id("settings-menu")
+                    .min_h_0()
+                    .flex_1()
+                    .overflow_y_scroll()
                     .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .px(px(10.))
-                    .h(px(30.))
-                    .mb(px(11.))
-                    .text_size(px(16.))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child(kit_icon("settings", 16., fg_color()))
-                    .child("设置"),
-            )
-            .children(SECTIONS.iter().enumerate().map(|(i, &(label, icon, _))| {
-                let active = section == i && needle.is_empty();
-                let fg = if active {
-                    accent_color()
-                } else {
-                    fg_secondary()
-                };
-                div()
-                    .id(format!("settings-nav-{i}"))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(38.))
-                    .flex_none()
-                    .px(px(12.))
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    .text_color(fg)
-                    .hover(|s| s.bg(primary_soft()))
-                    .when(active, |s| {
-                        s.bg(primary_soft()).font_weight(WEIGHT_SEMIBOLD)
-                    })
-                    .on_click(cx.listener(move |app, _, _, cx| app.settings_open_section(i, cx)))
-                    .child(kit_icon(icon, 16., fg))
-                    .child(label)
-            }));
+                    .flex_col()
+                    .gap(px(4.))
+                    .children(SECTIONS.iter().enumerate().map(|(i, &(label, icon, _))| {
+                        let active = section == i && needle.is_empty();
+                        let fg = if active { accent_ink() } else { fg_secondary() };
+                        ws::item(format!("settings-nav-{i}"), active)
+                            .h(px(39.))
+                            .when(active, |s| s.font_weight(WEIGHT_SEMIBOLD))
+                            .on_click(
+                                cx.listener(move |app, _, _, cx| app.settings_open_section(i, cx)),
+                            )
+                            .child(kit_icon(icon, 16., fg))
+                            .child(label)
+                    })),
+            );
+        // 把搜索框放在滚动区外，定位设置项不会带走当前搜索词与输入焦点。
         let mut main = div()
             .w_full()
             .max_w(px(888.))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(16.))
+            .gap(px(12.));
+        let title = div()
+            .w_full()
+            .max_w(px(888.))
+            .flex_none()
+            .h(px(62.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
             .child(
                 div()
-                    .h(px(34.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(21.))
-                            .font_weight(WEIGHT_CARD_TITLE)
-                            .child(if needle.is_empty() {
-                                SECTIONS[section].0
-                            } else {
-                                "搜索结果"
-                            }),
-                    )
-                    .child(div().w(px(270.)).child(self.input_box(
-                        InputId::SettingsSearch,
-                        "搜索设置",
-                        cx,
-                    ))),
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(20.))
+                    .font_weight(WEIGHT_CARD_TITLE)
+                    .child(if needle.is_empty() {
+                        SECTIONS[section].0
+                    } else {
+                        "搜索结果"
+                    }),
+            )
+            .child(
+                div()
+                    .w(px(if compact { 176. } else { 270. }))
+                    .min_w_0()
+                    .child(self.input_box(InputId::SettingsSearch, "搜索设置", cx)),
             );
         let mut found = false;
         if needle.is_empty() {
@@ -214,18 +198,22 @@ impl GxboardApp {
                 4 => self.render_settings_update(cx),
                 _ => self.render_settings_about(),
             };
+            // 只在切换栏目时入场，修改开关或输入地址不会重启动画。
             main = main.child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .bg(surface_color())
-                    .border_1()
-                    .border_color(border())
-                    .rounded(px(14.))
-                    .p(px(19.))
-                    .gap_4()
-                    .child(page),
+                    .gap(px(16.))
+                    .child(page)
+                    .with_animation(
+                        ("settings-section", section),
+                        crate::ui::ease(
+                            crate::ui::motion::REVEAL,
+                            crate::ui::motion::enabled(window, cx),
+                        ),
+                        |s, v| s.opacity(0.7 + v * 0.3),
+                    ),
             );
         } else {
             for &(i, id, title, keywords) in OPTIONS {
@@ -236,19 +224,10 @@ impl GxboardApp {
                 }
                 found = true;
                 main = main.child(
-                    div()
-                        .id(format!("setting-hit-{id}"))
-                        .cursor_pointer()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap_3()
-                        .p_3()
-                        .rounded_lg()
-                        .bg(surface_color())
-                        .border_1()
-                        .border_color(border())
-                        .hover(|s| s.border_color(primary_ring()).bg(primary_soft()))
+                    ws::item(format!("setting-hit-{id}"), false)
+                        .gap(px(12.))
+                        .p(px(12.))
+                        .bg(rail_color())
                         .child(kit_icon(icon, 18., fg_secondary()))
                         .child(
                             div()
@@ -285,40 +264,54 @@ impl GxboardApp {
         }
         if !found {
             main = main.child(
-                div()
-                    .py(px(40.))
-                    .text_center()
-                    .text_color(fg_muted())
-                    .child(format!("未找到与「{needle}」相关的设置项")),
+                ws::empty(
+                    &crate::ui::art::FOLDER,
+                    "没有匹配的设置项",
+                    format!("检查「{needle}」的拼写，或换个关键词"),
+                )
+                .py(px(48.)),
             )
         }
-        div()
-            .flex()
-            .size_full()
-            .min_h(px(0.))
+        let padding = if compact { 14. } else { 26. };
+        ws::split(false)
             .child(side)
             .child(
-                div()
-                    .id(format!("settings-body-{section}"))
-                    .track_scroll(&self.features.settings.scroll)
-                    .flex_1()
-                    .min_w(px(0.))
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .overflow_y_scroll()
-                    .bg(inset_color())
-                    .px(px(32.))
-                    .pt(px(22.))
-                    .pb(px(36.))
-                    .child(main),
+                ws::document()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .px(px(padding))
+                            .flex_none()
+                            .border_b_1()
+                            .border_color(border_soft())
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .id(format!("settings-body-{section}"))
+                            .track_scroll(&self.features.settings.scroll)
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .overflow_y_scroll()
+                            .px(px(padding))
+                            .pt(px(20.))
+                            .pb(px(36.))
+                            .child(main),
+                    ),
             )
             .into_any_element()
     }
 
     pub(super) fn apply_appearance(&mut self, cx: &mut Context<Self>) {
         let cfg = &self.state.settings;
+        // 助手与设置面板共用这条更新路径，正在播放的导航动画也要立即响应偏好。
+        cx.set_reduce_motion(cfg.reduced_motion);
         apply_theme(&cfg.theme, &cfg.accent);
         sync_components(cx);
         self.persist();
@@ -377,10 +370,13 @@ impl GxboardApp {
                         .when(selected, |s| s.child(check_mark())),
                 )
         });
-        let colors = ACCENTS.iter().map(|&(key, _, c)| {
+        // 色板名称和实际绘制保持一致，黑白在深色外观中显示为白色。
+        let colors = ACCENTS.iter().map(|&(key, name, c)| {
+            let c = swatch_rgb(key, c);
             let active = cfg.accent == key || (cfg.accent == "cyan" && key == "teal");
             div()
                 .id(format!("palette-{key}"))
+                .aria_label(name)
                 .flex_none()
                 .size(px(32.))
                 .rounded_full()
@@ -398,68 +394,62 @@ impl GxboardApp {
                 }))
                 .child(div().rounded_full().size(px(24.)).bg(rgb(c)))
         });
-        let layouts = [
-            ("top", "顶部导航", "为表格和编辑器留出更多宽度"),
-            ("side", "侧边导航", "从左侧快速切换工作模块"),
-        ]
-        .into_iter()
-        .map(|(key, label, sub)| {
+        // 预览展示的是同一工作区三个停靠位置，窄窗口仅保留位置示意和名称。
+        let layouts = super::studio::LAYOUTS.into_iter().map(|(key, label, _)| {
             let active = cfg.layout == key;
+            let color = if active { accent_color() } else { fg_muted() };
             div()
                 .id(format!("layout-{key}"))
                 .flex_1()
-                .min_w(px(0.))
-                .h(px(70.))
+                .min_w_0()
+                .h(px(96.))
                 .flex()
+                .flex_col()
                 .items_center()
-                .px(px(16.))
-                .gap(px(12.))
+                .justify_center()
+                .gap(px(8.))
                 .border_1()
-                .border_color(if active { accent_color() } else { border() })
-                .rounded(px(10.))
+                .rounded(px(12.))
                 .cursor_pointer()
-                .when(active, |s| s.bg(primary_soft()))
+                .border_color(if active { accent_color() } else { border() })
+                .bg(if active {
+                    primary_soft()
+                } else {
+                    surface_color()
+                })
                 .hover(|s| s.border_color(accent_color()))
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    app.state.settings.layout = key.into();
-                    app.persist();
-                    cx.notify()
-                }))
+                .on_click(cx.listener(move |app, _, _, cx| app.move_navigation(key, cx)))
                 .child(
                     div()
-                        .w(px(54.))
-                        .h(px(38.))
-                        .flex_none()
-                        .rounded(px(6.))
-                        .bg(surface_color())
-                        .border_1()
-                        .border_color(border_soft())
+                        .w(px(78.))
+                        .h(px(46.))
                         .p(px(4.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(border())
+                        .bg(bg_color())
                         .flex()
                         .gap(px(3.))
                         .when(key == "top", |s| s.flex_col())
+                        .when(key == "bottom", |s| s.flex_col_reverse())
                         .child(
                             div()
-                                .when(key == "top", |s| s.h(px(7.)))
-                                .when(key == "side", |s| s.w(px(11.)))
-                                .rounded(px(2.))
-                                .bg(if active { accent_color() } else { fg_muted() }),
+                                .rounded_full()
+                                .bg(color)
+                                .when(key == "side", |s| s.w(px(7.)))
+                                .when(key != "side", |s| s.h(px(6.)).mx(px(10.))),
                         )
-                        .child(div().flex_1().bg(primary_soft()).rounded(px(2.))),
+                        .child(div().flex_1().rounded(px(3.)).bg(picked_color())),
                 )
                 .child(
                     div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .font_weight(WEIGHT_MEDIUM)
-                                .child(label),
-                        )
-                        .child(muted(sub)),
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .text_size(px(13.))
+                        .child(label)
+                        .when(active, |s| s.child(kit_icon("check", 14., color))),
                 )
-                .when(active, |s| s.child(check_mark()))
         });
         let layouts = layouts.collect::<Vec<_>>();
         let custom = self.features.settings.custom;
@@ -635,24 +625,25 @@ impl GxboardApp {
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(19.))
+                            .text_size(px(14.))
+                            .line_height(px(21.))
                             .font_weight(WEIGHT_MEDIUM)
                             .child(title),
                     )
                     .child(muted(description)),
             )
             .child(
-                Switch::new(id)
+                crate::ui::form::switch(id)
+                    .accessibility_label(title)
                     .disabled(dev_locked)
                     .checked(checked)
-                    .color(accent_color())
                     .on_click(cx.listener(move |app, _, _, cx| {
                         let settings = &mut app.state.settings;
                         let current = field(settings);
                         *current = !*current;
                         if id == "reduce-motion" {
-                            cx.set_reduce_motion(settings.reduced_motion);
+                            app.apply_appearance(cx);
+                            return;
                         }
                         if id == "startup" {
                             crate::tray::set_launch_at_startup(settings.launch_at_startup)
@@ -672,25 +663,73 @@ impl GxboardApp {
     }
 
     fn render_settings_general(&self, cx: &mut Context<Self>) -> AnyElement {
-        let group = || {
-            div()
-                .border_1()
-                .border_color(border())
-                .rounded(px(10.))
-                .flex_none()
-        };
-        div().flex().flex_col().gap(px(10.))
-            .child(group().child(self.setting_toggle("tray","启用系统托盘","在菜单栏 / 任务栏显示图标，关闭窗口后可随时唤回。",|s|&mut s.tray_enabled,cx)))
-            .child(group().child(self.setting_toggle("close-tray","关闭时最小化到托盘","点击窗口关闭按钮时隐藏到托盘而非退出应用。",|s|&mut s.close_to_tray,cx)))
-            .child(group().child(self.setting_toggle("startup","开机自启动","登录操作系统后自动启动 GXboard。",|s|&mut s.launch_at_startup,cx)))
-            .child(self.setting_anchor("guide",group()).flex().items_center().h(px(66.)).px(px(16.))
-                .child(div().flex_1().flex().flex_col().gap(px(3.)).child(div().text_size(px(13.)).child("新手引导")).child(muted("试用本地查询，认识连接、搜索和助手入口。")))
-                .child(self.action("guide-start","重新开始引导",false,cx,|app,cx|{app.go(Route::Home,cx);app.features.home.panel=false;app.features.settings.guide=Some(0)})))
-            .child(muted(if crate::DEVELOPMENT {
-                "开发模式下关闭窗口会退出应用，托盘和开机自启动已停用。"
-            } else {
-                "左键单击托盘图标恢复窗口，右键打开快捷菜单。最小化到托盘后应用仍在后台运行，可从托盘或程序坞重新打开。"
-            }).mt(px(8.)))
+        // 系统行为归为一组，行间细线比每个开关各自带边框更容易扫读。
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(caption("系统与启动"))
+            .child(
+                ws::panel()
+                    .flex_none()
+                    .child(self.setting_toggle(
+                        "tray",
+                        "启用系统托盘",
+                        "在任务栏显示图标，可从托盘恢复窗口。",
+                        |s| &mut s.tray_enabled,
+                        cx,
+                    ))
+                    .child(rule())
+                    .child(self.setting_toggle(
+                        "close-tray",
+                        "关闭时最小化到托盘",
+                        "关闭窗口后继续在后台运行。",
+                        |s| &mut s.close_to_tray,
+                        cx,
+                    ))
+                    .child(rule())
+                    .child(self.setting_toggle(
+                        "startup",
+                        "开机自启动",
+                        "登录系统时启动 qingye_board。",
+                        |s| &mut s.launch_at_startup,
+                        cx,
+                    )),
+            )
+            .child(
+                self.setting_anchor("guide", ws::panel().flex_row())
+                    .items_center()
+                    .min_h(px(66.))
+                    .px(px(16.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(div().text_size(px(13.)).child("新手引导"))
+                            .child(muted("试用本地查询，认识连接、搜索和助手入口。")),
+                    )
+                    .child(self.action(
+                        "guide-start",
+                        "重新开始引导",
+                        false,
+                        cx,
+                        |app, cx| {
+                            app.go(Route::Home, cx);
+                            app.features.home.panel = false;
+                            app.features.settings.guide = Some(0)
+                        },
+                    )),
+            )
+            .child(
+                muted(if crate::DEVELOPMENT {
+                    "开发模式下关闭窗口会退出应用，托盘和开机自启动已停用。"
+                } else {
+                    "单击托盘图标恢复窗口，右键打开快捷菜单。"
+                })
+                .mt(px(8.)),
+            )
             .into_any_element()
     }
 
@@ -708,12 +747,12 @@ impl GxboardApp {
             ),
             (
                 "快速查找",
-                "顶部搜索框和 Ctrl K 可以查找命令、连接、文档及草稿。试试输入“终端”。",
+                "点击顶部的放大镜或按 Ctrl+K 可以查找命令、连接、文档及草稿。试试输入“终端”。",
                 "打开搜索",
             ),
             (
                 "从当前页面提问",
-                "点击顶部的「AI 助手」查看当前上下文。用 @ 引用资源，用 / 打开命令。",
+                "点击顶部的星光图标打开 AI 助手，查看当前上下文。用 @ 引用资源，用 / 打开命令。",
                 "打开助手",
             ),
         ][i.min(3)];
@@ -766,27 +805,86 @@ impl GxboardApp {
     }
 
     fn render_settings_database(&self, cx: &mut Context<Self>) -> AnyElement {
-        let panel = || {
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .border_1()
-                .border_color(border())
-                .rounded(px(10.))
-        };
-        div().flex().flex_col().gap(px(10.))
+        // 将数据库权限说明与开关分开排版，窄窗口中保留完整的确认条件。
+        let confirm_note =
+            "查询与写入设置适用于 AI 生成的 SQL 草稿。结构变更、多条语句和无法识别的操作仍需确认。";
+        let redis_note = "允许助手读取 GET、TTL 等命令结果。当前版本仅提供手动读取。";
+        let panel = || ws::panel().flex_none();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
             .child(caption("表与查询结果"))
-            .child(panel().child(self.setting_toggle("comments","显示表注释","在左侧表名旁显示注释，支持按注释搜索。",|s|&mut s.show_table_comments,cx))
-                .child(rule()).child(self.setting_toggle("column-types","显示字段类型","在结果表头显示字段类型。",|s|&mut s.show_field_types,cx)))
-            .child(div().mt(px(8.)).flex().items_center().justify_between().child(caption("AI SQL 二次确认")).child(muted("开启后，执行前弹窗确认")))
-            .child(panel().child(self.setting_toggle("confirm-query","查询","SELECT、SHOW、DESC 等只读语句",|s|&mut s.ai_confirm_query,cx))
-                .child(rule()).child(self.setting_toggle("confirm-insert","新增","INSERT INTO 插入新记录",|s|&mut s.ai_confirm_insert,cx))
-                .child(rule()).child(self.setting_toggle("confirm-update","修改","UPDATE 更新已有记录",|s|&mut s.ai_confirm_update,cx))
-                .child(rule()).child(self.setting_toggle("confirm-delete","删除","DELETE FROM 删除记录",|s|&mut s.ai_confirm_delete,cx)))
-            .child(muted("查询与写入设置适用于 AI 生成的 SQL 草稿。结构变更、多条语句和无法识别的操作仍需确认。"))
+            .child(
+                panel()
+                    .child(self.setting_toggle(
+                        "comments",
+                        "显示表注释",
+                        "在左侧表名旁显示注释，支持按注释搜索。",
+                        |s| &mut s.show_table_comments,
+                        cx,
+                    ))
+                    .child(rule())
+                    .child(self.setting_toggle(
+                        "column-types",
+                        "显示字段类型",
+                        "在结果表头显示字段类型。",
+                        |s| &mut s.show_field_types,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(caption("AI SQL 二次确认"))
+                    .child(muted("开启后，执行前弹窗确认")),
+            )
+            .child(
+                panel()
+                    .child(self.setting_toggle(
+                        "confirm-query",
+                        "查询",
+                        "SELECT、SHOW、DESC 等只读语句",
+                        |s| &mut s.ai_confirm_query,
+                        cx,
+                    ))
+                    .child(rule())
+                    .child(self.setting_toggle(
+                        "confirm-insert",
+                        "新增",
+                        "INSERT INTO 插入新记录",
+                        |s| &mut s.ai_confirm_insert,
+                        cx,
+                    ))
+                    .child(rule())
+                    .child(self.setting_toggle(
+                        "confirm-update",
+                        "修改",
+                        "UPDATE 更新已有记录",
+                        |s| &mut s.ai_confirm_update,
+                        cx,
+                    ))
+                    .child(rule())
+                    .child(self.setting_toggle(
+                        "confirm-delete",
+                        "删除",
+                        "DELETE FROM 删除记录",
+                        |s| &mut s.ai_confirm_delete,
+                        cx,
+                    )),
+            )
+            .child(muted(confirm_note))
             .child(caption("Redis 自动执行").mt(px(8.)))
-            .child(panel().child(self.setting_toggle("auto-redis","Redis 只读命令","允许助手读取 GET、TTL 等命令结果。当前版本仅提供手动读取。",|s|&mut s.ai_auto_redis,cx)))
+            .child(panel().child(self.setting_toggle(
+                "auto-redis",
+                "Redis 只读命令",
+                redis_note,
+                |s| &mut s.ai_auto_redis,
+                cx,
+            )))
             .into_any_element()
     }
 
@@ -796,14 +894,11 @@ impl GxboardApp {
             .flex_col()
             .gap(px(18.))
             .child(
-                div()
-                    .flex()
+                ws::panel()
+                    .flex_row()
                     .gap(px(12.))
                     .items_center()
-                    .h(px(78.))
-                    .border_1()
-                    .border_color(border())
-                    .rounded(px(12.))
+                    .min_h(px(78.))
                     .px(px(18.))
                     .child(super::studio::glyph(40.))
                     .child(
@@ -812,7 +907,7 @@ impl GxboardApp {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(self.setting_anchor("update", caption("GXboard")))
+                            .child(self.setting_anchor("update", caption("qingye_board")))
                             .child(muted(concat!("当前版本：v", env!("CARGO_PKG_VERSION")))),
                     )
                     .child(
@@ -841,7 +936,7 @@ impl GxboardApp {
     pub(super) fn check_release(&mut self, cx: &mut Context<Self>) {
         self.features.settings.release_link = None;
         let Ok(url) = std::env::var("GXBOARD_UPDATE_FEED") else {
-            self.features.settings.release = "当前版本没有配置 GXboard 发布通道。".into();
+            self.features.settings.release = "当前版本没有配置 qingye_board 发布通道。".into();
             cx.notify();
             return;
         };
@@ -888,21 +983,38 @@ impl GxboardApp {
     }
 
     fn render_settings_about(&self) -> AnyElement {
+        // 版本信息和品牌字标保持一个组合，正文继续使用工作台字体。
         div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .child(self.setting_anchor(
-                "about",
-                caption(concat!("GXboard v", env!("CARGO_PKG_VERSION"))),
-            ))
+            .gap(px(18.))
             .child(
-                div()
-                    .text_size(px(14.))
-                    .child("新一代开发运维一体化管理面板工具"),
+                self.setting_anchor("about", div())
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .py(px(18.))
+                    .child(super::studio::glyph(48.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .font_family("Segoe UI")
+                                    .text_size(px(23.))
+                                    .font_weight(WEIGHT_SEMIBOLD)
+                                    .child("qingye_board"),
+                            )
+                            .child(muted(concat!(
+                                "青也的个人工作台 · 效率至上    v",
+                                env!("CARGO_PKG_VERSION")
+                            ))),
+                    ),
             )
             .child(rule())
-            .child(caption("技术方向"))
+            .child(caption("本地工作区"))
             .child(muted(
                 "Rust · GPUI Kit · 本地开发环境、数据库、运维与接口测试",
             ))
@@ -920,19 +1032,9 @@ impl GxboardApp {
         placeholder: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(5.0))
+        // 字段标题与输入框的间距跟随预览中的统一表单规范。
+        crate::ui::form::stacked(label, self.input_box(id, placeholder, cx))
             .w_full()
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(fg_secondary())
-                    .child(label),
-            )
-            .child(self.input_box(id, placeholder, cx))
             .map(|s| self.setting_anchor(label, s))
             .into_any_element()
     }

@@ -327,21 +327,13 @@ impl GxboardApp {
         for (i, c) in choices.into_iter().enumerate().skip(start) {
             let (p, label, help) = c.label();
             list = list.child(
-                div()
-                    .id(format!("ai-item-{i}"))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
+                // 与全局命令面板保持同一选中反馈，单行高度不变，避免键盘选中项超出建议窗口。
+                ws::item(format!("ai-item-{i}"), i == a.cursor)
                     .h(px(32.))
-                    .px(px(9.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .when(i == a.cursor, |s| s.bg(primary_soft()))
-                    .hover(|s| s.bg(picked_color()))
+                    .text_size(px(13.))
                     .child(kit_icon(ICONS[p], 14., fg_secondary()))
                     .child(div().flex_1().truncate().child(label))
-                    .child(div().text_size(px(11.)).text_color(fg_muted()).child(help))
+                    .child(div().text_size(px(12.)).text_color(fg_muted()).child(help))
                     .on_click(cx.listener(move |app, _, _, cx| app.choose(c.clone(), cx))),
             )
         }
@@ -457,7 +449,7 @@ impl GxboardApp {
                 command_button("chat-model", false)
                     .ghost()
                     .px(px(5.))
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .min_w_0()
                     .max_w(px(180.))
                     .tooltip(format!("{model} · 模型设置与工具调用检测"))
@@ -495,29 +487,20 @@ impl GxboardApp {
             area = area.child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(0xd97706))
+                    .text_color(warning_text())
                     .child(a.error.clone()),
             )
         }
         if let Some(v) = suggestions {
             area = area.child(
-                div()
-                    .bg(surface_color())
-                    .border_1()
-                    .border_color(border())
-                    .rounded(px(12.))
-                    .shadow_sm()
-                    .child(v),
+                // 建议和权限菜单与输入框共用宽度，单层边框避免重复浮层阴影。
+                ws::panel().shadow_sm().child(v),
             )
         }
         if a.menu == "permissions" {
             area = area.child(
-                div()
+                ws::panel()
                     .p(px(6.))
-                    .rounded(px(12.))
-                    .bg(surface_color())
-                    .border_1()
-                    .border_color(border())
                     .shadow_sm()
                     .child(self.mode_picker(cx)),
             )
@@ -543,15 +526,15 @@ impl GxboardApp {
             )
         }
         area.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(3.))
+            // 聚焦时只加深外框，正文和工具条的可用宽度保持不变。
+            ws::panel()
+                .gap(px(5.))
                 .p(px(9.))
-                .rounded(px(15.))
-                .bg(surface_color())
-                .border_1()
-                .border_color(if focused { primary_ring() } else { border() })
+                .border_color(if focused {
+                    primary_ring()
+                } else {
+                    field_border()
+                })
                 .shadow_sm()
                 .child(tags)
                 .child(self.input_box(InputId::ChatInput, "输入任务，@ 引用资源，/ 选择命令", cx))

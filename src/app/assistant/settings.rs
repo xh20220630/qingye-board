@@ -262,17 +262,9 @@ impl GxboardApp {
         {
             let chosen = m == self.state.assistant.mode;
             view = view.child(
-                div()
-                    .id(format!("permission-{i}"))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .rounded(px(8.))
-                    .px(px(10.))
-                    .py(px(8.))
-                    .cursor_pointer()
-                    .when(chosen, |s| s.bg(primary_soft()))
-                    .hover(|s| s.bg(picked_color()))
+                // 权限保留文字说明和勾选图标，选中时移入其他行不会覆盖当前模式。
+                ws::item(format!("permission-{i}"), chosen)
+                    .py(px(9.))
                     .child(kit_icon(
                         if chosen { "circle-check" } else { "circle" },
                         16.,
@@ -287,7 +279,8 @@ impl GxboardApp {
                             .child(m.label())
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(12.))
+                                    .line_height(px(18.))
                                     .text_color(fg_muted())
                                     .child(m.desc()),
                             ),
@@ -298,7 +291,7 @@ impl GxboardApp {
         view.child(
             div()
                 .px(px(10.))
-                .text_size(px(11.))
+                .text_size(px(12.))
                 .text_color(fg_muted())
                 .child("选择后持续生效，敏感内容另行授权。"),
         )
@@ -344,21 +337,20 @@ impl GxboardApp {
         {
             let chosen = m == self.state.assistant.mode;
             modes = modes.child(
-                div()
+                ws::panel()
                     .id(("settings-mode", i))
                     .flex_1()
                     .min_w(px(134.))
-                    .rounded(px(6.))
-                    .border_1()
+                    .rounded(px(spacing().radius))
                     .border_color(if chosen {
                         primary_ring()
                     } else {
                         border_soft()
                     })
                     .cursor_pointer()
-                    .p_2()
+                    .p(px(10.))
                     .when(chosen, |s| s.bg(primary_soft()))
-                    .hover(|s| s.bg(picked_color()))
+                    .when(!chosen, |s| s.hover(|s| s.bg(hover_fill())))
                     .child(
                         div()
                             .flex()
@@ -384,7 +376,7 @@ impl GxboardApp {
             );
         }
         let note = if acp {
-            "以下权限适用于 GXboard 内置命令。ACP 代理使用自身的配置，客户端拒绝代理发起的权限申请。"
+            "以下权限适用于 qingye_board 内置命令。ACP 代理使用自身的配置，客户端拒绝代理发起的权限申请。"
         } else {
             status
         };

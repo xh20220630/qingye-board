@@ -160,24 +160,17 @@ impl GxboardApp {
             .flex_1()
             .min_w_0()
             .items_center()
+            .h(px(42.))
             .gap(px(5.))
-            .child(div().flex_1().min_w_0().child(crate::app::session_tabs(
+            .child(ws::session_slot().child(crate::app::session_tabs(
                 "query-tabs",
                 current,
                 items,
                 cx,
                 |a, i, _, cx| a.change_query(Some(i), false, cx),
             )));
-        div()
-            .flex()
-            .h(px(41.))
-            .items_center()
-            .gap(px(6.))
-            .px(px(9.))
-            .flex_none()
-            .bg(inset_color())
-            .border_b_1()
-            .border_color(border())
+        // 同一行承载树开关、会话标签和新建按钮，标签自身继续管理横向滚动。
+        ws::sessions()
             .child(
                 mini("db-tree", "panel-left", "显示或隐藏连接列表").on_click(cx.listener(
                     |a, _, _, cx| {

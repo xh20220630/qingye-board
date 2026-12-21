@@ -1,3 +1,4 @@
+use crate::ui::workspace as ws;
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -48,31 +49,13 @@ mod toolbox_ui;
 
 // 自绘标题栏不会显示系统标题，额外标记开发版，避免在错误的工作区录入数据。
 const APP_NAME: &str = if crate::DEVELOPMENT {
-    "GXboard Dev"
+    "qingye_board Dev"
 } else {
-    "GXboard"
+    "qingye_board"
 };
 
-fn kit_icon(icon: &'static str, size: f32, color: Rgba) -> Svg {
-    svg()
-        .path(format!("icons/{icon}.svg"))
-        .size(px(size))
-        .text_color(color)
-}
-
-pub(crate) fn command_button(
-    id: impl Into<ElementId>,
-    primary: bool,
-) -> gpui_component::button::Button {
-    use gpui_component::{Sizable, button::Button};
-    Button::new(id)
-        .small()
-        .h(px(30.))
-        // 与组件预览共用尺寸配置，保留各页面单独设置尺寸的能力。
-        .px(px(spacing().button_padding_x))
-        .text_size(px(typography().button))
-        .when(primary, |b| b.primary())
-}
+// 老模块继续从 app 引入；预览端直接依赖 ui，避免互相构造宿主窗口。
+pub(crate) use crate::ui::{command_button, kit_icon};
 
 #[derive(IntoElement)]
 struct SessionTabs {
@@ -111,7 +94,8 @@ fn session_tabs(
         .collect::<Vec<gpui_component::tab::Tab>>();
     let count = items.len();
     let bar = gpui_component::tab::TabBar::new(id)
-        .outline()
+        // GPUI 原生文件夹页签保留关闭、溢出菜单和键盘切换后的滚动定位。
+        .folder()
         .min_w_0()
         .max_width(px(210.))
         .menu(true)
@@ -156,27 +140,23 @@ fn section_tabs(
     cx: &mut Context<GxboardApp>,
     choose: impl Fn(&mut GxboardApp, usize, &mut Context<GxboardApp>) + 'static,
 ) -> gpui_component::tab::TabBar {
-    use gpui_component::{Sizable, Size};
-    tabs(id, index, items, cx, choose)
-        .pill()
-        .with_size(Size::Medium)
+    // 只处理已经确定宽度的互斥短标签，组件库和正式工作区使用同一种分段样式。
+    crate::ui::segments(id, index, items).on_click(cx.listener(move |app, i: &usize, _, cx| {
+        choose(app, *i, cx);
+        cx.notify()
+    }))
 }
 
-fn welcome_glow() -> impl IntoElement + use<> {
-    let soft = primary_soft();
-    let gradient = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><radialGradient id="a" cx="50%" cy="45%" r="67%"><stop stop-color="#{:06x}" stop-opacity="{}"/><stop offset="1" stop-color="#{:06x}" stop-opacity="0"/></radialGradient></defs><rect width="800" height="600" fill="url(#a)"/></svg>"##,
-        u32::from(soft) >> 8,
-        if is_dark() { soft.a } else { 0.05 },
-        u32::from(soft) >> 8
-    );
-    let bg = std::sync::Arc::new(Image::from_bytes(ImageFormat::Svg, gradient.into_bytes()));
-    img(bg)
-        .absolute()
-        .top(px(0.))
-        .left(px(0.))
-        .size_full()
-        .object_fit(ObjectFit::Fill)
+/// 卡片和详情取相同的服务图标和原始品牌配色，确保同一服务在卡片和详情中能直接对应。
+fn software_icon(id: &str, size: f32) -> Div {
+    let asset = brand(id);
+    let source = asset.map_or_else(|| ui_icon("software"), |a| a.svg);
+    ws::brand_tile(size, asset.map_or(0xf1f1f1, |a| a.bg)).child(
+        svg()
+            .size(px((size * 0.58).round()))
+            .data(source.as_bytes())
+            .text_color(rgb(asset.map_or(0x343436, |a| a.fg))),
+    )
 }
 
 fn color_svg(source: &str, width: f32, height: f32) -> impl IntoElement + use<> {
@@ -443,7 +423,8 @@ impl GxboardApp {
         cx: &mut Context<Self>,
         run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> gpui_component::button::Button {
-        let button = gpui_component::button::Button::new(id).when(primary, |b| b.primary());
+        // 弹窗动作和输入框同高，主次样式由表单组件统一提供。
+        let button = crate::ui::form::action(id, primary);
         Self::bind_action(button, label, cx, run)
     }
 
@@ -591,33 +572,15 @@ impl GxboardApp {
         let Some(sw) = self.catalog.iter().find(|s| s.id == id) else {
             return dialog.title("软件已移除");
         };
-        let asset = brand(&sw.id);
-        let icon_bg = asset.map(|a| a.bg).unwrap_or(0xf1f1f1);
-        let icon = asset
-            .map(|a| {
-                svg()
-                    .size(px(20.0))
-                    .data(a.svg.as_bytes())
-                    .text_color(rgb(a.fg))
-                    .into_any_element()
-            })
-            .unwrap_or_else(|| {
-                svg()
-                    .size(px(20.0))
-                    .data(ui_icon("software").as_bytes())
-                    .text_color(accent_color())
-                    .into_any_element()
-            });
-
         let badge = |label: String, live: bool| -> AnyElement {
             div()
                 .h(px(20.0))
                 .px(px(6.0))
                 .rounded(px(5.0))
                 .bg(if live {
-                    rgba(0x10b9811a)
+                    success_color().opacity(0.11)
                 } else {
-                    rgba(0x0000000d)
+                    hover_fill()
                 })
                 .text_size(px(11.0))
                 .text_color(if live {
@@ -660,16 +623,7 @@ impl GxboardApp {
             .items_center()
             .gap(px(10.0))
             .pr_6()
-            .child(
-                div()
-                    .size(px(34.0))
-                    .rounded(px(8.0))
-                    .bg(rgb(icon_bg))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon),
-            )
+            .child(software_icon(&sw.id, 34.))
             .child(
                 div()
                     .flex_1()
@@ -1120,10 +1074,10 @@ impl GxboardApp {
                     .justify_center()
                     .cursor_pointer()
                     .hover(|s| {
-                        s.bg(if is_dark() {
-                            primary_soft()
+                        s.bg(if id == "titlebar-close" {
+                            danger_text().opacity(0.23)
                         } else {
-                            rgb(0xf0f0f0)
+                            picked_color()
                         })
                     })
                     .child(
@@ -1158,15 +1112,57 @@ impl GxboardApp {
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+        // 有页脚的工具把短提示放在已有状态区，避免覆盖编辑内容和列表底部的操作。
+        // 悬停可读完整文本。存储故障仍用独立常驻浮层，不能被下一条成功通知替换。
+        if let Some(message) = self.toast.clone() {
+            let full = message.clone();
+            return div()
+                .id("footer-message")
+                .h(px(27.))
+                .flex_none()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .px(px(15.))
+                .bg(rail_color())
+                .border_t_1()
+                .border_color(border_soft())
+                .child(kit_icon("info", 15., tone(0)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(13.))
+                        .child(message),
+                )
+                .child(kit_icon("x", 14., fg_muted()))
+                .cursor_pointer()
+                .tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(full.clone()).build(w, cx)
+                })
+                .on_click(cx.listener(|a, _, _, cx| {
+                    a.toast = None;
+                    cx.notify()
+                }))
+                .with_animation(
+                    format!("footer-feedback-{}", self.toast_sequence),
+                    studio::ease(crate::ui::motion::FEEDBACK, !cx.reduce_motion()),
+                    |s, t| s.opacity(0.6 + 0.4 * t),
+                )
+                .into_any_element();
+        }
         div()
             .flex()
             .items_center()
             .gap(px(2.0))
             .w_full()
-            .h(px(28.0))
+            .h(px(27.0))
+            .flex_none()
             .px(px(12.0))
             .pl(px(14.0))
-            .bg(surface_color())
+            .bg(rail_color())
             .border_t_1()
             .border_color(border_soft())
             .child(
@@ -1228,30 +1224,25 @@ impl GxboardApp {
         let width = viewport.width.as_f32() - self.rail_width(window) - self.dock_width(window);
         let (total, installed, running) = self.counts();
         let counts = [total, installed, running];
-        let filters = div().flex().items_center().gap_2().children(
+        // 筛选条件是互斥的，使用分段选择保留数量和滚动复位逻辑，给安装操作留出主按钮层级。
+        let selected = StatusFilter::ALL
+            .iter()
+            .position(|&f| f == self.status_filter)
+            .unwrap_or_default();
+        let filters = section_tabs(
+            "software-filter",
+            selected,
             StatusFilter::ALL
                 .into_iter()
                 .enumerate()
-                .map(|(i, filter)| {
-                    let active = self.status_filter == filter;
-                    self.action(
-                        ("software-filter", i),
-                        format!("{}  {}", filter.label(), counts[i]),
-                        active,
-                        cx,
-                        move |a, cx| {
-                            a.status_filter = filter;
-                            a.software_scroll.set_offset(Default::default());
-                            cx.notify()
-                        },
-                    )
-                    .h(px(34.))
-                    .px_3()
-                    .when(active, |s| s.font_weight(WEIGHT_SEMIBOLD))
-                    .aria_selected(active)
-                }),
+                .map(|(i, f)| format!("{}  {}", f.label(), counts[i])),
+            cx,
+            |a, i, _| {
+                a.status_filter = StatusFilter::ALL[i];
+                a.software_scroll.set_offset(Default::default());
+            },
         );
-        let search_width = (width * 0.21).clamp(155.0, 300.0);
+        let search_width = (width * 0.24).clamp(158., 330.);
         let header_right = div()
             .flex()
             .items_center()
@@ -1287,7 +1278,7 @@ impl GxboardApp {
             .iter()
             .position(|(k, _)| *k == self.category)
             .unwrap_or_default();
-        let categories = section_tabs(
+        let categories = tabs(
             "software-categories",
             category,
             CATEGORIES.iter().map(|(_, label)| *label),
@@ -1297,15 +1288,16 @@ impl GxboardApp {
                 a.software_scroll.set_offset(point(px(0.), px(0.)));
             },
         )
-        .gap_1()
+        .gap(px(10.))
         .menu(true);
 
         let visible = self.visible_indices();
         let body = if visible.is_empty() {
             self.render_empty_software(cx)
         } else {
-            let inner_width = width - 40.0;
-            let gap = 14.0;
+            // 预留外缘和滚动条；按实际可用宽度计算，避免最后一张卡片单独换行。
+            let inner_width = (width - 48.).max(1.);
+            let gap = 12.;
             let columns = ((inner_width + gap) / (276.0 + gap)).floor() as usize;
             let columns = columns.clamp(1, 6);
             let card_width =
@@ -1336,6 +1328,7 @@ impl GxboardApp {
             .min_h(px(0.0))
             .w_full()
             .bg(surface_color())
+            .child(ws::header().child(categories))
             .child(
                 div()
                     .flex()
@@ -1345,23 +1338,12 @@ impl GxboardApp {
                     .gap(px(10.0))
                     .w_full()
                     .px(px(20.0))
-                    .pt(px(14.0))
-                    .pb(px(6.0))
-                    .bg(surface_color())
-                    .child(div().w(px(355.)).max_w_full().child(filters))
-                    .child(header_right),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
+                    .py(px(12.))
                     .flex_none()
-                    .h(px(44.0))
-                    .px(px(22.0))
-                    .bg(surface_color())
                     .border_b_1()
-                    .border_color(border())
-                    .child(categories),
+                    .border_color(border_soft())
+                    .child(div().w(px(318.)).max_w_full().child(filters))
+                    .child(header_right),
             )
             .child(
                 div()
@@ -1372,7 +1354,7 @@ impl GxboardApp {
                     .w_full()
                     .px(px(20.0))
                     .pt(px(16.0))
-                    .bg(inset_color())
+                    .bg(rail_color())
                     .child(
                         div()
                             .id("software-scroll")
@@ -1381,6 +1363,7 @@ impl GxboardApp {
                             .w_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.software_scroll)
+                            .pb(px(16.))
                             .child(body),
                     ),
             )
@@ -1411,29 +1394,25 @@ impl GxboardApp {
         let filtered = !self.features.forms.software_search.trim().is_empty()
             || self.status_filter != StatusFilter::All
             || self.category != "all";
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(12.0))
-            .py(px(110.0))
-            .w_full()
-            .child(studio::illustration(0).w(px(160.)).h(px(100.)))
-            .child(
-                div()
-                    .text_size(px(14.0))
-                    .text_color(fg_secondary())
-                    .child("暂无匹配的软件服务"),
+        ws::empty(
+            &crate::ui::art::FOLDER,
+            "暂无匹配的软件服务",
+            if filtered {
+                "调整分类或清空筛选后再试"
+            } else {
+                "刷新软件列表后再试"
+            },
+        )
+        .py(px(78.))
+        .w_full()
+        .when(filtered, |s| {
+            s.child(
+                crate::app::command_button("clear-software-filters", false)
+                    .on_click(cx.listener(|this, _, _, cx| this.reset_filters(cx)))
+                    .child("清除筛选"),
             )
-            .when(filtered, |s| {
-                s.child(
-                    crate::app::command_button("clear-software-filters", false)
-                        .on_click(cx.listener(|this, _, _, cx| this.reset_filters(cx)))
-                        .child("清除筛选"),
-                )
-            })
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     fn render_software_card(
@@ -1442,24 +1421,6 @@ impl GxboardApp {
         card_width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let asset = brand(&sw.id);
-        let icon = asset
-            .map(|a| {
-                svg()
-                    .size(px(24.0))
-                    .data(a.svg.as_bytes())
-                    .text_color(rgb(a.fg))
-                    .into_any_element()
-            })
-            .unwrap_or_else(|| {
-                svg()
-                    .size(px(24.0))
-                    .data(ui_icon("software").as_bytes())
-                    .text_color(accent_color())
-                    .into_any_element()
-            });
-        let icon_bg = asset.map(|a| a.bg).unwrap_or(0xf1f1f1);
-
         let installed = sw.installed();
         let running = sw.running;
         let state_label = sw.state_label();
@@ -1475,7 +1436,7 @@ impl GxboardApp {
             .gap(px(6.0))
             .mt(px(3.0))
             .flex_wrap()
-            .text_size(px(11.0))
+            .text_size(px(12.))
             .text_color(if running {
                 success_text_color()
             } else {
@@ -1500,20 +1461,18 @@ impl GxboardApp {
             meta = meta.child(
                 div()
                     .font_family(MONO)
-                    .text_size(px(11.0))
+                    .text_size(px(12.))
                     .child(version_label),
             );
         }
 
-        // Top-right action: the original shows a switch for installed services,
-        // and a website globe for everything else.
+        // 已安装的服务保留开关，其他项目从同一位置访问官网。
         let top_action = if sw.is_service && installed {
             let action_id = sw.id.clone();
             use gpui_component::Sizable;
-            gpui_component::switch::Switch::new(format!("service-switch-{}", sw.id))
+            crate::ui::form::switch(format!("service-switch-{}", sw.id))
                 .checked(running)
                 .accessibility_label(format!("切换 {} 运行状态", sw.name))
-                .color(success_color())
                 .small()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -1538,7 +1497,7 @@ impl GxboardApp {
                 .into_any_element()
         };
 
-        // Footer action row.
+        // 底部操作允许换行，避免长版本号或多个管理操作挤出卡片。
         let mut footer = div()
             .flex()
             .flex_wrap()
@@ -1621,7 +1580,10 @@ impl GxboardApp {
             footer = footer
                 .justify_between()
                 .child(
-                    crate::app::command_button(format!("install-{}", sw.id), true)
+                    crate::app::command_button(format!("install-{}", sw.id), false)
+                        .text_color(accent_ink())
+                        .border_color(primary_ring())
+                        .bg(primary_soft())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.confirm_install(install_id.clone(), version.clone(), cx);
@@ -1630,7 +1592,7 @@ impl GxboardApp {
                             svg()
                                 .size(px(14.0))
                                 .data(ui_icon("cloud-download").as_bytes())
-                                .text_color(accent_color()),
+                                .text_color(accent_ink()),
                         )
                         .child("安装…"),
                 )
@@ -1651,34 +1613,22 @@ impl GxboardApp {
                 );
         }
 
-        div()
+        // 卡片悬停仅改变表面，不改变尺寸；子按钮继续中断冒泡。
+        ws::panel()
             .id(format!("software-card-{}", sw.id))
             .w(px(card_width))
             .flex_none()
-            .flex()
-            .flex_col()
             .justify_between()
-            .gap(px(8.0))
-            .rounded(px(14.0))
-            .border_1()
-            .border_color(border())
-            .bg(surface_color())
-            .pt(px(14.0))
-            .px(px(16.0))
-            // GPUI's text metrics are about 2px taller than Chromium's for this
-            // card; trimming the bottom padding keeps every grid row aligned
-            // with the original 1280x800 capture (139.39 / 156.78 px rows).
-            .pb(px(10.0))
+            .gap(px(12.))
+            .pt(px(16.))
+            .px(px(16.))
+            .pb(px(12.))
             .cursor_pointer()
-            // CSS: box-shadow: 0 2px 4px #00000004
-            .shadow(vec![
-                BoxShadow::new(px(0.0), px(2.0), rgba(0x00000004).into()).blur_radius(px(4.0)),
-            ])
             .hover(|s| {
-                s.border_color(primary_ring()).shadow(vec![
-                    BoxShadow::new(px(0.0), px(5.0), rgba(0x0000000a).into()).blur_radius(px(16.0)),
-                ])
+                s.border_color(field_border())
+                    .bg(surface_color().blend(hover_fill()))
             })
+            .active(|s| s.bg(picked_color()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_software_details(
                     &card_click_id,
@@ -1700,17 +1650,7 @@ impl GxboardApp {
                             .flex()
                             .items_center()
                             .gap(px(12.0))
-                            .child(
-                                div()
-                                    .size(px(42.0))
-                                    .flex_none()
-                                    .rounded(px(10.0))
-                                    .bg(rgb(icon_bg))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(icon),
-                            )
+                            .child(software_icon(&sw.id, 42.))
                             .child(
                                 div()
                                     .flex_1()
@@ -1734,8 +1674,8 @@ impl GxboardApp {
                     )
                     .child(
                         div()
-                            .text_size(px(12.0))
-                            .line_height(px(17.4))
+                            .text_size(px(13.))
+                            .line_height(px(20.))
                             .text_color(fg_secondary())
                             .line_clamp(2)
                             .child(sw.description.clone()),
@@ -1769,7 +1709,7 @@ impl GxboardApp {
             Route::Ops => self.render_ops_workspace(window, cx),
             Route::Test => self.render_api_lab(window, cx),
             Route::Tools => self.render_toolbox_workspace(window, cx),
-            Route::Settings => self.render_settings_workspace(cx),
+            Route::Settings => self.render_settings_workspace(window, cx),
         }
     }
 }
@@ -1800,9 +1740,9 @@ impl Render for GxboardApp {
         let page = self.update_motion(window, cx);
         #[cfg(all(debug_assertions, feature = "dev-tools"))]
         crate::development::remember_page(page);
-        let nav = self.navigation(window, cx);
+        let frame = self.frame(window);
         let bar = self.studio_bar(window, cx);
-        let side = self.state.settings.layout == "side";
+
         let workspace = if self.features.studio.terminal_open {
             self.terminal_view(window, cx)
         } else {
@@ -1822,17 +1762,27 @@ impl Render for GxboardApp {
             .save_error
             .as_ref()
             .map(|e| format!("本地状态未保存 · {e}"))
-            .or_else(|| self.toast.clone());
+            .or_else(|| {
+                self.toast
+                    .clone()
+                    .filter(|_| self.route == Route::Home || self.features.studio.terminal_open)
+            });
 
-        let motion = !self.state.settings.reduced_motion;
+        let motion = !self.state.settings.reduced_motion && crate::ui::motion::enabled(window, cx);
+        // 工具页、助手和状态条始终在同一个面板里。三种位置共享子树，切换只改变外侧占位。
         let content = div()
             .relative()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .w_full()
-            .bg(bg_color())
+            .min_w_0()
+            .rounded(px(if frame.edge > 10. { 21. } else { 14. }))
+            .border_1()
+            .border_color(border())
+            .shadow_lg()
+            .overflow_hidden()
+            .bg(surface_color())
             .pr(px(dock))
             .child(
                 div()
@@ -1844,12 +1794,9 @@ impl Render for GxboardApp {
                     .child(workspace)
                     .with_animation(
                         format!("workspace-enter-{page}"),
-                        studio::ease(165, motion),
-                        |el, v| {
-                            el.relative()
-                                .top(px((1. - v) * 5.))
-                                .opacity(0.68 + v * 0.32)
-                        },
+                        // 页面切换只淡入内容，保持编辑器、表格和鼠标命中位置固定。
+                        studio::ease(crate::ui::motion::REVEAL, motion),
+                        |el, v| el.opacity(0.65 + v * 0.35),
                     ),
             )
             .when(
@@ -1870,20 +1817,43 @@ impl Render for GxboardApp {
                         .px(px(14.0))
                         .py(px(9.0))
                         .rounded(px(9.0))
-                        .bg(rgb(0x202222))
-                        .text_color(rgb(0xffffff))
-                        .text_size(px(12.0))
+                        .bg(relief(picked_color(), rail_color()))
+                        .text_color(fg_color())
+                        .border_1()
+                        .border_color(if self.save_error.is_some() {
+                            danger_text()
+                        } else {
+                            border()
+                        })
+                        .text_size(px(13.0))
                         .shadow_lg()
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.toast = None;
                             cx.notify();
                         }))
-                        .child(text)
+                        .flex()
+                        .items_center()
+                        .gap(px(9.))
+                        .child(kit_icon(
+                            if self.save_error.is_some() {
+                                "circle-alert"
+                            } else {
+                                "info"
+                            },
+                            16.,
+                            if self.save_error.is_some() {
+                                danger_text()
+                            } else {
+                                // 通知仅标识信息，不根据提示文案猜测操作成功与否。
+                                tone(0)
+                            },
+                        ))
+                        .child(div().min_w_0().child(text))
                         .with_animation(
                             format!("toast-in-{}", self.toast_sequence),
-                            studio::ease(150, motion),
-                            |el, v| el.bottom(px(36. + 6. * v)).opacity(v),
+                            studio::ease(crate::ui::motion::FEEDBACK, motion),
+                            |el, v| el.opacity(v),
                         ),
                 )
             });
@@ -1898,24 +1868,31 @@ impl Render for GxboardApp {
             .size_full()
             .bg(bg_color())
             .text_color(fg_color())
-            .font_family(FONT)
+            // 窗口正文继承与原生控件相同的字体，独立的字标和等宽区保留自己的覆盖。
+            .font_family(ui_font(cx))
             .text_size(px(typography().body))
+            .relative()
+            .child(studio::desk_texture())
+            .child(bar)
             .child(
                 div()
                     .flex()
-                    .size_full()
-                    .when(!side, |s| s.flex_col())
-                    .child(nav)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .min_h(px(0.))
-                            .child(bar)
-                            .child(content),
-                    ),
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(frame.edge))
+                    .when(frame.side, |s| s.child(self.side_nav(frame, cx)))
+                    .child(content),
+            )
+            .child(
+                div()
+                    .flex()
+                    .w_full()
+                    .flex_none()
+                    .h(px(frame.foot))
+                    .items_center()
+                    .justify_center()
+                    .when(frame.bottom, |s| s.child(self.horizontal_nav(frame, cx))),
             )
     }
 }

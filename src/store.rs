@@ -330,6 +330,19 @@ impl PersistentState {
         Self::store_dir().join("state-v8.json")
     }
 
+    fn fresh() -> Self {
+        Self {
+            // 首次启动沿用 Settings 的黑白强调色，历史用户仍可保留选择的色板。
+            settings: Settings {
+                theme: "dark".into(),
+                layout: "top".into(),
+                display_name: "青也".into(),
+                ..Settings::default()
+            },
+            ..Self::default()
+        }
+    }
+
     pub fn load() -> Self {
         let mut path = Self::store_path();
         for fallback in [
@@ -372,7 +385,8 @@ impl PersistentState {
                     }
                 }
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            // 只有所有历史文件均不存在才采用青也的初始外观。旧数据缺字段时仍按当时的默认值反序列化。
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::fresh(),
             Err(e) => Self {
                 load_error: Some(e.to_string()),
                 ..Self::default()
@@ -391,5 +405,53 @@ impl PersistentState {
         tmp.as_file().sync_all().map_err(|e| e.to_string())?;
         tmp.persist(Self::store_path()).map_err(|e| e.to_string())?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+
+    #[test]
+    fn first_run_and_legacy_defaults_are_separate() {
+        let fresh = PersistentState::fresh().settings;
+        assert_eq!(
+            (
+                fresh.theme.as_str(),
+                fresh.accent.as_str(),
+                fresh.layout.as_str()
+            ),
+            ("dark", "ink", "top")
+        );
+        let old: PersistentState = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.settings.layout, "side");
+        assert_eq!(old.settings.theme, "light");
+        assert_eq!(old.settings.accent, "ink");
+    }
+
+    #[test]
+    fn layout_switch_only_changes_the_layout_preference() {
+        // 使用内存样本，不依赖当前 Windows 用户的连接、令牌或笔记库。
+        let sample = serde_json::json!({
+            "settings":{"layout":"side","theme":"system","accent":"#123456","reduced_motion":true},
+            "quick_tools":["sql","monitor"], "pinned_connections":["qa"],
+            "databases":[{"id":"qa","name":"较长的中文连接名称 · SQLite","kind":"sqlite"}],
+            "notes":[{"id":"note","title":"青也","body":"清单"}],
+            "software":[]
+        });
+        let mut state: PersistentState = serde_json::from_value(sample).unwrap();
+        for layout in ["top", "bottom", "side"] {
+            state.settings.layout = layout.into();
+            state = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+            assert_eq!(state.settings.layout, layout);
+            assert!(state.settings.reduced_motion);
+            assert_eq!(state.settings.theme, "system");
+            assert_eq!(state.settings.accent, "#123456");
+            assert_eq!(state.notes[0].body, "清单");
+            assert_eq!(state.databases[0].id, "qa");
+            assert!(state.pinned_connections.contains("qa"));
+            assert_eq!(state.quick_tools, ["sql", "monitor"]);
+            assert!(state.software.is_some());
+        }
     }
 }

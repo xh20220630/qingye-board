@@ -5,9 +5,10 @@ use gpui_component::{Icon, Sizable, Size, menu::PopupMenuItem};
 pub(super) fn icon(name: &'static str) -> Icon {
     Icon::default()
         .path(format!("icons/{name}.svg"))
-        .with_size(Size::Size(px(16.)))
+        .with_size(Size::Size(px(17.)))
 }
 
+/// 菜单只引用窗口的弱句柄，关闭过渡结束时不能重新激活已经销毁的工作区。
 pub(super) fn command(
     owner: &WeakEntity<GxboardApp>,
     glyph: &'static str,

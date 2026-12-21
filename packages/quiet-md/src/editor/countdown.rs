@@ -835,7 +835,8 @@ impl Editor {
             .items_center()
             .justify_center()
             .bg(theme::rgbaf(0, 0, 0, 0.55))
-            .font_family(theme::UI_FONT)
+            // 倒计时浮层的说明跟随宿主，数字的专用字体保持独立。
+            .font_family(crate::embed::ui_font())
             .on_key_down(cx.listener(|e, ev: &KeyDownEvent, window, cx| {
                 if ev.keystroke.key == "escape" {
                     cx.stop_propagation();

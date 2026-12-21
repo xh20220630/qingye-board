@@ -16,9 +16,8 @@ use gpui_base::{CheckboxIndicator, CheckboxState, LogicalStyledExt as _, spring}
 ///
 /// [`Styled`] methods, including `.bg(...)`, style the outer row containing the
 /// indicator and label. The indicator uses the theme's `input_background` when
-/// unchecked and `primary` when checked or indeterminate. For custom indicator
-/// colors, compose [`gpui_base::Checkbox`] and [`gpui_base::CheckboxIndicator`]
-/// directly.
+/// unchecked and `primary` when checked or indeterminate.
+/// 宿主可通过 [`Self::unchecked_background`] 覆盖未选底色，不影响半选与选中状态。
 #[derive(IntoElement)]
 pub struct Checkbox {
     id: ElementId,
@@ -30,6 +29,7 @@ pub struct Checkbox {
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
     checked: bool,
+    unchecked_background: Option<gpui::Hsla>,
     indeterminate: bool,
     disabled: bool,
     size: Size,
@@ -53,6 +53,7 @@ impl Checkbox {
             accessibility_label: None,
             children: Vec::new(),
             checked: false,
+            unchecked_background: None,
             indeterminate: false,
             disabled: false,
             size: Size::default(),
@@ -97,6 +98,12 @@ impl Checkbox {
     /// whenever the checkbox is drawn without visible text.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// 仅替换未选框内侧，不改变标签背景、半选状态和焦点样式。
+    pub fn unchecked_background(mut self, color: impl Into<gpui::Hsla>) -> Self {
+        self.unchecked_background = Some(color.into());
         self
     }
 
@@ -347,6 +354,11 @@ impl RenderOnce for Checkbox {
                 this.focus_ring_style(window, cx)
             })
             .refine_style(&self.style)
+            // 整行都可点击，悬停反馈只落在小方框上，避免表格或长标签整行发亮。
+            .when(
+                self.unchecked_background.is_some() && !self.disabled,
+                |this| this.group("form-check").cursor_pointer(),
+            )
             .child(
                 CheckboxIndicator::new()
                     .state(state)
@@ -359,7 +371,9 @@ impl RenderOnce for Checkbox {
                     .border_1()
                     .rounded(radius)
                     .when(!filled, |this| {
-                        this.bg(cx.theme().input_background())
+                        this.bg(self
+                            .unchecked_background
+                            .unwrap_or_else(|| cx.theme().input_background()))
                             .when(!self.disabled, |this| this.border_color(unchecked_border))
                     })
                     .styles(|styles| {
@@ -380,6 +394,26 @@ impl RenderOnce for Checkbox {
                                     .when(filled, |style| style.bg(disabled_indicator_color))
                             })
                     })
+                    .when(
+                        self.unchecked_background.is_some() && !self.disabled,
+                        |this| {
+                            this.child(div().absolute().inset(px(-1.)).rounded(radius).group_hover(
+                                "form-check",
+                                |s| {
+                                    s.border_1()
+                                        .border_color(cx.theme().foreground)
+                                        .shadow(vec![
+                                            gpui::BoxShadow::new(
+                                                px(0.),
+                                                px(0.),
+                                                cx.theme().foreground.opacity(0.1),
+                                            )
+                                            .spread_radius(px(2.)),
+                                        ])
+                                },
+                            ))
+                        },
+                    )
                     .child(checkbox_check_icon(
                         self.id,
                         self.size,

@@ -110,20 +110,13 @@ impl GxboardApp {
             .child(list)
             .when(queue.iter().any(|a| a.rule().is_some()), |s| {
                 s.child(
-                    row()
-                        .id("remember-op")
-                        .cursor_pointer()
-                        .child(kit_icon(
-                            if remember { "square-check" } else { "square" },
-                            16.,
-                            accent_color(),
-                        ))
-                        .child(muted(
-                            "同时记住可授权项的目标和参数，仅自动模式下明确要求时生效",
-                        ))
-                        .on_click(cx.listener(|a, _, _, cx| {
+                    // 只替换选择控件，记住授权的范围和确认动作保持独立。
+                    crate::ui::form::checkbox("remember-op")
+                        .checked(remember)
+                        .label("同时记住可授权项的目标和参数，仅自动模式下明确要求时生效")
+                        .on_click(cx.listener(|a, next: &bool, _, cx| {
                             if let Some(t) = &mut a.features.assistant.task {
-                                t.remember = !t.remember;
+                                t.remember = *next;
                                 cx.notify()
                             }
                         })),
@@ -169,16 +162,11 @@ impl GxboardApp {
         for (i, s) in t.sharing.iter().enumerate() {
             card = card
                 .child(
-                    row()
-                        .id(format!("choose-data-{i}"))
-                        .cursor_pointer()
-                        .child(kit_icon(
-                            if s.checked { "square-check" } else { "square" },
-                            15.,
-                            accent_color(),
-                        ))
-                        .child(div().flex_1().truncate().child(s.title.clone()))
-                        .on_click(cx.listener(move |app, _, _, cx| {
+                    crate::ui::form::checkbox(format!("choose-data-{i}"))
+                        .checked(s.checked)
+                        .accessibility_label(s.title.clone())
+                        .child(div().min_w_0().truncate().child(s.title.clone()))
+                        .on_click(cx.listener(move |app, next: &bool, _, cx| {
                             if let Some(x) = app
                                 .features
                                 .assistant
@@ -186,7 +174,7 @@ impl GxboardApp {
                                 .as_mut()
                                 .and_then(|t| t.sharing.get_mut(i))
                             {
-                                x.checked = !x.checked;
+                                x.checked = *next;
                                 cx.notify()
                             }
                         })),
@@ -232,11 +220,12 @@ impl GxboardApp {
             };
             v = v.child(
                 row()
+                    // 分组和步骤用相同的悬停亮面，避免在深色消息背景中失去反馈。
                     .id(format!("steps-{idx}"))
                     .cursor_pointer()
                     .py(px(5.))
                     .rounded(px(6.))
-                    .hover(|s| s.bg(inset_color()))
+                    .hover(|s| s.bg(hover_fill()))
                     .child(kit_icon(
                         if passed == steps.len() {
                             "circle-check"
@@ -247,7 +236,7 @@ impl GxboardApp {
                         if passed == steps.len() {
                             success_text_color()
                         } else {
-                            rgb(0xd97706)
+                            warning_text()
                         },
                     ))
                     .child(muted(title))
@@ -278,14 +267,14 @@ impl GxboardApp {
                         .id(format!("step-{idx}-{i}"))
                         .cursor_pointer()
                         .rounded(px(6.))
-                        .hover(|s| s.bg(inset_color()))
+                        .hover(|s| s.bg(hover_fill()))
                         .child(kit_icon(
                             if step.ok { "check" } else { "circle-alert" },
                             14.,
                             if step.ok {
                                 success_text_color()
                             } else {
-                                rgb(0xd97706)
+                                warning_text()
                             },
                         ))
                         .child(
@@ -335,8 +324,9 @@ impl GxboardApp {
         v
     }
     pub(super) fn transcript(&self, cx: &mut Context<Self>) -> Div {
+        // 消息与底部编辑器共用最大行宽，长回答的行距与流式输出保持一致。
         let mut body = col()
-            .gap(px(15.))
+            .gap(px(18.))
             .px(px(19.))
             .py(px(18.))
             .max_w(px(824.))
@@ -345,13 +335,13 @@ impl GxboardApp {
             if m.from_user {
                 let bubble = Bubble::new().content(
                     BubbleContent::new()
-                        .rounded(px(14.))
+                        .rounded(px(spacing().radius_lg))
                         .bg(primary_soft())
                         .text_color(fg_color())
                         .child(
                             div()
                                 .text_size(px(14.))
-                                .line_height(px(22.))
+                                .line_height(px(23.))
                                 .child(m.content.clone()),
                         ),
                 );
@@ -366,8 +356,8 @@ impl GxboardApp {
             let steps = serde_json::from_str::<Vec<Step>>(&m.trace).unwrap_or_default();
             let mut answer = col().gap(px(6.)).child(
                 row()
-                    .child(kit_icon("sparkles", 15., accent_color()))
-                    .child(div().font_weight(WEIGHT_MEDIUM).child("GXboard")),
+                    .child(crate::ui::glyph(18.))
+                    .child(div().font_weight(WEIGHT_MEDIUM).child("qingye_board")),
             );
             if !steps.is_empty() {
                 answer = answer.child(self.timeline(i, &steps, false, cx))
@@ -498,7 +488,7 @@ impl GxboardApp {
                         .gap_3()
                         .child(
                             row()
-                                .child(kit_icon("shield-alert", 18., rgb(0xd97706)))
+                                .child(kit_icon("shield-alert", 18., warning_text()))
                                 .child("发现计划外操作"),
                         )
                         .child(self.review_body(&t.queue, t.remember, cx))

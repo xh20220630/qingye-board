@@ -58,6 +58,8 @@ quiet-md-editor = { path = "packages/quiet-md" }
 portable-pty = "0.9"
 vt100 = "0.16"
 gpui.workspace = true
+# 和 Kit 共用同一个 GPUI Base 实例，复用它的可中断过渡与减少动效策略。
+gpui-base = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
 gpui_platform = "0.3.0"
 gpui-component = { workspace = true, features = ["tree-sitter-sql", "tree-sitter-javascript"] }
 gpui-kit-assets = { version = "1.0.0", features = ["bundled"] }

@@ -511,8 +511,9 @@ impl GxboardApp {
             .h(px(56.))
             .border_b_1()
             .border_color(border_soft())
-            .when(selected, |d| d.bg(picked_color()))
-            .when(!selected, |d| d.hover(|d| d.bg(inset_color())))
+            // 保留固定行高和虚拟列表的定位，常驻选择采用强调底色，悬停仅提亮。
+            .when(selected, |d| d.bg(primary_soft()))
+            .when(!selected, |d| d.hover(|d| d.bg(hover_fill())))
             .when(containers, |d| {
                 d.cursor_pointer().on_click(cx.listener(move |a, _, _, cx| {
                     let ui = &mut a.features.ops.detail.docker;
@@ -608,7 +609,7 @@ impl GxboardApp {
                 .bg(inset_color())
                 .border_b_1()
                 .border_color(border())
-                .child(kit_icon("circle-alert", 16., tone(3)))
+                .child(kit_icon("circle-alert", 16., warning_text()))
                 .child(
                     cell()
                         .truncate()
@@ -1138,7 +1139,8 @@ impl GxboardApp {
                     .disabled(ui.pending.is_some())
                     .on_click(cx.listener(|a, _, _, cx| a.docker_refresh(cx))),
             );
-        let tabs = crate::app::section_tabs(
+        // 资源类型数量多，使用带溢出菜单的页签，不参与短选项的等宽分配。
+        let tabs = crate::app::tabs(
             "docker-presets",
             ui.resource.index(),
             TABS.iter().map(|&(resource, title, icon)| {
@@ -1148,7 +1150,7 @@ impl GxboardApp {
                         icon,
                         15.,
                         if resource == ui.resource {
-                            on_accent()
+                            accent_ink()
                         } else {
                             fg_secondary()
                         },
@@ -1206,8 +1208,8 @@ impl GxboardApp {
                         .overflow_y_scroll()
                         .px_3()
                         .py_2()
-                        .text_color(tone(2))
-                        .bg(inset_color())
+                        .text_color(danger_text())
+                        .bg(danger_text().opacity(0.08))
                         .child(if e.is_empty() {
                             "操作失败，请刷新重试".to_string()
                         } else {
@@ -1273,11 +1275,8 @@ fn resource_icon(resource: Resource, row: &Row) -> AnyElement {
         _ => "",
     };
     if let Some(asset) = crate::brand_assets::brand(brand_key(image)) {
-        return line()
-            .size(px(30.))
-            .justify_center()
-            .rounded(px(7.))
-            .bg(rgb(asset.bg))
+        // 镜像和软件库共用原始品牌色，缺图时再按资源类别着色。
+        return crate::ui::workspace::brand_tile(30., asset.bg)
             .child(
                 svg()
                     .size(px(19.))

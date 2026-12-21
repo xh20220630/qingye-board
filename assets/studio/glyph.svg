@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 36 36" aria-hidden="true" fill="#19191a"><path d="M2 6Q2 2 6 2H30Q34 2 34 6V30Q34 34 30 34H6Q2 34 2 30Z"/><path d="M7 9H13.8L28.5 27H21.7ZM7 27L14.6 17.7L18 22L13.9 27ZM18 14L22.1 9H29L21.4 18.2Z" fill="#ffffff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64">
+  <!-- 图标编译到 Windows 资源和标题栏，银色折角配深灰描边，浅色任务栏和 16 像素图标仍能看到轮廓。 -->
+  <path d="M46 1 7 35h21L17 63l40-35-21-1z" fill="#f2f2f4" stroke="#76767a" stroke-linejoin="round" stroke-width="1"/>
+  <path d="M46 1 7 35l29-8z" fill="#ffffff"/>
+  <path d="m28 35 29-7-40 35z" fill="#c6c6ca"/>
+</svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="520" viewBox="0 0 440 260">
+  <!-- 工作台的折面闪电。银白亮边与阴影分层，透明背景可叠在两种原生面板上。 -->
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2=".35"><stop stop-color="#191a1d"/><stop offset=".6" stop-color="#303136"/><stop offset="1" stop-color="#484a4f"/></linearGradient>
+    <linearGradient id="edge" x2=".65" y2="1"><stop stop-color="#62646a"/><stop offset=".63" stop-color="#25262b"/><stop offset="1" stop-color="#17181b"/></linearGradient>
+    <linearGradient id="under" x1=".5" y1="0" x2=".7" y2=".6"><stop stop-color="#000"/><stop offset="1" stop-color="#1f2022"/></linearGradient>
+    <linearGradient id="spark" x2="0" y2="1"><stop stop-color="#d3d3d6" stop-opacity="0"/><stop offset=".82" stop-color="#fcfcff"/><stop offset="1" stop-color="#b4b4bb"/></linearGradient>
+    <filter id="shade" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+  </defs>
+  <g transform="translate(35 0)">
+    <path d="M289 21 132 160l84-1-58 92 164-134-98-8z" fill="#000" opacity=".6" filter="url(#shade)"/>
+    <path d="m303 6-175 144 105-44z" fill="url(#front)" stroke="#55575e" stroke-width=".6"/>
+    <path d="m303 6-70 100-105 44z" fill="url(#edge)" opacity=".74"/>
+    <path d="m303 6-70 100" stroke="url(#spark)" stroke-width="2.2"/>
+    <path d="m128 150 105-44 82 9-107 35z" fill="url(#under)"/>
+    <path d="m233 106 82 9-162 134z" fill="url(#edge)" stroke="#34363b" stroke-width=".6"/>
+    <path d="m233 106 82 9-162 134 80-143z" fill="url(#front)" opacity=".55"/>
+    <path d="m153 249 80-143 82 9" stroke="#93959a" opacity=".45" fill="none" stroke-width=".8"/>
+    <path d="m128 150 105-44" stroke="#edeff0" opacity=".42" stroke-width="1"/>
+  </g>
+</svg>

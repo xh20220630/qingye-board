@@ -120,7 +120,8 @@ pub fn toast_el(kind: ToastKind, msg: &SharedString, t0: std::time::Instant, win
         .border_1()
         .border_color(Theme::line_border())
         .shadow(theme::shadow_panel())
-        .font_family(theme::UI_FONT)
+        // 面板样式和自绘文本必须取同一字体，防止测量宽度与实际绘制不一致。
+        .font_family(crate::embed::ui_font())
         .text_size(px(13.))
         .line_height(px(20.))
         .text_color(Theme::text())
@@ -159,7 +160,7 @@ pub fn popover() -> Div {
         .border_color(Theme::line_border())
         .rounded(px(MENU_RADIUS))
         .shadow(theme::shadow_menu())
-        .font_family(theme::UI_FONT)
+        .font_family(crate::embed::ui_font())
         .text_color(Theme::text())
 }
 
@@ -200,7 +201,7 @@ pub fn scrim() -> Hsla {
 
 /// The modal dialog: white, radius 10 (the host's card radius), deep soft drop.
 pub fn dialog(id: &'static str) -> Stateful<Div> {
-    div().id(id).occlude().rounded(px(MENU_RADIUS)).bg(crate::theme::raised(Theme::bg_body())).shadow(theme::shadow_dialog()).font_family(theme::UI_FONT).text_color(Theme::text())
+    div().id(id).occlude().rounded(px(MENU_RADIUS)).bg(crate::theme::raised(Theme::bg_body())).shadow(theme::shadow_dialog()).font_family(crate::embed::ui_font()).text_color(Theme::text())
 }
 
 /// A busy mark for a button: three short bars rising and falling in turn,
@@ -351,7 +352,7 @@ impl Render for Tooltip {
             .text_color(gpui::white())
             .text_size(px(12.))
             .line_height(px(TIP_LINE))
-            .font_family(theme::UI_FONT)
+            .font_family(crate::embed::ui_font())
             .whitespace_nowrap()
             .flex()
             .flex_col()
@@ -362,7 +363,7 @@ impl Render for Tooltip {
         // 10px from the trigger with an arrow pointing at it, on the preferred
         // side unless it doesn't fit, and kept inside the window.
         let mut style = window.text_style();
-        style.font_family = theme::UI_FONT.into();
+        style.font_family = crate::embed::ui_font().into();
         let text_w = lines
             .iter()
             .map(|l| {
@@ -665,7 +666,7 @@ fn truncated(line: &ShapedLine, runs: &[TextRun], suffix: &str, font_size: Pixel
     let mut suffix_runs: Vec<TextRun> = runs.last().cloned().into_iter().collect();
     if let Some(r) = suffix_runs.first_mut() {
         r.len = suffix.len();
-        r.font.family = theme::UI_FONT.into();
+        r.font.family = crate::embed::ui_font().into();
     }
     let suffix_w = window.text_system().shape_line(suffix.to_string().into(), font_size, &suffix_runs, None).width;
     let mut cut = 0;

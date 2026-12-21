@@ -3,6 +3,7 @@ use crate::{
     accounts::{self, Request},
     store::Account,
     theme::*,
+    ui::form,
 };
 use gpui::{prelude::*, *};
 use gpui_component::dialog::{Dialog, DialogFooter};
@@ -159,34 +160,47 @@ impl GxboardApp {
                 })
                 .disabled(ui.account_busy)
             };
-        let row = || div().w_full().flex().items_center().gap(px(8.));
-        let second = || div().text_size(px(12.)).text_color(fg_secondary());
+        // 凭据和同步入口在窄弹窗中允许换行，说明文字不挤压关键操作。
+        let row = || div().w_full().flex().items_center().gap(px(8.)).flex_wrap();
+        let second = || {
+            div()
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .text_color(fg_muted())
+        };
         let content = if !signed {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(px(form::ROW_GAP))
                 .w_full()
                 .child(
-                    second().child("GXboard 独立账号 · 服务地址留空时，数据只保存在这台电脑上。"),
+                    second()
+                        .child("qingye_board 独立账号 · 服务地址留空时，数据只保存在这台电脑上。"),
                 )
-                .child(self.input_box(
-                    InputId::AccountEndpoint,
-                    "自托管服务地址  https://…（选填）",
-                    cx,
+                // 登录信息要有常驻标签，填入内容后仍能分辨服务地址、账号和密码。
+                .child(form::stacked(
+                    "服务地址（选填）",
+                    self.input_box(InputId::AccountEndpoint, "https://…", cx),
                 ))
                 .child(
                     row()
-                        .child(div().flex_1().child(self.input_box(
-                            InputId::AccountName,
-                            "账号（至少 3 个字符）",
-                            cx,
-                        )))
-                        .child(div().flex_1().child(self.input_box(
-                            InputId::AccountPassword,
-                            "密码（至少 10 个字符）",
-                            cx,
-                        ))),
+                        .items_start()
+                        .gap(px(form::ROW_GAP))
+                        .child(
+                            form::stacked(
+                                "账号",
+                                self.input_box(InputId::AccountName, "至少 3 个字符", cx),
+                            )
+                            .flex_1(),
+                        )
+                        .child(
+                            form::stacked(
+                                "密码",
+                                self.input_box(InputId::AccountPassword, "至少 10 个字符", cx),
+                            )
+                            .flex_1(),
+                        ),
                 )
                 .child(row().child(button("login", "登录", true, cx)).child(button(
                     "register",
@@ -198,7 +212,7 @@ impl GxboardApp {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(px(form::ROW_GAP))
                 .w_full()
                 .child(
                     row()
@@ -247,7 +261,7 @@ impl GxboardApp {
                 })
         };
         dialog
-            .title("个人空间")
+            .title_with_icon("个人空间", super::kit_icon("user-round", 21., fg_color()))
             .w(px(520.))
             .child(
                 div()
@@ -256,10 +270,12 @@ impl GxboardApp {
                     .gap_3()
                     .w_full()
                     .child(
+                        // 称呼与账号分开保留，关闭对话框不自动提交输入。
                         row()
+                            .child(super::studio::glyph(28.))
                             .child(div().flex_1().child(self.input_box(
                                 InputId::DisplayName,
-                                "工作台称呼，默认使用开发者",
+                                "工作台称呼，留空时使用青也",
                                 cx,
                             )))
                             .child(self.dialog_action(

@@ -1,6 +1,7 @@
 //! Redis workspace inside the Database page: database selector, SCAN keys,
 //! type/TTL/value inspection, string editor, SET and DEL.
 
+use crate::ui::workspace as ws;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::ButtonVariants;
@@ -130,21 +131,18 @@ impl GxboardApp {
             .map(|(index, key)| {
                 let key_owned = key.clone();
                 let active = selected.as_deref() == Some(key.as_str());
-                div()
-                    .id(format!("redis-key-{index}"))
+                // 键名始终使用等宽字体，选中条由工作区统一绘制。
+                ws::item(format!("redis-key-{index}"), active)
                     .w_full()
-                    .px(px(8.0))
-                    .py(px(6.0))
-                    .rounded(px(6.0))
-                    .when(active, |s| s.bg(primary_soft()))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(primary_soft()))
+                    .py(px(7.))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.redis_select_key(key_owned.clone(), cx)
                     }))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(13.))
                             .font_family(MONO)
                             .text_color(if active { fg_color() } else { fg_secondary() })
                             .overflow_hidden()
@@ -178,15 +176,15 @@ impl GxboardApp {
                 .py(px(6.0))
                 .rounded(px(6.0))
                 .bg(if self.features.db.message_ok {
-                    rgba(0x10b9811a)
+                    success_color().opacity(0.08)
                 } else {
-                    rgba(0xdc26261a)
+                    danger_text().opacity(0.09)
                 })
-                .text_size(px(11.0))
+                .text_size(px(13.))
                 .text_color(if self.features.db.message_ok {
                     success_text_color()
                 } else {
-                    rgb(0xb91c1c)
+                    danger_text()
                 })
                 .child(self.features.db.message.clone())
                 .into_any_element()
@@ -280,7 +278,7 @@ impl GxboardApp {
                         .child(
                             crate::app::command_button("redis-delete-key", false)
                                 .ghost()
-                                .text_color(rgb(0xd24843))
+                                .text_color(danger_text())
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.redis_delete_selected(cx)),
                                 )
@@ -373,7 +371,9 @@ impl GxboardApp {
                     .child(
                         crate::app::command_button("redis-new-key", true)
                             .on_click(cx.listener(|this, _, _, cx| this.redis_new_key(cx)))
-                            .child("＋ 新建键"),
+                            // 与数据库新建连接共用线性加号，避免不同系统字体造成图标基线偏移。
+                            .child(crate::ui::kit_icon("plus", 14., on_accent()))
+                            .child("新建键"),
                     ),
             )
             .child(
@@ -482,13 +482,7 @@ impl GxboardApp {
                     ),
             );
 
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.0))
-            .h_full()
-            .min_h(px(0.0))
+        ws::document()
             .child(
                 div()
                     .flex()
@@ -753,7 +747,7 @@ impl GxboardApp {
                             div()
                                 .font_family(MONO)
                                 .text_size(px(12.))
-                                .text_color(accent_color())
+                                .text_color(accent_ink())
                                 .child(op),
                         )
                     })

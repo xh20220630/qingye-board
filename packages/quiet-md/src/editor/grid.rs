@@ -205,7 +205,8 @@ impl R<'_> {
                             .px(px(5.))
                             .rounded(px(6.))
                             .bg(theme::ca(craft::N950, 0.75))
-                            .font_family(theme::UI_FONT)
+                            // 表格浮层不继承页面文字样式，单独取宿主字体。
+                            .font_family(crate::embed::ui_font())
                             .text_size(px(11.))
                             .line_height(px(18.))
                             .text_color(Theme::bg_body())

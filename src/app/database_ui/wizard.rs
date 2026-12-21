@@ -1,11 +1,10 @@
 use super::*;
 use crate::app::Route;
 use crate::store::{ConnectionMode, DbTransport, SshProfile};
+use crate::ui::form;
 use gpui_component::dialog::{Dialog, DialogFooter};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_component::{
-    Disableable, Sizable, button::ButtonVariants, checkbox::Checkbox, radio::Radio,
-};
+use gpui_component::{Disableable, button::ButtonVariants};
 
 #[derive(Default)]
 pub(in crate::app) struct Wizard {
@@ -296,14 +295,8 @@ fn server_icon(kind: &str, size: f32) -> AnyElement {
         "serial" => (0x7c3aed, "cpu"),
         _ => (0x16a34a, "square-terminal"),
     };
-    div()
-        .size(px(size))
-        .flex_none()
-        .rounded(px(size * 0.22))
-        .bg(rgb(color))
-        .flex()
-        .items_center()
-        .justify_center()
+    // 连接类型使用独立的彩色底座，白色轮廓与用户选择的强调色无关。
+    crate::ui::workspace::brand_tile(size, color)
         .child(super::super::kit_icon(
             symbol,
             if size > 20. { 16. } else { 13. },
@@ -499,8 +492,8 @@ impl GxboardApp {
                 9.
             }))
             .font_weight(WEIGHT_MEDIUM)
-            .text_size(px(if recent { 12. } else { 12.5 }))
-            .rounded(px(if recent { 8. } else { 10. }))
+            .text_size(px(if recent { 12. } else { 13. }))
+            .rounded(px(if recent { spacing().radius } else { 10. }))
             .border_1()
             .border_color(if selected { accent_color() } else { border() })
             .bg(if selected {
@@ -509,7 +502,10 @@ impl GxboardApp {
                 surface_color()
             })
             .cursor_pointer()
-            .hover(|s| s.bg(inset_color()).border_color(primary_ring()))
+            // 已选项保持描边和勾选，悬停只提亮可切换的其他类型。
+            .when(!selected, |s| {
+                s.hover(|s| s.bg(hover_fill()).border_color(primary_ring()))
+            })
             .on_click(cx.listener(move |app, e: &ClickEvent, _, cx| {
                 app.features.db.kind = kind.into();
                 if e.click_count() > 1 {
@@ -784,12 +780,8 @@ impl GxboardApp {
             ),
         };
         let enabled = w.mode == mode;
-        let mut fields = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .mt(px(16.))
-            .when(!enabled, |s| s.opacity(0.55));
+        // 禁用态由控件统一绘制，整组叠加透明度会让证书路径等已有值难以辨认。
+        let mut fields = div().flex().flex_col().gap(px(form::ROW_GAP)).mt(px(16.));
         let entries: &[(InputId, &str, &str, Option<InputId>, bool)] = match mode {
             ConnectionMode::Tls => &[
                 (InputId::DbCa, "CA 证书", "可选，PEM 或 DER", None, true),
@@ -867,9 +859,14 @@ impl GxboardApp {
             fields = fields.child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(div().w(px(88.)).text_right().child(label))
+                    .items_start()
+                    .gap(px(12.))
+                    .child(
+                        form::label(label)
+                            .flex_none()
+                            .w(px(88.))
+                            .h(px(form::HEIGHT)),
+                    )
                     .child(
                         div()
                             .min_w(px(0.))
@@ -877,11 +874,13 @@ impl GxboardApp {
                             .child(self.input_box_enabled(id, hint, enabled, cx)),
                     )
                     .when_some(extra, |s, port| {
-                        s.child(":").child(
-                            div()
-                                .w(px(80.))
-                                .child(self.input_box_enabled(port, "端口", enabled, cx)),
-                        )
+                        s.child(form::label("端口").h(px(form::HEIGHT)).flex_none())
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(88.))
+                                    .child(self.input_box_enabled(port, "端口", enabled, cx)),
+                            )
                     })
                     .when(file, |s| {
                         s.child(
@@ -898,6 +897,7 @@ impl GxboardApp {
                                     })
                                 },
                             )
+                            .h(px(form::HEIGHT))
                             .disabled(!enabled),
                         )
                     }),
@@ -914,7 +914,7 @@ impl GxboardApp {
                     .px(px(16.))
                     .py(px(14.))
                     .child(
-                        Checkbox::new("transport-enabled")
+                        form::checkbox("transport-enabled")
                             .label(title)
                             .checked(enabled)
                             .on_click(cx.listener(move |app, checked: &bool, _, cx| {
@@ -1115,31 +1115,12 @@ impl GxboardApp {
                 return pane.child(self.transport_options(cx)).into_any_element();
             }
         }
-        let row = |label: &'static str, control: AnyElement| {
-            div()
-                .flex()
-                .items_center()
-                .w_full()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .w(px(if sqlite { 82. } else { 78. }))
-                        .flex_none()
-                        .text_right()
-                        .child(label),
-                )
-                .child(div().flex_1().min_w(px(0.)).child(control))
-        };
+        // 多行报错在控件列内展开，始终让名称、主机与端口的第一行对齐。
+        let row = |label: &'static str, control: AnyElement| form::row(label, 88., control);
         let mut form = div()
             .flex()
             .flex_col()
-            .gap(px(if short {
-                10.
-            } else if sqlite {
-                20.
-            } else {
-                14.
-            }))
+            .gap(px(if short { 9. } else { form::ROW_GAP }))
             .pt(px(6.))
             .pb(px(8.))
             .px(px(2.))
@@ -1149,15 +1130,14 @@ impl GxboardApp {
                 self.input_box(InputId::DbName, "本地显示名称，保存时必填", cx),
             ));
         if sqlite {
-            let radios = div().flex().flex_col().gap(px(8.)).children(
+            let radios = div().flex().flex_col().pt(px(8.)).gap(px(11.)).children(
                 ["现有的数据库文件", "新建 SQLite 3", "新建 SQLite 2"]
                     .into_iter()
                     .enumerate()
                     .map(|(i, label)| {
-                        Radio::new(format!("sqlite-mode-{i}"))
+                        form::radio(format!("sqlite-mode-{i}"))
                             .checked(w.sqlite_mode == i)
                             .label(label)
-                            .small()
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 app.features.db.wizard.sqlite_mode = i;
                                 cx.notify()
@@ -1177,7 +1157,13 @@ impl GxboardApp {
                             r"D:\data\app.db",
                             cx,
                         )))
-                        .child(self.action("sqlite-file", "...", false, cx, Self::choose_db_file))
+                        .child(self.dialog_action(
+                            "sqlite-file",
+                            "浏览",
+                            false,
+                            cx,
+                            Self::choose_db_file,
+                        ))
                         .into_any_element(),
                 ));
         } else {
@@ -1185,19 +1171,19 @@ impl GxboardApp {
                 "主机 *",
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(6.))
+                    .items_start()
+                    .gap(px(10.))
                     .child(div().flex_1().min_w(px(0.)).child(self.input_box(
                         InputId::DbHost,
                         "数据库地址，例如 127.0.0.1",
                         cx,
                     )))
-                    .child(div().text_color(fg_muted()).child(":"))
-                    .child(
-                        div()
-                            .w(px(84.))
-                            .child(self.input_box(InputId::DbPort, "端口", cx)),
-                    )
+                    .child(form::label("端口").flex_none().h(px(form::HEIGHT)))
+                    .child(div().flex_none().w(px(88.)).child(self.input_box(
+                        InputId::DbPort,
+                        "端口",
+                        cx,
+                    )))
                     .into_any_element(),
             ));
         }
@@ -1220,7 +1206,8 @@ impl GxboardApp {
         if sqlite {
             form = form.child(row(
                 "",
-                Checkbox::new("db-save-password")
+                form::checkbox("db-save-password")
+                    .mt(px(8.))
                     .checked(w.save_password)
                     .label("保存密码")
                     .on_click(cx.listener(|app, checked: &bool, _, cx| {

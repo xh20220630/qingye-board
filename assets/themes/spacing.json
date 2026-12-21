@@ -1,6 +1,6 @@
 {
-  "radius": 6,
-  "radius_lg": 8,
-  "dialog_padding": 16,
-  "button_padding_x": 10
+  "radius": 8,
+  "radius_lg": 15,
+  "dialog_padding": 20,
+  "button_padding_x": 11
 }

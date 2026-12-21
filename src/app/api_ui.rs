@@ -2,12 +2,11 @@
 //! to shared inputs used by the suite editor.
 
 use super::{GxboardApp, state::InputId};
-use crate::{store::ApiStep, theme::*};
+use crate::ui::workspace as ws;
+use crate::{store::ApiStep, theme::*, ui::form};
 use gpui::{prelude::*, *};
 use gpui_component::{
     Sizable,
-    button::{Button, ButtonVariants},
-    checkbox::Checkbox,
     menu::{DropdownMenu, PopupMenuItem},
 };
 mod actions;
@@ -19,7 +18,7 @@ mod review;
 pub(super) mod runtime;
 
 use fields::{Cell, Draft};
-use icons::icon;
+pub(super) use icons::RequestTool;
 
 pub(super) const API_METHODS: &[&str] =
     &["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -147,16 +146,8 @@ fn request_title<'a>(method: &str, name: &'a str) -> &'a str {
         .unwrap_or(name)
 }
 
-pub(super) fn method_color(method: &str) -> Rgba {
-    match method {
-        "GET" => success_text_color(),
-        "POST" => tone(3),
-        "PUT" => tone(0),
-        "PATCH" => tone(5),
-        "DELETE" => rgb(if is_dark() { 0xff8980 } else { 0xc73431 }),
-        _ => fg_secondary(),
-    }
-}
+// 请求列表、用例、压测和预览使用同一组 HTTP 方法颜色。
+pub(super) use crate::ui::request::method_color;
 
 impl GxboardApp {
     pub(super) fn render_api_lab(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -187,7 +178,10 @@ impl GxboardApp {
                     .child(content)
                     .with_animation(
                         format!("api-mode-{tab}"),
-                        super::studio::ease(140, !self.state.settings.reduced_motion),
+                        crate::ui::ease(
+                            crate::ui::motion::REVEAL,
+                            crate::ui::motion::enabled(window, cx),
+                        ),
                         |el, v| el.opacity(0.7 + v * 0.3),
                     ),
             )
@@ -195,63 +189,44 @@ impl GxboardApp {
     }
 
     fn render_api_top_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
-        let tabs = [
-            ("抓包调试", "RadioOutline"),
-            ("API 请求", "PaperPlaneOutline"),
-            ("接口压测", "SpeedometerOutline"),
-            ("测试用例", "ListOutline"),
-        ];
+        // 主分区使用同一条折角标题栏，短窗口仍可通过溢出菜单访问完整分区。
         let current = self.features.api.tab;
-        let items = tabs.into_iter().enumerate().map(|(i, (label, glyph))| {
-            gpui_component::tab::Tab::new()
-                .prefix(icon(
-                    glyph,
-                    16.,
-                    if current == i {
-                        on_accent()
-                    } else {
-                        fg_secondary()
-                    },
-                ))
-                .label(label)
-        });
-        div()
-            .flex_none()
-            .h(px(45.))
-            .flex()
-            .items_center()
-            .px(px(12.))
-            .border_b_1()
-            .border_color(border())
-            .child(super::section_tabs(
-                "api-sections",
-                current,
-                items,
-                cx,
-                |app, i, _| {
+        let items = ["抓包调试", "API 请求", "接口压测", "测试用例"];
+        ws::header()
+            .child(
+                super::tabs("api-sections", current, items, cx, |app, i, _| {
                     app.features.api.tab = i;
                     app.features.api.workbench.cases_tab = 0;
                     app.features.api.workbench.dialog = None;
                     app.features.active_input = None;
-                },
-            ))
+                })
+                .with_size(gpui_component::Size::Medium)
+                .gap(px(14.))
+                .menu(true),
+            )
             .into_any_element()
     }
 
     pub(super) fn api_icon_button(
         &self,
-        id: &'static str,
-        glyph: &'static str,
+        tool: RequestTool,
         cx: &mut Context<Self>,
         action: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
-        Button::new(id)
-            .ghost()
-            .small()
+        let (id, glyph, title) = tool.presentation();
+        // 复制反馈跟随具体草稿和最近一次通知，切换请求后不在别的内容上显示对勾。
+        let copied = self.features.api.workbench.current().copied
+            == Some((id, self.toast_sequence))
+            && self.toast.is_some();
+        crate::ui::mini(id, if copied { "check" } else { glyph }, title)
             .size(px(30.))
-            .p_0()
-            .child(icon(glyph, 16., fg_secondary()))
-            .on_click(cx.listener(move |app, _, _, cx| action(app, cx)))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                action(app, cx);
+                if tool.is_copy() {
+                    app.features.api.workbench.current_mut().copied =
+                        Some((id, app.toast_sequence));
+                }
+            }))
             .into_any_element()
     }
 
@@ -435,7 +410,6 @@ impl GxboardApp {
                 } else {
                     d.method
                 }];
-                let tint = method_color(method);
                 let name = if d.name.is_empty() || d.name == "未命名" {
                     format!("未命名 {}", i + 1)
                 } else {
@@ -443,16 +417,7 @@ impl GxboardApp {
                 };
                 gpui_component::tab::Tab::new()
                     .label(name)
-                    .prefix(
-                        div()
-                            .text_color(tint)
-                            .bg(tint.opacity(0.09))
-                            .rounded(px(4.))
-                            .text_size(px(11.))
-                            .px(px(5.))
-                            .font_weight(WEIGHT_BOLD)
-                            .child(method),
-                    )
+                    .prefix(crate::ui::request::method_badge(method))
                     .suffix(
                         mini(("close-http", i), "x", "关闭请求")
                             .size(px(20.))
@@ -470,10 +435,8 @@ impl GxboardApp {
             .min_w_0()
             .px(px(8.))
             .gap(px(5.))
-            .h(px(41.))
-            .border_b_1()
-            .border_color(border())
-            .child(div().flex_1().min_w_0().child(super::session_tabs(
+            .h(px(42.))
+            .child(ws::session_slot().child(super::session_tabs(
                 "request-drafts",
                 wb.selected,
                 items,
@@ -488,7 +451,8 @@ impl GxboardApp {
     }
 
     fn api_library(&self, cx: &mut Context<Self>) -> AnyElement {
-        use super::studio::{illustration, mini};
+        use super::studio::mini;
+        use crate::ui::art;
         let history = self.features.panes.api_history;
         let q = self.features.forms.api_library.trim().to_lowercase();
         let mut rows = div()
@@ -559,31 +523,15 @@ impl GxboardApp {
                 let sid = suite.clone();
                 let step = step.clone();
                 rows = rows.child(
-                    div()
-                        .id(("saved-step", seen))
-                        .flex_none()
-                        .h(px(35.))
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(7.))
-                        .rounded(px(7.))
-                        .when(selected, |s| s.bg(picked_color()))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(primary_soft()))
-                        .active(|s| s.opacity(0.65))
-                        .child(
-                            div()
-                                .text_color(method_color(&step.method))
-                                .text_size(px(11.))
-                                .font_weight(WEIGHT_SEMIBOLD)
-                                .child(step.method.clone()),
-                        )
-                        .child(div().truncate().text_size(px(13.)).child(subtitle))
-                        .on_click(cx.listener(move |a, _, _, cx| {
-                            a.library_request(&step, sid.clone(), cx)
-                        })),
+                    ws::request_item(
+                        ("saved-step", seen),
+                        selected,
+                        step.method.clone(),
+                        subtitle,
+                    )
+                    .on_click(
+                        cx.listener(move |a, _, _, cx| a.library_request(&step, sid.clone(), cx)),
+                    ),
                 );
                 seen += 1;
             }
@@ -599,7 +547,8 @@ impl GxboardApp {
                     .text_color(fg_muted())
                     .text_size(px(12.))
                     .child(
-                        illustration(if history { 2 } else { 0 })
+                        (if history { &art::FLIGHT } else { &art::FOLDER })
+                            .image()
                             .w(px(106.))
                             .h(px(66.)),
                     )
@@ -612,55 +561,42 @@ impl GxboardApp {
                     }),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .w(px(216.))
-            .flex_none()
-            .bg(surface_color())
-            .border_r_1()
-            .border_color(border())
-            .px(px(11.))
-            .py(px(12.))
-            .gap(px(10.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pl(px(6.))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child("接口管理")
-                    .child(
-                        mini("add-http", "plus", "新建请求")
-                            .on_click(cx.listener(|a, _, _, cx| a.new_request(cx))),
-                    ),
-            )
-            .child(self.input_box(InputId::ApiLibrary, "搜索接口", cx))
-            .child(
-                super::section_tabs(
-                    "api-library-tabs",
-                    usize::from(history),
-                    ["接口集合", "请求历史"],
-                    cx,
-                    |a, i, _| a.features.panes.api_history = i == 1,
-                )
-                .gap(px(6.))
-                .flex_none(),
-            )
-            .child(rows)
-            .child(self.action(
-                "http-environment",
-                if self.features.api.workbench.env.is_empty() {
-                    "环境变量"
-                } else {
-                    "环境变量 · 已配置"
-                },
-                false,
+        // 左栏标题与文档树共享折页，筛选和历史入口始终保留在滚动区外。
+        ws::rail(if self.features.panes.compact == Some(true) {
+            192.
+        } else {
+            242.
+        })
+        .child(
+            ws::heading("server", "接口管理").child(
+                mini("add-http", "plus", "新建请求")
+                    .on_click(cx.listener(|a, _, _, cx| a.new_request(cx))),
+            ),
+        )
+        .child(
+            super::section_tabs(
+                "api-library-tabs",
+                usize::from(history),
+                ["接口集合", "请求历史"],
                 cx,
-                |a, cx| a.api_more("环境变量", cx),
-            ))
-            .into_any_element()
+                |a, i, _| a.features.panes.api_history = i == 1,
+            )
+            .flex_none(),
+        )
+        .child(self.input_box(InputId::ApiLibrary, "搜索接口名称或路径", cx))
+        .child(rows)
+        .child(self.action(
+            "http-environment",
+            if self.features.api.workbench.env.is_empty() {
+                "环境变量"
+            } else {
+                "环境变量 · 已配置"
+            },
+            false,
+            cx,
+            |a, cx| a.api_more("环境变量", cx),
+        ))
+        .into_any_element()
     }
 
     fn render_api_request(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -672,31 +608,32 @@ impl GxboardApp {
         let method_owner = cx.weak_entity();
         let owner = cx.weak_entity();
         let has_response = api.status.is_some();
-        let height = self
-            .features
-            .panes
-            .height(true, window, self.state.settings.layout == "side");
+        let height = self.features.panes.height(true, self.frame(window).height);
+        let invalid = wb.current().url_error.as_ref();
+        let width = window.viewport_size().width.as_f32()
+            - self.rail_width(window)
+            - self.dock_width(window);
+        let narrow = width
+            - if self.features.panes.api_hidden {
+                0.
+            } else {
+                242.
+            }
+            < 635.;
+        // 方法选择与地址各有独立轮廓。窄窗优先收起右侧按钮文字，给 URL 保留编辑空间。
         let combo = div()
             .flex_1()
-            .min_w(px(0.))
+            .min_w_0()
             .flex()
-            .h(px(38.))
+            .gap(px(8.))
             .items_center()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(border())
-            .id("url-combo")
-            .hover(|s| s.border_color(primary_ring()))
-            .overflow_hidden()
             .child(
-                crate::app::command_button("api-method", false)
+                form::select("api-method", method)
                     .accessibility_label(format!("请求方法 {method}"))
-                    .ghost()
-                    .w(px(96.))
+                    .w(px(if narrow { 88. } else { 104. }))
+                    .h(px(38.))
                     .text_color(method_color(method))
                     .font_weight(WEIGHT_BOLD)
-                    .child(method)
-                    .child(super::kit_icon("chevron-down", 14., fg_secondary()))
                     .dropdown_menu(move |m, _, _| {
                         let mut m = m
                             .accessibility_label("请求方法")
@@ -750,33 +687,42 @@ impl GxboardApp {
             .py(px(9.))
             .child(combo)
             .child(
-                self.action("request-review", "预览", false, cx, |a, cx| {
-                    a.review_request(false, None, false, cx)
-                })
-                .h(px(37.)),
+                form::action("request-review", false)
+                    .px(px(11.))
+                    .tooltip("预览请求")
+                    .accessibility_label("预览请求")
+                    .child(super::kit_icon("eye", 16., fg_secondary()))
+                    .when(!narrow, |s| s.child("预览"))
+                    .on_click(cx.listener(|a, _, _, cx| a.review_request(false, None, false, cx)))
+                    .h(px(38.)),
             )
             .child(
-                Button::new("api-send")
-                    .primary()
-                    .h(px(37.))
+                form::action("api-send", true)
+                    .h(px(38.))
                     .px(px(14.))
-                    .rounded(px(8.))
+                    .rounded(px(spacing().radius))
                     .loading(api.sending)
-                    .child(icon("PaperPlaneOutline", 16., on_accent()))
+                    .when(!api.sending, |b| {
+                        b.child(super::kit_icon("send", 17., on_accent()))
+                    })
                     .child(if api.sending { "发送中" } else { "发送" })
                     .tooltip("发送请求  Ctrl+Enter")
                     .on_click(cx.listener(|a, _, _, cx| a.send_api_request(cx))),
             )
             .child(
-                Button::new("api-save")
-                    .h(px(37.))
+                form::action("api-save", false)
+                    .h(px(38.))
                     .px(px(11.))
-                    .rounded(px(8.))
+                    .rounded(px(spacing().radius))
                     .child(super::kit_icon("save", 15., fg_secondary()))
-                    .child(if api.editing_case.is_some() {
-                        "保存用例"
-                    } else {
-                        "存为用例"
+                    .accessibility_label("保存用例")
+                    .tooltip("保存用例    Ctrl+S")
+                    .when(!narrow, |s| {
+                        s.child(if api.editing_case.is_some() {
+                            "保存用例"
+                        } else {
+                            "存为用例"
+                        })
                     })
                     .on_click(cx.listener(|a, _, _, cx| a.api_suite_save_current(cx))),
             )
@@ -786,23 +732,12 @@ impl GxboardApp {
                         api_commands(m, &owner, has_response, window, cx)
                     }),
             );
-        let editor = div()
+        // 文档边缘只裁切一次，页签、地址栏和响应区共用正文底板。
+        let editor = ws::document()
             .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.))
-            .min_w(px(0.))
-            .bg(surface_color())
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .flex_none()
-                    .bg(inset_color())
-                    .pl(px(8.))
-                    .border_b_1()
-                    .border_color(border())
+                ws::sessions()
+                    .pr_0()
                     .child(
                         mini("http-tree", "panel-left", "显示或隐藏接口列表").on_click(
                             cx.listener(|a, _, _, cx| {
@@ -814,6 +749,15 @@ impl GxboardApp {
                     .child(self.request_tabs(cx)),
             )
             .child(bar)
+            .when_some(invalid, |s, e| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .px(px(15.))
+                        .pb(px(4.))
+                        .child(form::error(e.clone())),
+                )
+            })
             .when(wb.return_to_load, |s| {
                 s.child(div().px_3().flex().justify_end().child(self.action(
                     "back-performance",
@@ -871,11 +815,7 @@ impl GxboardApp {
                 el.child(self.splitter(true, height, cx))
                     .child(self.render_api_response(cx))
             });
-        div()
-            .flex()
-            .flex_1()
-            .min_h(px(0.))
-            .min_w(px(0.))
+        ws::split(true)
             .when(!self.features.panes.api_hidden, |s| {
                 s.child(self.api_library(cx))
             })
@@ -908,15 +848,26 @@ impl GxboardApp {
             super::tabs("request-tabs", api.request_tab, items, cx, |a, i, _| {
                 a.features.api.request_tab = i
             })
-            .with_size(gpui_component::Size::Medium),
+            .with_size(gpui_component::Size::Medium)
+            .menu(true),
         );
+        // 保留首尾换行，在现有脚本后追加时不与原来的最后一行粘连。
+        const BEFORE_SAMPLE: &str =
+            "\npm.request.headers.upsert({key: \"X-Request-Time\", value: String(Date.now())});\n";
+        const AFTER_SAMPLE: &str = "\npm.test(\"请求成功\", () => pm.expect(pm.response.code).to.be.within(200, 299));\nconsole.log(pm.response.responseTime, \"ms\");\n";
         let content = match api.request_tab {
             0 | 1 => self.api_pairs(api.request_tab, cx),
             2 => div()
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(self.api_select("数据类型", BODY_TYPES, d.body_kind, |app, i| app.features.api.workbench.current_mut().body_kind = i, cx))
+                .child(self.api_select(
+                    "数据类型",
+                    BODY_TYPES,
+                    d.body_kind,
+                    |app, i| app.features.api.workbench.current_mut().body_kind = i,
+                    cx,
+                ))
                 .child(match d.body_kind {
                     0 => div()
                         .text_color(fg_muted())
@@ -925,7 +876,8 @@ impl GxboardApp {
                         .flex()
                         .items_center()
                         .gap(px(12.))
-                        .child(super::studio::illustration(2).w(px(85.)).h(px(53.)))
+                        // 请求体区域较矮，使用紧凑的纸飞机插画。
+                        .child(crate::ui::art::FLIGHT.image().w(px(85.)).h(px(53.)))
                         .child("此请求没有请求体")
                         .into_any_element(),
                     5 | 6 => self.api_pairs(2, cx),
@@ -940,11 +892,45 @@ impl GxboardApp {
                 .flex_col()
                 .gap(px(10.))
                 .p(px(12.))
-                .child(div().flex().items_center().gap(px(7.)).child(self.api_toggle(0,"启用脚本","",cx)).child(self.action("js-pre","请求前",d.before_selected,cx,|a,cx|{a.features.api.workbench.current_mut().before_selected=true;cx.notify()})).child(self.action("js-post","响应后",!d.before_selected,cx,|a,cx|{a.features.api.workbench.current_mut().before_selected=false;cx.notify()})).child(div().flex_1()).child(self.action("js-example","插入示例",false,cx,|a,cx|{
-let d=a.features.api.workbench.current_mut();if d.before_selected{d.before.push_str("\npm.request.headers.upsert({key: \"X-Request-Time\", value: String(Date.now())});\n");}else{d.script.push_str("\npm.test(\"请求成功\", () => pm.expect(pm.response.code).to.be.within(200, 299));\nconsole.log(pm.response.responseTime, \"ms\");\n");}cx.notify()})))
+                // 两份脚本共享工具栏，分段只决定展示和插入示例的目标，不修改启用开关。
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(self.api_toggle(0, "启用脚本", "", cx))
+                        .child(div().w(px(176.)).child(super::section_tabs(
+                            "api-script-stage",
+                            usize::from(!d.before_selected),
+                            ["请求前", "响应后"],
+                            cx,
+                            |a, index, _| {
+                                a.features.api.workbench.current_mut().before_selected = index == 0
+                            },
+                        )))
+                        .child(div().flex_1())
+                        .child(self.action("js-example", "插入示例", false, cx, |a, cx| {
+                            let d = a.features.api.workbench.current_mut();
+                            if d.before_selected {
+                                d.before.push_str(BEFORE_SAMPLE);
+                            } else {
+                                d.script.push_str(AFTER_SAMPLE);
+                            }
+                            cx.notify()
+                        })),
+                )
                 .child(self.api_field(
-                    if d.before_selected { Cell::Before } else {Cell::Script},
-                    if d.before_selected {"// JavaScript · pm.request、pm.environment"}else{"// JavaScript · pm.test、pm.expect、pm.response、console.log"},
+                    if d.before_selected {
+                        Cell::Before
+                    } else {
+                        Cell::Script
+                    },
+                    if d.before_selected {
+                        "// JavaScript · pm.request、pm.environment"
+                    } else {
+                        "// JavaScript · pm.test、pm.expect、pm.response、console.log"
+                    },
                     cx,
                 ))
                 .into_any_element(),
@@ -953,33 +939,36 @@ let d=a.features.api.workbench.current_mut();if d.before_selected{d.before.push_
                 .flex_col()
                 .gap(px(10.))
                 .text_size(px(13.))
-                .child(self.api_select("授权类型", AUTH_TYPES, d.auth, |app, i| app.features.api.workbench.current_mut().auth = i, cx))
+                .child(self.api_select(
+                    "授权类型",
+                    AUTH_TYPES,
+                    d.auth,
+                    |app, i| app.features.api.workbench.current_mut().auth = i,
+                    cx,
+                ))
                 .when(d.auth == 1 || d.auth == 3, |s| {
+                    let (label, placeholder) = if d.auth == 1 {
+                        ("用户名", "Username")
+                    } else {
+                        ("Key", "Header 名")
+                    };
                     s.child(
-                        div()
-                            .px(px(12.))
-                            .child(if d.auth == 1 { "用户名" } else { "Key" })
-                            .child(self.api_field(
-                                Cell::AuthUser,
-                                if d.auth == 1 {
-                                    "Username"
-                                } else {
-                                    "Header 名"
-                                },
-                                cx,
-                            )),
+                        form::row(label, 76., self.api_field(Cell::AuthUser, placeholder, cx))
+                            .px(px(12.)),
                     )
                 })
                 .when(d.auth > 0, |s| {
                     s.child(
-                        div()
-                            .px(px(12.))
-                            .child(["", "密码", "Token", "Value"][d.auth])
-                            .child(self.api_field(
+                        form::row(
+                            ["", "密码", "Token", "Value"][d.auth],
+                            76.,
+                            self.api_field(
                                 Cell::AuthSecret,
                                 ["", "Password", "Bearer Token", "值"][d.auth],
                                 cx,
-                            )),
+                            ),
+                        )
+                        .px(px(12.)),
                     )
                 })
                 .into_any_element(),
@@ -1015,8 +1004,10 @@ let d=a.features.api.workbench.current_mut();if d.before_selected{d.before.push_
                     cx,
                 ))
                 .child(self.api_toggle(5, "跟随重定向", "遇到 301 / 302 时自动跟随跳转。", cx))
-                .child("超时（毫秒）")
-                .child(self.api_field(Cell::Timeout, "30000", cx))
+                .child(
+                    form::stacked("超时（毫秒）", self.api_field(Cell::Timeout, "30000", cx))
+                        .max_w(px(250.)),
+                )
                 .into_any_element(),
         };
         div()
@@ -1046,27 +1037,30 @@ let d=a.features.api.workbench.current_mut();if d.before_selected{d.before.push_
         hint: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // 标签和复选框共享点击范围，解释文字缩进到文字基线下方。
         div()
             .flex()
-            .gap(px(6.))
-            .items_start()
-            .text_size(px(13.))
+            .flex_col()
+            .min_w_0()
+            .gap(px(3.))
             .child(
-                Checkbox::new(format!("api-option-{index}"))
-                    .small()
+                form::checkbox(format!("api-option-{index}"))
+                    .label(label)
                     .checked(self.features.api.workbench.current().options[index])
                     .on_click(cx.listener(move |app, v, _, cx| {
                         app.features.api.workbench.current_mut().options[index] = *v;
                         cx.notify()
                     })),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(label)
-                    .child(div().text_color(fg_muted()).text_size(px(12.)).child(hint)),
-            )
+            .when(!hint.is_empty(), |s| {
+                s.child(
+                    div()
+                        .pl(px(24.))
+                        .text_color(fg_muted())
+                        .text_size(px(12.))
+                        .child(hint),
+                )
+            })
             .into_any_element()
     }
 
@@ -1085,14 +1079,12 @@ let d=a.features.api.workbench.current_mut();if d.before_selected{d.before.push_
             .h(px(36.))
             .items_center()
             .px(px(12.))
-            .gap(px(8.))
-            .text_size(px(13.))
-            .child(label)
+            .gap(px(12.))
+            .child(form::label(label).w(px(76.)).flex_none())
             .child(
-                super::command_button(label, false)
+                form::select(label, value)
+                    .w(px(172.))
                     .accessibility_label(format!("{label} {value}"))
-                    .label(value)
-                    .child(super::kit_icon("chevron-down", 14., fg_secondary()))
                     .dropdown_menu(move |m, _, _| {
                         super::menus::choices(
                             m.accessibility_label(label),

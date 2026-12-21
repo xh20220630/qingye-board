@@ -1,13 +1,13 @@
 {
-  "background": "#1D1E1E",
-  "surface": "#1D1E1E",
-  "sidebar": "#161717",
-  "dialog": "#272828",
-  "inset": "#2C2E2E",
-  "selected": "#343636",
-  "foreground": "#F5F5F4",
-  "secondary": "#D8D9D8",
-  "muted": "#B6BCB9",
-  "border": "#FFFFFF36",
-  "border_soft": "#FFFFFF24"
+  "background": "#0B0B0D",
+  "surface": "#1C1C1E",
+  "sidebar": "#18181A",
+  "dialog": "#232326",
+  "inset": "#111113",
+  "selected": "#36363A",
+  "foreground": "#F2F2F4",
+  "secondary": "#CACACE",
+  "muted": "#A2A2A9",
+  "border": "#FFFFFF20",
+  "border_soft": "#FFFFFF12"
 }

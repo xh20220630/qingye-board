@@ -88,13 +88,12 @@ impl GxboardApp {
                         .filter(|l| l.contains('='))
                         .count()
                 )));
-        let panel = div()
-            .flex()
-            .flex_1()
-            .flex_col()
-            .min_h(px(0.))
+        // 分区标签固定在正文顶端，列表保留独立滚动和原有的选择状态。
+        let panel = crate::ui::workspace::document()
+            .mx(px(8.))
+            .mb(px(8.))
             .p(px(12.))
-            .text_size(px(12.))
+            .text_size(px(13.))
             .text_color(fg_color())
             .child(bar);
         if tab == 3 {
@@ -183,17 +182,9 @@ impl GxboardApp {
         }
         let summary = |title: String, id: Option<String>| {
             let active = api.suite_selected == id;
-            div()
-                .id(format!("case-group-{id:?}"))
-                .px(px(10.))
-                .py(px(4.))
-                .rounded_full()
-                .cursor_pointer()
-                .bg(if active {
-                    primary_soft()
-                } else {
-                    inset_color()
-                })
+            crate::ui::workspace::item(format!("case-group-{id:?}"), active)
+                .h(px(32.))
+                .text_size(px(13.))
                 .child(title)
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.features.api.suite_selected = id.clone();
@@ -320,12 +311,11 @@ impl GxboardApp {
                         .border_color(border_soft())
                         .child(
                             div().w(px(36.)).child(
-                                gpui_component::checkbox::Checkbox::new(format!(
-                                    "case-check-{check}"
-                                ))
-                                .checked(!api.workbench.excluded.contains(&check))
-                                .on_click(cx.listener(
-                                    move |app, on, _, cx| {
+                                crate::ui::form::checkbox(format!("case-check-{check}"))
+                                    // 独立选择框没有紧邻的可读标签，直接使用用例名称。
+                                    .accessibility_label(format!("选择用例 {}", step.name))
+                                    .checked(!api.workbench.excluded.contains(&check))
+                                    .on_click(cx.listener(move |app, on, _, cx| {
                                         let set = &mut app.features.api.workbench.excluded;
                                         if *on {
                                             set.remove(&check);
@@ -333,8 +323,7 @@ impl GxboardApp {
                                             set.insert(check.clone());
                                         }
                                         cx.notify()
-                                    },
-                                )),
+                                    })),
                             ),
                         )
                         .child(
@@ -533,11 +522,12 @@ impl GxboardApp {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .rounded(px(10.))
-                    .bg(surface_color())
+                    // 每组用例独立分层，结果和步骤始终在同一容器内。
+                    .rounded(px(14.))
+                    .bg(relief(surface_color(), rail_color()))
                     .border_1()
-                    .border_color(border_soft())
-                    .px(px(14.))
+                    .border_color(border())
+                    .px(px(16.))
                     .child(
                         div()
                             .flex()
@@ -602,7 +592,8 @@ impl GxboardApp {
                     .items_center()
                     .gap(px(10.))
                     .mt(px(20.))
-                    .child(super::studio::illustration(2).w(px(150.)).h(px(94.)))
+                    // 用例与请求历史共用纸飞机插画。
+                    .child(crate::ui::art::FLIGHT.image().w(px(150.)).h(px(94.)))
                     .text_color(fg_muted())
                     .child("没有匹配的用例。可在「API 请求」中保存，或从本机备份导入。"),
             )

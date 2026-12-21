@@ -616,8 +616,8 @@ impl GxboardApp {
                             .flex_none()
                             .border_b_1()
                             .border_color(border_soft())
-                            .hover(|s| s.bg(inset_color()))
-                            .text_size(px(12.))
+                            .hover(|s| s.bg(hover_fill()))
+                            .text_size(px(13.))
                             .child(div().text_color(fg_muted()).child(h.clock.clone()))
                             .child(kit_icon(
                                 if ai { "sparkles" } else { "file-code" },
@@ -897,13 +897,14 @@ impl GxboardApp {
                                     .h_full()
                                     .rounded(px(4.))
                                     .bg(if val < 0. {
-                                        rgb(0xf08a64)
+                                        // 负值通过色阶和零线两侧的方向区分，避免将正常的负数误读成警告。
+                                        tone(2)
                                     } else {
                                         accent_color()
                                     })
                                     .with_animation(
                                         format!("bar-{chosen:?}-{dim}-{agg}-{i}-{}", p.descending),
-                                        super::studio::ease(205, motion),
+                                        super::studio::ease(crate::ui::motion::REVEAL, motion),
                                         move |bar, t| {
                                             bar.left(relative(
                                                 (zero + amount.min(0.) * t).clamp(0., 1.),
@@ -940,14 +941,10 @@ impl GxboardApp {
             .find(|(i, _)| *i == selected)
             .map(|(_, s)| s.as_str())
             .unwrap_or("");
-        super::command_button(("chart-choice", slot), false)
-            .child(
-                div()
-                    .max_w(px(156.))
-                    .truncate()
-                    .child(format!("{label} · {current}")),
-            )
-            .child(kit_icon("chevron-down", 12., fg_muted()))
+        // 长列名只截断可见部分，完整名称保留在按钮的无障碍标签中。
+        crate::ui::form::select(("chart-choice", slot), format!("{label} · {current}"))
+            .max_w(px(197.))
+            .h(px(crate::ui::form::COMPACT))
             .dropdown_menu(move |mut m, _, _| {
                 for (i, name) in &options {
                     let i = *i;

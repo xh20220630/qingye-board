@@ -239,6 +239,25 @@ impl GxboardApp {
         })
     }
 
+    /// 校验沿用组装请求时的判定。地址和 cURL 问题回到原输入框，其他字段保留原有提示。
+    pub(super) fn request_issue(&mut self, error: String, cx: &mut Context<Self>) {
+        if self.features.api.tab == 1
+            && (error.contains("URL")
+                || self
+                    .features
+                    .forms
+                    .api_url
+                    .trim_start()
+                    .starts_with("curl "))
+        {
+            self.features.api.workbench.current_mut().url_error = Some(error);
+            self.features.active_input = Some(InputId::ApiUrl);
+            cx.notify();
+        } else {
+            self.set_toast(error, cx);
+        }
+    }
+
     pub(in crate::app) fn send_api_request(&mut self, cx: &mut Context<Self>) {
         if self.features.api.sending {
             return;
@@ -253,7 +272,7 @@ impl GxboardApp {
             match parse_curl(&self.features.forms.api_url) {
                 Ok(step) => self.load_request(&step, cx),
                 Err(e) => {
-                    self.set_toast(e, cx);
+                    self.request_issue(e, cx);
                     return;
                 }
             }
@@ -261,7 +280,7 @@ impl GxboardApp {
         let step = match self.api_request_step_from_forms() {
             Ok(step) => step,
             Err(e) => {
-                self.set_toast(e, cx);
+                self.request_issue(e, cx);
                 return;
             }
         };
@@ -276,8 +295,10 @@ impl GxboardApp {
                 api.history.remove(0);
             }
         }
+        api.workbench.current_mut().url_error = None;
         api.workbench.current_mut().sent = None;
         api.workbench.current_mut().script_log.clear();
+        api.workbench.current_mut().check_result = None;
         api.workbench.dialog = None;
         api.workbench.collapsed = false;
         api.workbench.show_search = false;
@@ -301,7 +322,6 @@ impl GxboardApp {
             let _ = this.update(cx, |app, cx| {
                 let api = &mut app.features.api;
                 let ok = run.ok();
-                let summary = run.summary();
                 let result = run.response;
                 let origin = run.origin;
                 if ok {
@@ -347,7 +367,8 @@ impl GxboardApp {
                     if !ok {
                         api.workbench.response_tab = 4;
                     }
-                    app.set_toast(summary.chars().take(108).collect::<String>(), cx);
+                    // 结果区保留执行反馈，不再让临时气泡压住集合或环境变量。
+                    api.workbench.current_mut().check_result = Some((ok, run.tests));
                 }
                 cx.notify()
             });
@@ -432,6 +453,7 @@ impl GxboardApp {
                 api.error = None;
                 api.response_headers.clear();
                 api.response_body.clear();
+                api.workbench.current_mut().check_result = None;
                 return;
             }
             "添加接口测试" => {
@@ -512,7 +534,8 @@ impl GxboardApp {
                         .overflow_y_scroll()
                         .when(self.features.api.history.is_empty(), |s| {
                             s.items_center()
-                                .child(crate::app::studio::illustration(2).w(px(128.)).h(px(80.)))
+                                // 空历史沿用请求页的纸飞机插画。
+                                .child(crate::ui::art::FLIGHT.image().w(px(128.)).h(px(80.)))
                                 .child("暂无请求历史")
                         })
                         .children(self.features.api.history.iter().enumerate().rev().map(

@@ -257,9 +257,14 @@ impl GxboardApp {
                     .clone();
                 return Ok(Box::new(move || write_new(&path, body.as_bytes())));
             }
-            "layout" if matches!(s, "top" | "side") => {
-                self.state.settings.layout = s.into();
-                format!("已切换导航布局 · {s}")
+            "layout" if super::super::studio::is_layout(s) => {
+                // 按命令原有流程统一持久化，直接重新布局，不重复调用页面导航。
+                self.set_navigation(s);
+                let label = super::super::studio::LAYOUTS
+                    .iter()
+                    .find(|v| v.0 == s)
+                    .map_or(s, |v| v.1);
+                format!("已切换到{label}")
             }
             "preference" => {
                 let (k, v) = s.split_once(' ').ok_or("请指定选项和 on 或 off")?;

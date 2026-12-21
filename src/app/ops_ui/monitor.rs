@@ -42,7 +42,8 @@ impl GxboardApp {
                     } else {
                         match p.last_ok {
                             Some(true) => ("正常", success_text_color()),
-                            Some(false) => ("异常", rgb(0xdc2626)),
+                            // 异常和正常状态使用主题语义色，确保暗色背景上仍能看清监测结果。
+                            Some(false) => ("异常", danger_text()),
                             None => ("等待", fg_muted()),
                         }
                     };
@@ -62,7 +63,7 @@ impl GxboardApp {
                         .flex_col()
                         .flex_none()
                         .border_t_1()
-                        .border_color(border())
+                        .border_color(border_soft())
                         .when(selected, |s| s.bg(primary_soft()))
                         .child(
                             div()
@@ -74,6 +75,7 @@ impl GxboardApp {
                                 .py(px(8.))
                                 .text_size(px(13.))
                                 .cursor_pointer()
+                                .when(!selected, |s| s.hover(|s| s.bg(hover_fill())))
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     app.features.ops.detail.expanded =
                                         (!selected).then(|| id.clone());
@@ -164,7 +166,7 @@ impl GxboardApp {
                                                 .bg(if m.ok {
                                                     success_color()
                                                 } else {
-                                                    rgb(0xdc2626)
+                                                    danger_text()
                                                 })
                                         },
                                     ),
@@ -199,16 +201,12 @@ impl GxboardApp {
                         })
                 })
                 .collect::<Vec<_>>();
-            div()
+            // 探测结果沿用参数表格的背景与细边，交互反馈只在可展开行生效。
+            ws::grid()
                 .id("uptime-table")
-                .flex()
-                .flex_col()
                 .flex_1()
-                .min_h(px(0.))
+                .min_h_0()
                 .overflow_y_scroll()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(border())
                 .child(
                     div()
                         .flex()
@@ -216,10 +214,11 @@ impl GxboardApp {
                         .items_center()
                         .px(px(12.))
                         .py(px(8.))
-                        .text_size(px(12.))
-                        .font_weight(WEIGHT_SEMIBOLD)
+                        .text_size(px(13.))
+                        .flex_none()
+                        .font_weight(WEIGHT_MEDIUM)
                         .text_color(fg_secondary())
-                        .bg(inset_color())
+                        .bg(surface_color().blend(hover_fill()))
                         .child(cell("状态", 72.))
                         .child(cell("名称", 0.))
                         .child(cell("地址", 0.))
@@ -231,26 +230,24 @@ impl GxboardApp {
                 .children(rows)
                 .into_any_element()
         };
-        div()
+        ws::document()
             .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.))
             .py(px(12.))
             .px(px(16.))
             .gap(px(12.))
-            .text_size(px(12.))
+            .text_size(px(13.))
             .text_color(fg_secondary())
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .flex_none()
                     .gap(px(8.))
                     .items_center()
                     .child(
                         div()
                             .font_weight(WEIGHT_SEMIBOLD)
-                            .text_size(px(14.))
+                            .text_size(px(16.))
                             .text_color(fg_color())
                             .child("网页监控"),
                     )
@@ -261,7 +258,7 @@ impl GxboardApp {
                     )
                     .child(
                         div()
-                            .text_color(rgb(0xdc2626))
+                            .text_color(danger_text())
                             .child(format!("异常 {}", count(false))),
                     )
                     .when(list.iter().any(|p| p.enabled), |s| s.child("实时探测中"))
@@ -395,19 +392,17 @@ impl GxboardApp {
                             .flex()
                             .gap(px(10.))
                             .items_center()
-                            .child("通知")
+                            .child(crate::ui::form::label("通知"))
                             .when_some(self.state.monitor_channel.as_ref(), |s, c| {
-                                s.child(self.action(
-                                    "notify",
-                                    c.username.clone(),
-                                    ui.monitor_notify,
-                                    cx,
-                                    |app, cx| {
-                                        let d = &mut app.features.ops.detail;
-                                        d.monitor_notify = !d.monitor_notify;
-                                        cx.notify()
-                                    },
-                                ))
+                                s.child(
+                                    crate::ui::form::checkbox("notify")
+                                        .label(c.username.clone())
+                                        .checked(ui.monitor_notify)
+                                        .on_click(cx.listener(|app, on: &bool, _, cx| {
+                                            app.features.ops.detail.monitor_notify = *on;
+                                            cx.notify()
+                                        })),
+                                )
                             })
                             .when(self.state.monitor_channel.is_none(), |s| {
                                 s.child("先在「通知」里添加飞书或 Webhook")
@@ -416,21 +411,16 @@ impl GxboardApp {
             )
             .footer(
                 DialogFooter::new()
-                    .child(self.dialog_action(
-                        "monitor-active",
-                        if ui.monitor_enabled {
-                            "已启用"
-                        } else {
-                            "已暂停"
-                        },
-                        ui.monitor_enabled,
-                        cx,
-                        |app, cx| {
-                            let d = &mut app.features.ops.detail;
-                            d.monitor_enabled = !d.monitor_enabled;
-                            cx.notify()
-                        },
-                    ))
+                    // 启用状态只修改草稿，保留右侧唯一的主提交动作。
+                    .child(
+                        crate::ui::form::switch("monitor-active")
+                            .label("启用监控")
+                            .checked(ui.monitor_enabled)
+                            .on_click(cx.listener(|app, on: &bool, _, cx| {
+                                app.features.ops.detail.monitor_enabled = *on;
+                                cx.notify()
+                            })),
+                    )
                     .child(div().flex_1())
                     .child(
                         self.dialog_action("monitor-cancel", "取消", false, cx, |app, cx| {
@@ -536,16 +526,24 @@ impl GxboardApp {
                     .flex()
                     .gap(px(8.))
                     .items_center()
-                    .child("类型")
-                    .child(self.action("feishu", "飞书机器人", feishu, cx, |app, cx| {
-                        app.features.ops.detail.alert_feishu = true;
-                        cx.notify()
-                    }))
+                    .child(crate::ui::form::label("类型"))
                     .child(
-                        self.action("webhook", "自定义 Webhook", !feishu, cx, |app, cx| {
-                            app.features.ops.detail.alert_feishu = false;
-                            cx.notify()
-                        }),
+                        crate::ui::form::radio("feishu")
+                            .label("飞书机器人")
+                            .checked(feishu)
+                            .on_click(cx.listener(|app, _, _, cx| {
+                                app.features.ops.detail.alert_feishu = true;
+                                cx.notify()
+                            })),
+                    )
+                    .child(
+                        crate::ui::form::radio("webhook")
+                            .label("自定义 Webhook")
+                            .checked(!feishu)
+                            .on_click(cx.listener(|app, _, _, cx| {
+                                app.features.ops.detail.alert_feishu = false;
+                                cx.notify()
+                            })),
                     ),
             )
             .child(self.ops_field("Webhook 地址 *", InputId::AlertUrl, "https://", cx));
@@ -654,26 +652,14 @@ impl GxboardApp {
                 let active = detail.active_tunnel.as_ref() == Some(&t.name);
                 let live = active && running;
                 let url = ops.tunnel_public_url.clone();
-                div()
-                    .flex()
+                ws::panel()
+                    .flex_row()
                     .flex_none()
                     .items_center()
                     .gap(px(12.))
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(border())
                     .px(px(16.))
                     .py(px(14.))
-                    .child(
-                        div()
-                            .size(px(36.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(10.))
-                            .bg(primary_soft())
-                            .child(symbol("GitNetwork", 18., accent_color())),
-                    )
+                    .child(ws::well(36.).child(symbol("GitNetwork", 18., accent_ink())))
                     .child(
                         div()
                             .flex()
@@ -757,16 +743,65 @@ impl GxboardApp {
                     })
             })
             .collect::<Vec<_>>();
-        div().relative().flex().flex_col().flex_1().min_h(px(0.)).py(px(14.)).px(px(16.)).gap(px(14.)).text_size(px(12.)).text_color(fg_color())
-          .child(div().flex().items_center().justify_between()
-              .child(div().flex().flex_col().gap(px(4.))
-                 .child(div().text_size(px(15.)).font_weight(WEIGHT_SEMIBOLD).child("内网穿透"))
-                 .child(div().text_color(fg_secondary()).child("把本机端口映射到公网 HTTPS 域名，适合本地调试 Webhook、演示和远程访问。")))
-              .child(self.action("tunnel-new","＋ 新建连接",true,cx,|app,cx|app.open_tunnel(None,cx))))
-          .when(rows.is_empty(),|s|s.child(empty(5,"暂无穿透连接","新建连接后会自动启动，并为本地端口分配公网 HTTPS 地址")))
-          .when(!rows.is_empty(),|s|s.child(div().id("tunnel-list").flex().flex_col().gap(px(10.)).flex_1().min_h(px(0.)).overflow_y_scroll().children(rows)
-            .child(div().text_size(px(12.)).text_color(fg_muted()).child(ops.tunnel_output.clone()))))
-.into_any_element()
+        // 连接操作固定在列表上方。说明占用剩余宽度，长文案换行不挤压新建按钮。
+        let help = "将本机端口映射到公网 HTTPS 地址，用于调试 Webhook 或远程演示。";
+        let hint = "新建后自动启动连接，并为本地端口分配公网 HTTPS 地址。";
+        ws::document()
+            .relative()
+            .py(px(14.))
+            .px(px(16.))
+            .gap(px(14.))
+            .text_size(px(13.))
+            .text_color(fg_color())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .flex_none()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .text_size(px(16.))
+                                    .font_weight(WEIGHT_SEMIBOLD)
+                                    .child("内网穿透"),
+                            )
+                            .child(div().text_color(fg_secondary()).child(help)),
+                    )
+                    .child(
+                        self.action("tunnel-new", "新建连接", true, cx, |app, cx| {
+                            app.open_tunnel(None, cx)
+                        })
+                        .flex_none(),
+                    ),
+            )
+            .when(rows.is_empty(), |s| s.child(empty(5, "暂无穿透连接", hint)))
+            .when(!rows.is_empty(), |s| {
+                s.child(
+                    div()
+                        .id("tunnel-list")
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .flex_1()
+                        .min_h(px(0.))
+                        .overflow_y_scroll()
+                        .children(rows)
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(fg_muted())
+                                .child(ops.tunnel_output.clone()),
+                        ),
+                )
+            })
+            .into_any_element()
     }
     pub(in crate::app) fn tunnel_form(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
         let detail = &self.features.ops.detail;

@@ -311,7 +311,11 @@ impl GxboardApp {
         dialog
             .title("安装目录")
             .description("新版本将安装到此目录的 apps 子目录，已安装的版本和服务数据保留在原处。")
-            .child(self.input_box(InputId::InstallRoot, "请输入绝对路径", cx))
+            // 持续显示路径标签，长目录截断时仍能辨认字段用途。
+            .child(crate::ui::form::stacked(
+                "本地安装目录",
+                self.input_box(InputId::InstallRoot, "请输入绝对路径", cx),
+            ))
             .footer(
                 DialogFooter::new()
                     .child(self.dialog_action(
@@ -404,12 +408,8 @@ impl GxboardApp {
                     .child(format!("来源  {source}"))
                     .when(!script, |s| {
                         s.child(
-                            div()
-                                .p_2()
-                                .rounded_md()
-                                .font_family(MONO)
-                                .bg(inset_color())
-                                .child(v.install_dir.clone()),
+                            // 安装目标和日志共用等宽信息区，避免与可编辑路径混淆。
+                            crate::ui::workspace::code_block().child(v.install_dir.clone()),
                         )
                     }),
             )
@@ -726,7 +726,8 @@ impl GxboardApp {
                     .child(self.input_box(InputId::ServicePort, "端口", cx)),
             )
             .child(
-                self.action("set-port", "保存端口", false, cx, move |app, cx| {
+                // 与旁边的端口输入框使用同一控件高度。
+                self.dialog_action("set-port", "保存端口", false, cx, move |app, cx| {
                     let Some(port) = app
                         .features
                         .forms
@@ -798,7 +799,7 @@ impl GxboardApp {
                         "密码 / Secret Key",
                         cx,
                     )))
-                    .child(self.action(
+                    .child(self.dialog_action(
                         "save-login",
                         if object_store {
                             "保存凭据"
@@ -1082,16 +1083,11 @@ impl GxboardApp {
                     )),
             )
             .child(
-                div()
-                    .font_family(MONO)
-                    .text_xs()
-                    .p(px(12.))
-                    .bg(inset_color())
-                    .child(if display.is_empty() {
-                        "暂无匹配的日志".to_string()
-                    } else {
-                        display
-                    }),
+                crate::ui::workspace::code_block().child(if display.is_empty() {
+                    "暂无匹配的日志".to_string()
+                } else {
+                    display
+                }),
             )
             .into_any_element()
     }

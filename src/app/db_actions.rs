@@ -618,13 +618,23 @@ impl GxboardApp {
             .flex()
             .flex_wrap()
             .items_center()
+            // 确认区以图标和文字明确风险，给按钮留出固定宽度，提示在剩余区域换行。
             .gap(px(8.))
-            .px(px(8.))
-            .py(px(5.))
-            .rounded(px(8.))
-            .bg(primary_soft())
-            .text_size(px(12.))
-            .child("请核对 AI 生成的语句，确认后将在当前数据库中执行。")
+            .mx(px(12.))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(spacing().radius))
+            .bg(warning_text().opacity(0.08))
+            .border_1()
+            .border_color(warning_text().opacity(0.25))
+            .child(super::kit_icon("shield-alert", 16., warning_text()).flex_none())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(136.))
+                    .text_size(px(13.))
+                    .child("请核对 AI 生成的语句，确认后将在当前数据库中执行。"),
+            )
             .child(
                 self.action("sql-confirm-cancel", "取消", false, cx, |app, cx| {
                     app.features.db.wizard.confirm = None;
@@ -657,14 +667,8 @@ impl GxboardApp {
     }
 
     pub(super) fn sql_assistant(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .gap(px(6.))
-            .items_center()
-            .flex_none()
-            .px_3()
-            .py_1()
-            .bg(inset_color())
+        crate::ui::workspace::toolbar()
+            .bg(rail_color())
             .child(super::kit_icon("sparkles", 15., accent_color()))
             .child(div().flex_1().min_w_0().child(self.input_box(
                 InputId::DbPrompt,

@@ -18,6 +18,7 @@ pub struct Switch {
     id: ElementId,
     style: StyleRefinement,
     checked: bool,
+    checked_thumb: Option<gpui::Hsla>,
     disabled: bool,
     label: Option<Text>,
     /// The announced name, when the visible label is not it.
@@ -40,6 +41,7 @@ impl Switch {
             id,
             style: StyleRefinement::default(),
             checked: false,
+            checked_thumb: None,
             disabled: false,
             label: None,
             accessibility_label: None,
@@ -107,6 +109,12 @@ impl Switch {
         F: Fn(&bool, &mut Window, &mut App) + 'static,
     {
         self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    /// 指定开启时的滑块颜色，避免黑白模式下滑块与轨道处于同一明度。
+    pub fn thumb_color(mut self, color: impl Into<gpui::Hsla>) -> Self {
+        self.checked_thumb = Some(color.into());
         self
     }
 
@@ -200,7 +208,10 @@ impl RenderOnce for Switch {
         // would let the track show through the thumb. Fading the track alone
         // lands on the pixels a grouped fade would: the thumb is `background`.
         let disabled_bg = if checked { checked_bg } else { unchecked_bg }.opacity(0.5);
-        let toggle_bg: Background = cx.theme().tokens.switch_thumb.into();
+        let toggle_bg: Background = match (checked, self.checked_thumb) {
+            (true, Some(color)) => color.into(),
+            _ => cx.theme().tokens.switch_thumb.into(),
+        };
         let disabled_label_color = cx.theme().muted_foreground;
 
         let (bg_width, bg_height) = match self.size {
@@ -260,6 +271,9 @@ impl RenderOnce for Switch {
                 .tab_index(self.tab_index)
                 .track_focus(&focus_handle)
                 .h_flex()
+                .when(self.checked_thumb.is_some() && !self.disabled, |s| {
+                    s.group("form-switch").cursor_pointer()
+                })
                 .gap_2()
                 .items_start()
                 // The tooltip belongs to the whole control, label included,
@@ -293,6 +307,15 @@ impl RenderOnce for Switch {
                         // in both default modes.
                         .border_1()
                         .border_color(cx.theme().transparent)
+                        // 只改变轨道明暗，悬停不移动滑块，键盘焦点仍由下方原生焦点环负责。
+                        .when(
+                            self.checked_thumb.is_some() && !self.disabled && !focus_visible,
+                            |s| {
+                                s.group_hover("form-switch", |s| {
+                                    s.border_color(cx.theme().muted_foreground)
+                                })
+                            },
+                        )
                         .p(inset - px(1.))
                         .when(!checked, |this| this.bg(unchecked_bg))
                         .styles(|styles| {

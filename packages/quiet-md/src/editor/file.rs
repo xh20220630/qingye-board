@@ -611,7 +611,8 @@ impl R<'_> {
         div()
             .w_full()
             .flex()
-            .font_family(theme::UI_FONT)
+            // 附件浮层与正文的文件名使用相同字族，避免切换时文字跳动。
+            .font_family(crate::embed::ui_font())
             .map(|d| match b.align {
                 Align::Left => d.justify_start(),
                 Align::Center => d.justify_center(),

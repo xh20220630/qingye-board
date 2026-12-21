@@ -430,7 +430,8 @@ impl Editor {
         let collapsed = self.cat_collapsed.clone();
         let text_w = width - 11.;
         let mut style = window.text_style();
-        style.font_family = theme::UI_FONT.into();
+        // 目录需要先测量行宽，按正文所用的宿主字体计算省略位置。
+        style.font_family = crate::embed::ui_font().into();
         let entity = cx.entity();
         let n = rows.len();
         let rows = Rc::new(rows);

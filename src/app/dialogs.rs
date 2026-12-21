@@ -1,6 +1,9 @@
 use super::{GxboardApp, Overlay, Route};
-use gpui::{Context, Styled, Window, px};
-use gpui_component::{WindowExt, dialog::Dialog};
+use gpui::{Context, Window, px};
+use gpui_component::{
+    WindowExt,
+    dialog::{Dialog, DialogEntrance},
+};
 
 pub(super) type DialogBody =
     Box<dyn Fn(&GxboardApp, Dialog, &Window, &mut Context<GxboardApp>) -> Dialog>;
@@ -73,6 +76,14 @@ impl GxboardApp {
             window.close_dialog_by_id(id, cx);
         }
         let Some(kind) = requested else { return };
+        // 只在打开时决定入场方式。后续输入和移入鼠标不重置正在播放的退场时间线。
+        let entrance = if kind == Kind::Palette || window.last_input_was_keyboard() {
+            DialogEntrance::None
+        } else if kind == Kind::Approval {
+            DialogEntrance::Fade
+        } else {
+            DialogEntrance::FadeSlide
+        };
         let body = self.dialog_body(kind);
         let owner = cx.weak_entity();
         let id = window.open_dialog(cx, move |dialog, window, cx| {
@@ -80,10 +91,9 @@ impl GxboardApp {
                 return dialog;
             };
             let close = owner.clone();
-            let dialog = dialog
-                // 在每次构建弹窗时读主题，已打开的弹窗也会跟随间距变更。
-                .p(px(crate::theme::spacing().dialog_padding))
-                // Enter is handled by each form after validation.
+            // 所有原生弹窗共用折页背景，运行时再取主题，深浅切换无需关闭当前表单。
+            let dialog = crate::theme::dialog_surface(dialog, entrance)
+                // 由每种表单校验后自行处理回车，关闭不代表批准。
                 .on_ok(|_, _, _| false)
                 .on_close(move |_, _, cx| {
                     let _ = close.update(cx, |app, cx| {

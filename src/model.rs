@@ -76,7 +76,7 @@ impl Software {
         } else if v.url.starts_with("npm:") {
             "npm"
         } else {
-            "GXboard"
+            "qingye_board"
         };
         let version = v.detected_version.as_deref().unwrap_or(&v.version);
         if !v.installed {

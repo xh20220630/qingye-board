@@ -706,7 +706,8 @@ impl Editor {
             .border_color(Theme::line_border())
             .rounded(px(6.))
             .shadow(theme::shadow_panel())
-            .font_family(theme::UI_FONT)
+            // 浮层脱离正文布局，需要显式应用已解析的界面字体。
+            .font_family(crate::embed::ui_font())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()

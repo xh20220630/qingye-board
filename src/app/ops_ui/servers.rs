@@ -194,7 +194,7 @@ impl GxboardApp {
         };
         let back_kind = kind.to_owned();
         dialog
-            .title(title)
+            .title_with_icon(title, crate::ui::kit_icon("server", 21., fg_color()))
             .when(ssh, |d| {
                 d.w(px(680.))
                     .description("填写主机和登录信息，保存前可先测试连接。")
@@ -250,14 +250,15 @@ impl GxboardApp {
 
     fn ssh_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = &self.features.ops.detail;
-        let tabs = crate::app::section_tabs(
+        let tabs = crate::app::tabs(
             "ssh-settings",
             ui.wizard_tab,
             ["标准", "隧道", "代理", "环境变量", "高级"],
             cx,
             |a, i, _| a.features.ops.detail.wizard_tab = i,
         );
-        let grid = || div().flex().gap(px(16.)).items_center().w_full();
+        // 校验信息增加单列高度，同行其他控件保持顶部对齐，避免报错时输入位置跳动。
+        let grid = || div().flex().gap(px(16.)).items_start().w_full();
         let field = |id, label, placeholder, cx: &mut Context<Self>| {
             div()
                 .flex_1()
@@ -308,6 +309,7 @@ impl GxboardApp {
                             }))
                     })
                     .collect::<Vec<_>>();
+                // 认证选项等分表单宽度，切换时仍按原规则清除敏感输入。
                 let auth = crate::app::section_tabs(
                     "ssh-auth",
                     ui.auth,
@@ -385,15 +387,13 @@ impl GxboardApp {
                                 .flex_1()
                                 .flex()
                                 .flex_col()
-                                .gap(px(8.))
-                                .text_sm()
-                                .font_weight(WEIGHT_MEDIUM)
-                                .child("颜色标签")
+                                .gap(px(6.))
+                                .child(crate::ui::form::label("颜色标签"))
                                 .child(
                                     div()
                                         .flex()
                                         .items_center()
-                                        .h(px(32.))
+                                        .h(px(crate::ui::form::HEIGHT))
                                         .gap(px(4.))
                                         .children(colors),
                                 ),
@@ -402,20 +402,16 @@ impl GxboardApp {
                 )
             }
             1 => body
-                .child(self.action(
-                    "tunnel-enable",
-                    if ui.forwarding {
-                        "禁用隧道"
-                    } else {
-                        "+ 添加隧道"
-                    },
-                    false,
-                    cx,
-                    |app, cx| {
-                        app.features.ops.detail.forwarding = !app.features.ops.detail.forwarding;
-                        cx.notify()
-                    },
-                ))
+                // 隧道属于当前草稿的布尔设置，切换时不改动已经填写的端口和主机。
+                .child(
+                    crate::ui::form::switch("tunnel-enable")
+                        .label("启用端口转发")
+                        .checked(ui.forwarding)
+                        .on_click(cx.listener(|app, on: &bool, _, cx| {
+                            app.features.ops.detail.forwarding = *on;
+                            cx.notify()
+                        })),
+                )
                 .when(ui.forwarding, |s| {
                     s.child(
                         grid()
@@ -425,13 +421,14 @@ impl GxboardApp {
                     )
                 })
                 .when(!ui.forwarding, |s| {
-                    s.child(hidden_hint("鼠标右键添加隧道")).on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|app, _, _, cx| {
-                            app.features.ops.detail.forwarding = true;
-                            cx.notify()
-                        }),
-                    )
+                    s.child(hidden_hint("开启后可配置绑定端口和目标地址"))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|app, _, _, cx| {
+                                app.features.ops.detail.forwarding = true;
+                                cx.notify()
+                            }),
+                        )
                 }),
             2 => body
                 .child(self.ops_field(
@@ -447,27 +444,24 @@ impl GxboardApp {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(self.action(
-                            "enable-sftp",
-                            "启用 SFTP",
-                            ui.sftp_enabled,
-                            cx,
-                            |app, cx| {
-                                app.features.ops.detail.sftp_enabled =
-                                    !app.features.ops.detail.sftp_enabled;
-                                cx.notify()
-                            },
-                        ))
-                        .child(self.action(
-                            "enable-x11",
-                            "启用 X11 转发",
-                            ui.x11,
-                            cx,
-                            |app, cx| {
-                                app.features.ops.detail.x11 = !app.features.ops.detail.x11;
-                                cx.notify()
-                            },
-                        )),
+                        .child(
+                            crate::ui::form::checkbox("enable-sftp")
+                                .label("启用 SFTP")
+                                .checked(ui.sftp_enabled)
+                                .on_click(cx.listener(|app, checked: &bool, _, cx| {
+                                    app.features.ops.detail.sftp_enabled = *checked;
+                                    cx.notify()
+                                })),
+                        )
+                        .child(
+                            crate::ui::form::checkbox("enable-x11")
+                                .label("启用 X11 转发")
+                                .checked(ui.x11)
+                                .on_click(cx.listener(|app, checked: &bool, _, cx| {
+                                    app.features.ops.detail.x11 = *checked;
+                                    cx.notify()
+                                })),
+                        ),
                 )
                 .child(
                     grid()

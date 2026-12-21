@@ -119,20 +119,13 @@ fn brand_badge(id: &str, index: usize) -> Div {
         _ => id,
     };
     if let Some(asset) = crate::brand_assets::brand(name) {
-        return div()
-            .size(px(32.))
-            .flex_none()
-            .rounded(px(7.))
-            .bg(rgb(asset.bg))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                svg()
-                    .size(px(20.))
-                    .data(asset.svg.as_bytes())
-                    .text_color(rgb(asset.fg)),
-            );
+        // 供应商与软件库使用同一组品牌前景和底色，不受按钮强调色影响。
+        return crate::ui::workspace::brand_tile(32., asset.bg).child(
+            svg()
+                .size(px(20.))
+                .data(asset.svg.as_bytes())
+                .text_color(rgb(asset.fg)),
+        );
     }
     badge(
         match id {
@@ -415,52 +408,43 @@ impl GxboardApp {
         } else {
             "尚未启用".into()
         };
-        let mut tabs = row().flex_wrap();
-        for (local, label, glyph) in [
-            (false, "API 供应商", "cloud"),
-            (true, "本地 ACP", "terminal"),
-        ] {
-            let selected = ui.acp_tab == local;
-            tabs = tabs.child(
-                div()
-                    .id(format!("ai-tab-{local}"))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .h(px(35.))
-                    .rounded(px(5.))
-                    .cursor_pointer()
-                    .when(selected, |s| s.bg(primary_soft()))
-                    .hover(|s| s.bg(picked_color()))
-                    .child(kit_icon(
+        // 两种来源共享分段控件。切换时仍清理旧提示并推进请求代次，防止过期响应覆盖新面板。
+        let sources = [("API 供应商", "cloud"), ("本地 ACP", "terminal")]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (label, glyph))| {
+                let selected = index == usize::from(ui.acp_tab);
+                gpui_component::tab::Tab::new()
+                    .label(label)
+                    .prefix(kit_icon(
                         glyph,
-                        16.,
-                        if selected { accent_color() } else { fg_muted() },
+                        15.,
+                        if selected { accent_ink() } else { fg_muted() },
                     ))
-                    .child(
-                        div()
-                            .font_weight(WEIGHT_MEDIUM)
-                            .text_color(if selected {
-                                accent_color()
-                            } else {
-                                fg_secondary()
-                            })
-                            .child(label),
-                    )
-                    .on_click(cx.listener(move |a, _, _, cx| {
-                        let ui = &mut a.features.settings;
-                        ui.acp_tab = local;
-                        ui.message.clear();
-                        ui.ai_epoch += 1;
-                        ui.ai_remove = false;
-                        if local {
-                            a.scan_agents(cx)
-                        }
-                        cx.notify()
-                    })),
+            });
+        let tabs = row()
+            .flex_wrap()
+            .child(
+                div()
+                    .w(px(264.))
+                    .max_w_full()
+                    .child(crate::app::section_tabs(
+                        "ai-provider-source",
+                        usize::from(ui.acp_tab),
+                        sources,
+                        cx,
+                        |a, index, cx| {
+                            let ui = &mut a.features.settings;
+                            ui.acp_tab = index == 1;
+                            ui.message.clear();
+                            ui.ai_epoch += 1;
+                            ui.ai_remove = false;
+                            if ui.acp_tab {
+                                a.scan_agents(cx)
+                            }
+                        },
+                    )),
             );
-        }
         stack()
             .flex_none()
             .text_size(px(13.))
@@ -637,7 +621,7 @@ impl GxboardApp {
                     })
                     .disabled(ui.scanning || ui.installing_agent.is_some())
                     .tooltip(format!(
-                        "通过 npm 安装{description} {} 到 GXboard 用户目录",
+                        "通过 npm 安装{description} {} 到 qingye_board 用户目录",
                         agent.package
                     ))
                     .child(kit_icon(
@@ -660,7 +644,7 @@ impl GxboardApp {
         let mut panel = stack().child(
             row()
                 .child(caption("我的供应商"))
-                .child(muted(s.ai_profiles.len().to_string()))
+                .child(ws::count(s.ai_profiles.len()))
                 .child(div().flex_1())
                 .child(
                     self.action("add-api", "添加供应商", false, cx, |a, cx| {
@@ -687,15 +671,9 @@ impl GxboardApp {
                     .and_then(|u| u.host_str().map(str::to_string))
                     .unwrap_or_default();
                 list = list.child(
-                    row()
-                        .id(("api-profile", i))
-                        .flex_none()
+                    // 左边线标记正在编辑的配置，实际启用状态仍由右侧徽标单独表示。
+                    ws::item(("api-profile", i), selected)
                         .h(px(53.))
-                        .px_2()
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .when(selected, |s| s.bg(primary_soft()))
-                        .hover(|s| s.bg(picked_color()))
                         .child(brand_badge(&host, i))
                         .child(
                             div()
@@ -818,12 +796,9 @@ impl GxboardApp {
                             .children(matches.into_iter().map(|(i, (name, base))| {
                                 let name = name.clone();
                                 let base = base.clone();
-                                row()
-                                    .id(("directory-provider", i))
-                                    .cursor_pointer()
-                                    .h(px(32.))
-                                    .px_2()
-                                    .hover(|s| s.bg(primary_soft()))
+                                ws::item(("directory-provider", i), false)
+                                    .h(px(34.))
+                                    .text_size(px(13.))
                                     .child(div().w(px(155.)).truncate().child(name.clone()))
                                     .child(muted(base.clone()).flex_1().truncate())
                                     .on_click(cx.listener(move |a, _, _, cx| {
@@ -910,12 +885,9 @@ impl GxboardApp {
                         })
                         .children(filtered.into_iter().map(|(i, model)| {
                             let model = model.clone();
-                            row()
-                                .id(("ai-model", i))
-                                .cursor_pointer()
-                                .h(px(30.))
-                                .px_2()
-                                .hover(|s| s.bg(primary_soft()))
+                            ws::item(("ai-model", i), model == f.ai_model)
+                                .h(px(32.))
+                                .text_size(px(13.))
                                 .child(kit_icon(
                                     if model == f.ai_model {
                                         "circle-check"

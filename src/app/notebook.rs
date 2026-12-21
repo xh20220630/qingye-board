@@ -1,5 +1,6 @@
 mod drafts;
 use super::{GxboardApp, state::InputId, studio::mini};
+use crate::ui::workspace as ws;
 use crate::{store::Note, theme::*};
 use gpui::{prelude::*, *};
 use gpui_component::button::ButtonVariants;
@@ -138,9 +139,15 @@ impl GxboardApp {
             .items_center()
             .gap(px(2.))
             .flex_wrap()
-            .py(px(3.))
-            .border_b_1()
-            .border_color(border_soft())
+            .py(px(4.))
+            .px(px(8.))
+            .rounded(px(12.))
+            .border_1()
+            .bg(relief(
+                surface_color().blend(fg_color().opacity(0.055)),
+                rail_color(),
+            ))
+            .border_color(border())
             .flex_none();
         for (i, (icon, label, action)) in [
             (
@@ -262,7 +269,7 @@ impl GxboardApp {
                         .px_1()
                         .py_2()
                         .cursor_pointer()
-                        .hover(|s| s.bg(inset_color()))
+                        .hover(|s| s.bg(hover_fill()))
                         .text_size(px(13.))
                         .text_color(fg_secondary())
                         .font_weight(WEIGHT_SEMIBOLD)
@@ -299,17 +306,12 @@ impl GxboardApp {
                     let selected = d.id == note.key();
                     let id = d.id.clone();
                     tree = tree.child(
-                        div()
-                            .id(format!("doc-{id}"))
-                            .flex()
+                        // 选中条不占文字宽度，标题与预览在切换文档时保持对齐。
+                        ws::item(format!("doc-{id}"), selected)
                             .flex_col()
-                            .flex_none()
+                            .items_stretch()
                             .gap(px(4.))
-                            .p_2()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .when(selected, |s| s.bg(primary_soft()))
-                            .hover(|s| s.bg(picked_color()))
+                            .py(px(9.))
                             .child(
                                 div()
                                     .flex()
@@ -367,45 +369,32 @@ impl GxboardApp {
                 )
             }
         }
-        let list = div()
-            .w(px(230.))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .border_r_1()
-            .border_color(border())
-            .bg(rail_color())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .py_1()
-                    .child(
-                        div()
-                            .text_size(px(16.))
-                            .font_weight(WEIGHT_BOLD)
-                            .child("文档库"),
-                    )
-                    .child(self.action("note-new", "＋ 新建", true, cx, Self::note_new)),
-            )
-            .child(self.input_box(InputId::NoteSearch, "搜索标题、正文和草稿", cx))
-            .child(tree)
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(border())
-                    .pt_2()
-                    .flex()
-                    .gap_2()
-                    .child(self.action("note-import-file", "导入 MD", false, cx, Self::import_note))
-                    .child(self.action("notes-back", "工具箱", false, cx, |a, cx| {
-                        a.pick_tool(0, cx)
-                    })),
-            );
+        // 标题和底部导入入口固定，只有文档树滚动。
+        let list = ws::rail(if self.features.panes.compact == Some(true) {
+            202.
+        } else {
+            228.
+        })
+        .child(
+            ws::heading("notebook-pen", "文档库").child(
+                mini("note-new", "plus", "新建笔记")
+                    .on_click(cx.listener(|a, _, _, cx| a.note_new(cx))),
+            ),
+        )
+        .child(self.input_box(InputId::NoteSearch, "搜索标题、正文和草稿", cx))
+        .child(tree)
+        .child(
+            div()
+                .border_t_1()
+                .border_color(border_soft())
+                .pt_2()
+                .flex()
+                .gap_2()
+                .child(self.action("note-import-file", "导入 MD", false, cx, Self::import_note))
+                .child(self.action("notes-back", "工具箱", false, cx, |a, cx| {
+                    a.pick_tool(0, cx)
+                })),
+        );
         let mode = note.view;
         let dirty = self.note_dirty();
         let mut content = div().flex().flex_1().min_h_0().min_w_0().gap(px(14.));
@@ -429,17 +418,14 @@ impl GxboardApp {
                     .child(s.view.clone()),
             )
         }
-        let editor = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
+        let editor = ws::document()
             .gap_2()
-            .px_4()
+            .px(px(if self.features.panes.compact == Some(true) {
+                14.
+            } else {
+                26.
+            }))
             .py_3()
-            .bg(surface_color())
             .child(
                 div()
                     .flex()
@@ -447,6 +433,9 @@ impl GxboardApp {
                     .flex_none()
                     .gap_2()
                     .items_center()
+                    .pb(px(10.))
+                    .border_b_1()
+                    .border_color(border_soft())
                     .child(
                         mini(
                             "doc-toggle",
@@ -466,7 +455,7 @@ impl GxboardApp {
                     .when(note.collapsed, |s| {
                         s.child(self.action("note-create", "新建", false, cx, Self::note_new))
                     })
-                    .child(div().w(px(242.)).child(super::section_tabs(
+                    .child(div().w(px(230.)).child(super::section_tabs(
                         "note-modes",
                         mode,
                         ["撰写", "分栏", "阅读", "源码"],
@@ -478,17 +467,42 @@ impl GxboardApp {
                         },
                     )))
                     .child(div().flex_1())
+                    // 暂存和保存是两个不同阶段，只有草稿线程确认了当前修订号才给出对勾。
+                    .when(dirty && self.features.panes.compact != Some(true), |s| {
+                        let ready = !note.draft_error && note.written == note.revision;
+                        s.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_color(fg_secondary())
+                                .text_size(px(13.))
+                                .child(crate::app::kit_icon(
+                                    if ready { "check" } else { "clock" },
+                                    16.,
+                                    if ready { accent_color() } else { fg_muted() },
+                                ))
+                                .child(if note.draft_error {
+                                    "暂存失败"
+                                } else if ready {
+                                    "草稿已暂存"
+                                } else {
+                                    "暂存中…"
+                                }),
+                        )
+                    })
                     .when(mode == 0, |s| {
-                        s.child(self.action(
-                            "note-format-toggle",
-                            "格式",
-                            !note.format_hidden,
-                            cx,
-                            |a, cx| {
+                        s.child(
+                            self.action("note-format-toggle", "格式", false, cx, |a, cx| {
                                 a.features.notes.format_hidden ^= true;
                                 cx.notify()
-                            },
-                        ))
+                            })
+                            .when(!note.format_hidden, |b| {
+                                b.bg(primary_soft())
+                                    .border_color(primary_ring())
+                                    .text_color(accent_ink())
+                            }),
+                        )
                     })
                     .child(self.action(
                         "storage-config",
@@ -530,7 +544,25 @@ impl GxboardApp {
                         .child("源码编辑将按 Markdown 重建正文，部分富文本样式可能丢失。"),
                 )
             })
-            .child(content)
+            // 仅在空白页展示品牌折面，输入、选区、分栏和真实文档都使用编辑器的完整区域。
+            .child(content.relative().when(
+                mode == 0
+                    && self.features.forms.note_body.is_empty()
+                    && is_dark()
+                    && !self.features.panes.short
+                    && self.features.panes.compact != Some(true),
+                |s| {
+                    s.child(
+                        super::studio::folded_mark()
+                            .absolute()
+                            .right_0()
+                            .bottom_0()
+                            .w(px(300.))
+                            .h(px(184.))
+                            .opacity(0.62),
+                    )
+                },
+            ))
             .child(
                 div()
                     .flex()
@@ -612,13 +644,7 @@ impl GxboardApp {
                         )
                     })),
             );
-        div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .bg(surface_color())
-            .overflow_hidden()
+        ws::split(false)
             .when(!note.collapsed, |s| s.child(list))
             .child(editor)
             .into_any_element()

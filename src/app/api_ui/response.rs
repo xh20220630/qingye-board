@@ -1,11 +1,21 @@
 use super::*;
 
-pub(in crate::app) fn network_art(response: bool) -> AnyElement {
-    crate::app::studio::illustration(if response { 2 } else { 1 })
-        .w(px(134.))
-        .h(px(84.))
-        .flex_none()
-        .into_any_element()
+// 响应展示与预览共用高亮规则。断言与状态码只在实际会话内判断。
+use crate::ui::request::response_text;
+
+// 服务端状态与本地脚本分别显示。任一断言失败就突出失败，同时保留真实状态码。
+fn response_badge(status: u16, checks: Option<(bool, usize)>) -> (String, Rgba) {
+    if let Some((false, _)) = checks {
+        return (format!("HTTP {status} · 校验失败"), danger_text());
+    }
+    let (label, color) = match status {
+        200..=299 => ("成功", success_text_color()),
+        300..=399 => ("重定向", warning_text()),
+        400..=499 => ("请求错误", danger_text()),
+        500.. => ("服务异常", danger_text()),
+        _ => ("响应", fg_secondary()),
+    };
+    (format!("{status} {label}"), color)
 }
 
 fn hex_view(data: &[u8]) -> String {
@@ -59,11 +69,23 @@ impl GxboardApp {
                         .id("api-empty")
                         .overflow_y_scroll()
                         .items_center()
-                        .justify_center()
+                        .when(api.error.is_none(), |s| s.justify_center())
                         .text_color(fg_secondary())
                         .p(px(16.))
                         .text_size(px(12.))
-                        .child(network_art(true))
+                        .when(!self.features.panes.short && api.error.is_none(), |s| {
+                            // 只有待发送时展示插画，错误仍使用警告图标并保留原文。
+                            s.child(
+                                crate::ui::art::FLIGHT
+                                    .image()
+                                    .w(px(134.))
+                                    .h(px(84.))
+                                    .flex_none(),
+                            )
+                        })
+                        .when(api.error.is_some(), |s| {
+                            s.child(crate::app::kit_icon("circle-alert", 22., danger_text()))
+                        })
                         .child(
                             div()
                                 .text_size(px(14.))
@@ -74,7 +96,13 @@ impl GxboardApp {
                                     fg_color()
                                 })
                                 .child(if api.error.is_some() {
-                                    "请求失败"
+                                    if api.error.as_ref().is_some_and(|e| {
+                                        e.contains("timed out") || e.contains("curl: (28)")
+                                    }) {
+                                        "请求超时"
+                                    } else {
+                                        "请求失败"
+                                    }
                                 } else if api.sending {
                                     "正在发送请求…"
                                 } else {
@@ -108,6 +136,8 @@ impl GxboardApp {
                 .into_any_element();
         }
         let status = api.status.unwrap_or(0);
+        let checks = wb.current().check_result;
+        let (badge, tint) = response_badge(status, checks);
         let head = api
             .response_headers
             .trim()
@@ -191,42 +221,30 @@ impl GxboardApp {
                             .menu(true),
                         ),
                     )
-                    .child(div().text_color(fg_secondary()).child(version))
-                    .child(
-                        div()
-                            .px(px(7.))
-                            .rounded(px(5.))
-                            .py(px(2.))
-                            .font_weight(WEIGHT_SEMIBOLD)
-                            .text_size(px(14.))
-                            .bg(if status >= 400 {
-                                danger_text()
-                            } else if status >= 300 {
-                                warning_text()
-                            } else {
-                                success_text_color()
-                            }
-                            .opacity(0.13))
-                            .text_color(if status >= 400 {
-                                danger_text()
-                            } else if status >= 300 {
-                                warning_text()
-                            } else {
-                                success_text_color()
-                            })
-                            .child(format!(
-                                "{} {status}",
-                                match status {
-                                    200..=299 => "成功",
-                                    300..=399 => "重定向",
-                                    400..=499 => "请求错误",
-                                    500.. => "服务异常",
-                                    _ => "响应",
-                                }
-                            )),
+                    .when(self.features.panes.compact != Some(true), |s| {
+                        s.child(div().text_color(fg_muted()).child(version))
+                    })
+                    // 状态合并 HTTP 结果与断言结果，和工作区预览共用同一种图标与文字布局。
+                    .child(crate::ui::workspace::status(
+                        badge,
+                        tint,
+                        (200..300).contains(&status) && !matches!(checks, Some((false, _))),
+                    ))
+                    .when_some(
+                        checks.filter(|r| r.0 && self.features.panes.compact != Some(true)),
+                        |s, (_, count)| {
+                            s.child(
+                                div()
+                                    .text_color(success_text_color())
+                                    .child(format!("通过 {count} 条断言")),
+                            )
+                        },
                     )
+                    .child(div().mx(px(6.)).h(px(15.)).w(px(1.)).bg(border()))
                     .child(format!("{} ms", api.elapsed_ms.unwrap_or_default()))
-                    .child(format!("{} B", api.response_body.len())),
+                    .when(self.features.panes.compact != Some(true), |s| {
+                        s.child(format!(" · {} B", api.response_body.len()))
+                    }),
             )
             .child(
                 div()
@@ -269,8 +287,8 @@ impl GxboardApp {
                         },
                     ))
                     .child(self.api_icon_button(
-                        "copy-response",
-                        "CopyOutline",
+                        // 复制内容仍由当前视图决定，图标和提示由统一控件提供。
+                        RequestTool::CopyResponse,
                         cx,
                         move |a, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
@@ -319,12 +337,50 @@ impl GxboardApp {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_scroll()
-                    .p(px(12.))
+                    .p(px(14.))
+                    .mx(px(11.))
+                    .mb(px(10.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(border_soft())
+                    .bg(inset_color())
                     .font_family(MONO)
                     .text_size(px(14.))
                     .line_height(px(22.))
-                    .child(text),
+                    .when(wb.response_tab == 4 && checks.is_some_and(|r| !r.0), |s| {
+                        s.text_color(danger_text())
+                    })
+                    .child(response_text(
+                        text,
+                        wb.response_tab == 1 && wb.view == 0 && json.is_some(),
+                    )),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{danger_text, response_badge, response_text};
+
+    #[test]
+    fn http_success_never_masks_an_assertion_failure() {
+        let (label, color) = response_badge(200, Some((false, 1)));
+        assert!(label.contains("200") && label.contains("失败") && !label.contains("成功"));
+        assert_eq!(color, danger_text());
+        assert_eq!(response_badge(204, None).0, "204 成功");
+        assert_eq!(response_badge(500, Some((true, 2))).1, danger_text());
+    }
+
+    #[test]
+    fn response_highlights_accept_mixed_scripts_and_long_strings() {
+        // 多字节字符和引号转义不能切断高亮的 UTF-8 范围，长响应直接回退到纯文本。
+        for value in [
+            serde_json::json!({"标题":"发布清单","items":[-1.5,true,null,"‘青也’"]}),
+            serde_json::json!("中文".repeat(32000)),
+        ] {
+            let text = serde_json::to_string_pretty(&value).unwrap();
+            let _ = response_text(text, true);
+        }
     }
 }

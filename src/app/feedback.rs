@@ -7,7 +7,8 @@ pub(super) fn notice(
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,
 ) -> Div {
-    let color = if error { danger_text() } else { accent_color() };
+    // 蓝色用于说明，红色用于错误，避免选择红色强调色后普通提示看起来像失败。
+    let color = if error { danger_text() } else { tone(0) };
     div()
         .w_full()
         .flex_none()

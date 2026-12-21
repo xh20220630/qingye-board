@@ -1,5 +1,6 @@
 //! Server sessions, Docker commands and HTTP monitoring.
 
+use crate::ui::workspace as ws;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenu};
@@ -82,33 +83,12 @@ pub(super) struct OpsDetail {
 }
 
 fn empty(kind: usize, title: &'static str, description: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_1()
-        .min_w(px(0.))
-        .flex_col()
-        .justify_center()
-        .items_center()
-        .gap(px(8.))
-        .text_color(fg_color())
-        .child(
-            super::studio::illustration(if kind <= 1 { 1 } else { 0 })
-                .w(px(180.))
-                .h(px(112.)),
-        )
-        .child(
-            div()
-                .text_size(px(20.))
-                .font_weight(WEIGHT_SEMIBOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(px(13.))
-                .text_color(fg_secondary())
-                .mb(px(8.))
-                .child(description),
-        )
+    // 远程连接使用工作站插画，配置和报告列表使用文件夹。预览复用这两种场景。
+    let scene = match kind {
+        0 | 1 | 5 => &crate::ui::art::STATION,
+        _ => &crate::ui::art::FOLDER,
+    };
+    ws::empty(scene, title, description).flex_1()
 }
 
 fn icon(name: &str, size: f32, color: Rgba) -> Svg {
@@ -134,21 +114,25 @@ impl GxboardApp {
     ) -> AnyElement {
         let tab = self.features.ops.tab.min(5);
         let detail = &self.features.ops.detail;
-        let width = detail.width.max(220.);
+        // 保留拖动偏好，窄窗仅收紧本次绘制宽度，避免文件与终端控件被挤出。
+        let space = window.viewport_size().width.as_f32()
+            - self.rail_width(window)
+            - self.dock_width(window);
+        let width = detail.width.clamp(220., (space - 390.).clamp(220., 520.));
         let items = OPS_TABS.iter().enumerate().map(|(i, &(label, glyph))| {
             gpui_component::tab::Tab::new()
                 .prefix(symbol(
                     glyph,
                     16.,
                     if tab == i {
-                        on_accent()
+                        accent_color()
                     } else {
                         fg_secondary()
                     },
                 ))
                 .label(label)
         });
-        let tabs = super::section_tabs("ops-sections", tab, items, cx, |app, i, cx| {
+        let tabs = super::tabs("ops-sections", tab, items, cx, |app, i, cx| {
             let ops = &mut app.features.ops;
             if ops.tab == i {
                 return;
@@ -196,26 +180,10 @@ impl GxboardApp {
                         MouseButton::Left,
                         cx.listener(|app, _, _, _| app.features.ops.detail.drag = None),
                     )
+                    // 拖动范围和会话区共用同一列宽，左右留白由 split 统一提供。
+                    .child(ws::header().child(tabs.menu(true)))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(3.))
-                            .h(px(45.))
-                            .flex_none()
-                            .w_full()
-                            .px(px(12.))
-                            .border_b_1()
-                            .border_color(border())
-                            .child(tabs),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h(px(0.))
-                            .min_w(px(0.))
-                            .overflow_hidden()
+                        ws::split(true)
                             .when(tab < 4, |s| s.child(self.server_sidebar(width, cx)))
                             .child(
                                 div()
@@ -226,10 +194,9 @@ impl GxboardApp {
                                     .child(content)
                                     .with_animation(
                                         ("ops-enter", tab),
-                                        super::studio::ease(
-                                            150,
-                                            !self.state.settings.reduced_motion
-                                                && !cx.reduce_motion(),
+                                        crate::ui::ease(
+                                            crate::ui::motion::REVEAL,
+                                            crate::ui::motion::enabled(window, cx),
                                         ),
                                         |s, t| s.opacity(0.65 + t * 0.35),
                                     ),
@@ -239,9 +206,9 @@ impl GxboardApp {
                         s.child(
                             div()
                                 .absolute()
-                                .top(px(45.))
+                                .top(px(ws::HEADER))
                                 .bottom_0()
-                                .left(px(width - 4.))
+                                .left(px(width + ws::GUTTER))
                                 .w(px(8.))
                                 .cursor_col_resize()
                                 .on_mouse_down(
@@ -335,23 +302,8 @@ impl GxboardApp {
                     format!("{}:{}", p.host, p.port)
                 };
                 div().flex_none().flex().flex_col().gap(px(4.)).child(
-                    div()
-                        .id(format!("server-{id}"))
-                        .flex()
-                        .items_center()
+                    ws::item(format!("server-{id}"), selected)
                         .h(px(54.))
-                        .px(px(10.))
-                        .gap(px(10.))
-                        .border_1()
-                        .border_color(if selected {
-                            primary_ring()
-                        } else {
-                            transparent()
-                        })
-                        .rounded(px(8.))
-                        .when(selected, |s| s.bg(primary_soft()))
-                        .hover(|s| s.bg(inset_color()))
-                        .cursor_pointer()
                         .on_click(cx.listener(move |app, e: &ClickEvent, _, cx| {
                             app.ssh_select(&id, cx);
                             if e.click_count() >= 2 {
@@ -359,14 +311,8 @@ impl GxboardApp {
                             }
                         }))
                         .child(
-                            div()
-                                .size(px(30.))
-                                .flex_none()
-                                .bg(inset_color())
-                                .rounded(px(6.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
+                            // 用户选择的标记色独立于右下角的在线状态点。
+                            ws::well(30.)
                                 .relative()
                                 .child(symbol(sym, 17., tint))
                                 .child(
@@ -379,7 +325,7 @@ impl GxboardApp {
                                         .bg(if active {
                                             success_color()
                                         } else {
-                                            rgb(0xd1d5db)
+                                            fg_muted().opacity(0.5)
                                         }),
                                 ),
                         )
@@ -392,7 +338,7 @@ impl GxboardApp {
                                 .min_w(px(0.))
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(px(13.))
                                         .text_color(fg_color())
                                         .font_weight(WEIGHT_SEMIBOLD)
                                         .overflow_hidden()
@@ -403,7 +349,7 @@ impl GxboardApp {
                                 .child(
                                     div()
                                         .font_family(MONO)
-                                        .text_size(px(11.))
+                                        .text_size(px(12.))
                                         .text_color(fg_secondary())
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -437,68 +383,39 @@ impl GxboardApp {
             })
             .collect::<Vec<_>>();
         let owner = cx.weak_entity();
-        div()
-            .w(px(width))
-            .flex_none()
-            .h_full()
-            .flex()
-            .flex_col()
-            .border_r_1()
-            .border_color(border())
-            .bg(surface_color())
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .pt(px(10.))
-                    .pb(px(8.))
-                    .px(px(10.))
-                    .gap(px(6.))
-                    .border_b_1()
-                    .border_color(border_soft())
-                    .child(div().flex_1().min_w(px(0.)).child(self.input_box(
-                        InputId::SshSearch,
-                        "搜索连接",
-                        cx,
-                    )))
-                    .child(
-                        crate::app::command_button("ssh-add", false)
-                            .accessibility_label("新建远程连接")
-                            .child(symbol("Add", 17., accent_color()))
-                            .child("新建")
-                            .child(super::kit_icon("chevron-down", 14., fg_secondary()))
-                            .dropdown_menu(move |mut m, _, _| {
-                                m = m.min_w(px(202.)).accessibility_label("新建远程连接");
-                                for &(kind, label, _) in TYPES {
-                                    let glyph = match kind {
-                                        "ssh-tunnel" => "network",
-                                        "rdp" => "monitor",
-                                        "serial" => "cable",
-                                        "telnet" => "terminal",
-                                        _ => "square-terminal",
-                                    };
-                                    m = m.item(super::menus::command(
-                                        &owner,
-                                        glyph,
-                                        label,
-                                        move |app, cx| app.show_server_form(kind, None, false, cx),
-                                    ));
-                                }
-                                m
-                            }),
-                    ),
-            )
+        ws::rail(width)
+            .child(ws::heading("server", "服务器").child(
+                crate::ui::mini("ssh-add", "plus", "新建远程连接").dropdown_menu(
+                    move |mut m, _, _| {
+                        m = m.min_w(px(202.)).accessibility_label("新建远程连接");
+                        for &(kind, label, _) in TYPES {
+                            let glyph = match kind {
+                                "ssh-tunnel" => "network",
+                                "rdp" => "monitor",
+                                "serial" => "cable",
+                                "telnet" => "terminal",
+                                _ => "square-terminal",
+                            };
+                            m = m.item(super::menus::command(
+                                &owner,
+                                glyph,
+                                label,
+                                move |app, cx| app.show_server_form(kind, None, false, cx),
+                            ));
+                        }
+                        m
+                    },
+                ),
+            ))
+            .child(self.input_box(InputId::SshSearch, "搜索连接", cx))
             .when(has_profiles, |s| {
                 s.child(
                     div()
                         .flex()
                         .justify_between()
-                        .text_size(px(11.))
-                        .text_color(fg_secondary())
-                        .pt(px(12.))
-                        .pb(px(2.))
-                        .px(px(14.))
+                        .text_size(px(12.))
+                        .text_color(fg_muted())
+                        .px(px(5.))
                         .child(format!("连接列表 · {count}"))
                         .child(format!("{} 已连接", ops.detail.sessions.len())),
                 )
@@ -511,7 +428,7 @@ impl GxboardApp {
                     .flex_col()
                     .min_h(px(0.))
                     .overflow_y_scroll()
-                    .p(px(8.))
+                    .pr(px(2.))
                     .gap(px(4.))
                     .children(rows)
                     .when(count == 0, |s| {
@@ -535,7 +452,7 @@ impl GxboardApp {
                                 .when(!has_profiles, |s| {
                                     s.cursor_pointer()
                                         .hover(|s| {
-                                            s.text_color(accent_color())
+                                            s.text_color(accent_ink())
                                                 .border_color(primary_ring())
                                                 .bg(primary_soft())
                                         })
@@ -546,7 +463,7 @@ impl GxboardApp {
                                 .child(if has_profiles {
                                     "没有匹配的连接"
                                 } else {
-                                    "点击新建添加远程连接"
+                                    "新建 SSH 连接"
                                 }),
                         )
                     }),
@@ -681,24 +598,10 @@ impl GxboardApp {
             _ if tunnel => empty(0, "SSH 隧道", "端口转发进程运行中").into_any_element(),
             _ => self.server_terminal_view(window, cx),
         };
-        div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .min_h(px(0.))
-            .min_w(px(0.))
-            .overflow_hidden()
+        ws::document()
             .when(!ops.detail.sessions.is_empty(), |s| {
                 s.child(
-                    div()
-                        .flex()
-                        .h(px(42.))
-                        .flex_none()
-                        .px(px(12.))
-                        .gap(px(6.))
-                        .items_center()
-                        .border_b_1()
-                        .border_color(border())
+                    ws::sessions()
                         .child({
                             let sessions = self
                                 .state
@@ -711,7 +614,7 @@ impl GxboardApp {
                                 .position(|p| ops.selected_ssh.as_ref() == Some(&p.id))
                                 .unwrap_or(usize::MAX);
                             let ids = sessions.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
-                            div().flex_1().min_w_0().child(super::session_tabs(
+                            ws::session_slot().child(super::session_tabs(
                                 "ssh-sessions",
                                 selected,
                                 sessions.iter().map(|p| p.name.clone()),
@@ -759,19 +662,9 @@ impl GxboardApp {
         placeholder: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
+        // 字段标题与输入框的间距跟随预览中的统一表单规范。
+        crate::ui::form::stacked(label, self.input_box(id, placeholder, cx))
             .w_full()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(fg_color())
-                    .child(label),
-            )
-            .child(self.input_box(id, placeholder, cx))
             .into_any_element()
     }
 

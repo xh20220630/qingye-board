@@ -91,7 +91,7 @@ mod windows {
 
     pub fn request_close(pid: u32) -> bool {
         // 标题和 PID 双重匹配，避免同名窗口收到关闭消息。
-        let title: Vec<_> = format!("GXboard Dev · {pid}")
+        let title: Vec<_> = format!("qingye_board Dev · {pid}")
             .encode_utf16()
             .chain([0])
             .collect();

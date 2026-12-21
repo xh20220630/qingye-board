@@ -108,26 +108,96 @@ impl GxboardApp {
         } else {
             format!("已保存的目录 · {current}")
         };
-        div().flex().flex_col().gap(px(6.)).flex_none().rounded(px(8.)).border_1().border_color(border_soft()).p(px(10.)).bg(surface_color()).text_size(px(12.)).text_color(fg_secondary())
-            .child(title)
-            .child(self.input_box(InputId::DavFolder,"WebDAV 目录，例如 https://host/dav/gxboard/",cx))
-            .child(div().flex().items_center().gap(px(8.))
-                .child(div().flex_1().child(self.input_box(InputId::DavUser,"用户名",cx)))
-                .child(div().flex_1().child(self.input_box(InputId::DavPassword,"应用密码",cx)))
-                .child(self.action("dav-save","保存配置",false,cx,|app,cx|{
-                    if app.features.notes.syncing{return}
-                    let f=&app.features.forms;
-                    let mut cfg=WebDav{folder:f.dav_folder.trim().to_string(),username:f.dav_user.trim().to_string(),password:f.dav_password.clone()};
-                    if cfg.folder.is_empty(){cfg=WebDav::default();app.features.forms.dav_user.clear();app.features.forms.dav_password.clear();}
-                    else if let Err(e)=endpoint(&cfg,""){app.set_toast(e,cx);return}
-                    app.state.webdav=cfg;app.features.notes.etag=None;
-                    app.persist();app.set_toast("已更新存储设置",cx)
-                })))
-            .when(notes,|s|s.child("手动同步已保存笔记，远端保存为 JSON。拉取会合并并保留冲突副本，删除只作用于本机。")
-                .child(div().flex().gap(px(6.)).items_center()
-                    .child(self.action("dav-pull","拉取并合并",false,cx,|app,cx|app.sync_notes(false,cx)))
-                    .child(self.action("dav-push","推送全部已保存笔记",true,cx,|app,cx|app.sync_notes(true,cx)))
-                    .when(self.features.notes.syncing,|s|s.child(gpui_component::spinner::Spinner::new()))))
+        // 图床和文档同步共用存储信息。目录与认证字段都有常驻标签，填入长路径不会盖住保存按钮。
+        use crate::ui::{form, workspace};
+        workspace::panel()
+            .flex_none()
+            .gap(px(form::ROW_GAP))
+            .p(px(if notes { 12. } else { 20. }))
+            .text_size(px(13.))
+            .text_color(fg_secondary())
+            .child(workspace::heading("cloud", "WebDAV 存储"))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(fg_muted())
+                    .child(title),
+            )
+            .child(form::stacked(
+                "远端目录",
+                self.input_box(InputId::DavFolder, "https://host/dav/qingye_board/", cx),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(form::ROW_GAP))
+                    .child(
+                        form::stacked("用户名", self.input_box(InputId::DavUser, "用户名", cx))
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(
+                        form::stacked(
+                            "应用密码",
+                            self.input_box(InputId::DavPassword, "应用密码", cx),
+                        )
+                        .flex_1()
+                        .min_w_0(),
+                    )
+                    .child(
+                        self.action("dav-save", "保存配置", false, cx, |app, cx| {
+                            if app.features.notes.syncing {
+                                return;
+                            }
+                            let f = &app.features.forms;
+                            let mut cfg = WebDav {
+                                folder: f.dav_folder.trim().to_string(),
+                                username: f.dav_user.trim().to_string(),
+                                password: f.dav_password.clone(),
+                            };
+                            if cfg.folder.is_empty() {
+                                cfg = WebDav::default();
+                                app.features.forms.dav_user.clear();
+                                app.features.forms.dav_password.clear();
+                            } else if let Err(e) = endpoint(&cfg, "") {
+                                app.set_toast(e, cx);
+                                return;
+                            }
+                            app.state.webdav = cfg;
+                            app.features.notes.etag = None;
+                            app.persist();
+                            app.set_toast("已更新存储设置", cx)
+                        })
+                        .h(px(form::HEIGHT)),
+                    ),
+            )
+            .when(notes, |s| {
+                s.child(div().text_color(fg_muted()).line_height(px(20.)).child(
+                    "仅同步已保存的笔记。拉取时保留冲突副本，删除只影响本机。远端以 JSON 保存。",
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .items_center()
+                        .child(self.action("dav-pull", "拉取并合并", false, cx, |app, cx| {
+                            app.sync_notes(false, cx)
+                        }))
+                        .child(self.action(
+                            "dav-push",
+                            "推送全部已保存笔记",
+                            true,
+                            cx,
+                            |app, cx| app.sync_notes(true, cx),
+                        ))
+                        .when(self.features.notes.syncing, |s| {
+                            s.child(gpui_component::spinner::Spinner::new())
+                        }),
+                )
+            })
             .into_any_element()
     }
 

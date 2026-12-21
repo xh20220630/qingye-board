@@ -11,7 +11,14 @@ pub fn heading_metrics(level: u8) -> BlockMetrics {
     BlockMetrics { size: s.num(&format!("h{l}.size")), line_height: s.num(&format!("h{l}.line")), mt: s.num(&format!("h{l}.mt")), mb: s.num(&format!("h{l}.mb")) }
 }
 pub fn heading_weight(level: u8) -> gpui::FontWeight { gpui::FontWeight(style().num(&format!("h{}.weight", h(level)))) }
-pub fn heading_font(level: u8) -> &'static str { style().font(&format!("h{}.font", h(level))) }
+/// 仅在绘制时解析通用界面字族。显式指定的正文字体和代码块使用各自的样式。
+pub(crate) fn document_font(key: &str) -> &'static str {
+    match style().font(key) {
+        crate::themes::SYSTEM => crate::embed::ui_font(),
+        family => family,
+    }
+}
+pub fn heading_font(level: u8) -> &'static str { document_font(&format!("h{}.font", h(level))) }
 pub fn heading_color(level: u8) -> Option<gpui::Hsla> { style().color(&format!("h{}.color", h(level))) }
 
 /// 标题真正画在屏幕上的四个排版值。
@@ -59,8 +66,8 @@ pub fn heading_typography(level: u8) -> HeadingTypography {
 
 /// The page title.
 pub fn title() -> BlockMetrics { BlockMetrics { size: style().num("title.size"), line_height: style().num("title.line"), mt: 0., mb: 0. } }
-/// Document text's family (UI fonts stay the system's).
-pub fn body_font() -> &'static str { style().font("page.font") }
+/// 正文默认沿用宿主界面字体，单独配置的文档字族不受影响。
+pub fn body_font() -> &'static str { document_font("page.font") }
 /// Document colour tokens: a theme file may override any of them by name
 /// (docs/THEMES.md); otherwise they come from the base style.
 macro_rules! tokens {

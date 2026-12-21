@@ -29,6 +29,7 @@ pub struct Radio {
     accessibility_label: Option<SharedString>,
     children: Vec<AnyElement>,
     checked: bool,
+    dot_background: Option<gpui::Hsla>,
     disabled: bool,
     tab_stop: bool,
     tab_index: isize,
@@ -50,6 +51,7 @@ impl Radio {
             accessibility_label: None,
             children: Vec::new(),
             checked: false,
+            dot_background: None,
             disabled: false,
             tab_index: 0,
             tab_stop: true,
@@ -87,6 +89,12 @@ impl Radio {
     /// this replaces the announced name without changing what is displayed.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// 启用圆点式单选指示器，参数为未选时的内侧颜色，未指定时仍使用默认勾选。
+    pub fn dot_indicator(mut self, color: impl Into<gpui::Hsla>) -> Self {
+        self.dot_background = Some(color.into());
         self
     }
 
@@ -238,6 +246,9 @@ impl RenderOnce for Radio {
                 size => this.input_text_size(size),
             })
             .refine_style(&self.style)
+            .when(self.dot_background.is_some() && !disabled, |s| {
+                s.group("form-radio").cursor_pointer()
+            })
             .child(
                 div()
                     .relative()
@@ -248,19 +259,55 @@ impl RenderOnce for Radio {
                     .rounded_full_style(cx)
                     .border_1()
                     .border_color(border_color)
+                    // 标签悬停与指示器悬停一致，禁用时保留静态的低对比轮廓。
+                    .when(self.dot_background.is_some() && !disabled, |s| {
+                        s.group_hover("form-radio", |s| {
+                            s.border_color(cx.theme().foreground).shadow(vec![
+                                gpui::BoxShadow::new(
+                                    gpui::px(0.),
+                                    gpui::px(0.),
+                                    cx.theme().foreground.opacity(0.1),
+                                )
+                                .spread_radius(gpui::px(2.)),
+                            ])
+                        })
+                    })
                     .map(|this| match self.checked {
-                        false => this.bg(cx.theme().input_background()),
+                        false => this.bg(self
+                            .dot_background
+                            .unwrap_or_else(|| cx.theme().input_background())),
                         true if disabled => this.bg(bg),
                         true => this.bg(cx.theme().tokens.primary),
                     })
-                    .child(checkbox_check_icon(
-                        self.id,
-                        self.size,
-                        checked.then_some(IconName::Check),
-                        disabled,
-                        window,
-                        cx,
-                    )),
+                    .map(|this| {
+                        if self.dot_background.is_some() {
+                            // 圆点大小跟随原生控件尺寸，复用 Kit 的弹簧与减少动效偏好。
+                            let k = gpui_base::spring(
+                                (self.id, "radio-dot"),
+                                if checked { 1. } else { 0. },
+                                cx.theme().motion_tokens().spring_control,
+                                window,
+                                cx,
+                            )
+                            .clamp(0., 1.);
+                            this.flex().items_center().justify_center().child(
+                                div()
+                                    .rounded_full()
+                                    .size(rems(indicator_rem * 0.46 * k))
+                                    .bg(cx.theme().primary_foreground)
+                                    .opacity(if disabled { 0.5 * k } else { k }),
+                            )
+                        } else {
+                            this.child(checkbox_check_icon(
+                                self.id,
+                                self.size,
+                                checked.then_some(IconName::Check),
+                                disabled,
+                                window,
+                                cx,
+                            ))
+                        }
+                    }),
             )
             .when(!self.children.is_empty() || self.label.is_some(), |this| {
                 this.child(

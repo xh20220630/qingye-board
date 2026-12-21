@@ -1,6 +1,7 @@
 //! API test suites / test cases: saved requests grouped into suites, with
 //! status + body-substring assertions and a sequential run-all log.
 
+use crate::ui::workspace as ws;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::ButtonVariants;
@@ -64,24 +65,12 @@ impl GxboardApp {
                 let selected = selected_id.as_deref() == Some(suite.id.as_str());
                 let dot = match suite.last_ok {
                     Some(true) => success_color(),
-                    Some(false) => rgb(0xdc2626),
-                    None => rgb(0xbdbdbd),
+                    Some(false) => danger_text(),
+                    None => fg_muted().opacity(0.55),
                 };
-                div()
-                    .id(format!("api-suite-{}", suite.id))
+                ws::item(format!("api-suite-{}", suite.id), selected)
                     .w_full()
-                    .px(px(9.0))
-                    .py(px(8.0))
-                    .rounded(px(8.0))
-                    .border_1()
-                    .border_color(if selected {
-                        accent_color()
-                    } else {
-                        transparent()
-                    })
-                    .when(selected, |s| s.bg(primary_soft()))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(primary_soft()))
+                    .py(px(9.))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.features.api.suite_selected = Some(id.clone());
                         this.features.active_input = None;
@@ -89,6 +78,8 @@ impl GxboardApp {
                     }))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(7.0))
@@ -100,7 +91,7 @@ impl GxboardApp {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(px(12.0))
+                                    .text_size(px(13.))
                                     .font_weight(WEIGHT_MEDIUM)
                                     .text_color(fg_color())
                                     .child(if suite.name.trim().is_empty() {
@@ -111,7 +102,7 @@ impl GxboardApp {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.0))
+                                    .text_size(px(12.))
                                     .text_color(fg_muted())
                                     .child(format!("{} 步", suite.steps.len())),
                             ),
@@ -120,107 +111,62 @@ impl GxboardApp {
             })
             .collect::<Vec<_>>();
 
-        let left = div()
-            .w(px(244.0))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .px(px(12.0))
-            .pt(px(14.0))
-            .pb(px(12.0))
-            .border_r_1()
-            .border_color(border_soft())
-            .bg(surface_color())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
+        // 列表在紧凑模式给断言编辑器让出宽度，选择状态仍由同一测试集驱动。
+        let left = ws::rail(if self.features.panes.compact == Some(true) {
+            202.
+        } else {
+            244.
+        })
+        .child(ws::heading("list-checks", "接口测试集").child(ws::count(suites.len())))
+        .child(self.input_box(InputId::ApiSuiteName, "新测试集名称", cx))
+        .child(
+            crate::ui::action_button("api-suite-create", "plus", "新建测试集", true)
+                .on_click(cx.listener(|this, _, _, cx| this.api_suite_create(cx))),
+        )
+        .child(
+            div()
+                .id("api-suite-list")
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_y_scroll()
+                .when(list_rows.is_empty(), |s| {
+                    s.child(
                         div()
-                            .text_size(px(15.0))
-                            .font_weight(WEIGHT_SEMIBOLD)
-                            .text_color(fg_color())
-                            .child("接口测试集"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.0))
+                            .mt(px(6.0))
+                            .h(px(46.0))
+                            .rounded(px(8.0))
+                            .border_1()
+                            .border_dashed()
+                            .border_color(border())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.0))
                             .text_color(fg_muted())
-                            .child(suites.len().to_string()),
-                    ),
-            )
-            .child(self.input_box(InputId::ApiSuiteName, "新测试集名称", cx))
-            .child(
-                crate::app::command_button("api-suite-create", true)
-                    .on_click(cx.listener(|this, _, _, cx| this.api_suite_create(cx)))
-                    .child("＋ 新建测试集"),
-            )
-            .child(
-                div()
-                    .id("api-suite-list")
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .when(list_rows.is_empty(), |s| {
-                        s.child(
-                            div()
-                                .mt(px(6.0))
-                                .h(px(46.0))
-                                .rounded(px(8.0))
-                                .border_1()
-                                .border_dashed()
-                                .border_color(border())
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(11.0))
-                                .text_color(fg_muted())
-                                .child("还没有测试集"),
-                        )
-                    })
-                    .children(list_rows),
-            );
+                            .child("还没有测试集"),
+                    )
+                })
+                .children(list_rows),
+        );
 
         let main = if let Some(selected_id) = selected_id.as_deref() {
             self.render_api_suite_main(selected_id, cx)
         } else {
-            div()
-                .flex()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .text_size(px(16.0))
-                        .font_weight(WEIGHT_SEMIBOLD)
-                        .text_color(fg_color())
-                        .child("接口测试集"),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(fg_secondary())
-                        .child("先创建测试集，再添加当前 API 请求作为测试步骤。"),
-                )
-                .into_any_element()
-        };
-
-        div()
-            .flex()
+            ws::empty(
+                &crate::ui::art::FOLDER,
+                "接口测试集",
+                "先创建测试集，再添加当前 API 请求作为测试步骤。",
+            )
             .flex_1()
-            .min_h(px(0.0))
-            .w_full()
+            .into_any_element()
+        };
+        // 详情与空状态复用同一块底板，切换选中项时不重新分配侧栏宽度。
+        ws::split(true)
             .child(left)
-            .child(main)
+            .child(ws::document().child(main))
             .into_any_element()
     }
 
@@ -243,17 +189,15 @@ impl GxboardApp {
                 let step_id = step.id.clone();
                 let draft = step.clone();
                 let group = sid.clone();
-                div()
+                // 步骤与日志分层，左侧固定方法名的宽度，长地址继续占剩余空间。
+                ws::panel()
                     .id(format!("api-step-{}", step.id))
-                    .flex()
+                    .flex_row()
                     .items_center()
-                    .gap(px(8.0))
-                    .px(px(10.0))
-                    .py(px(7.0))
-                    .rounded(px(7.0))
-                    .bg(surface_color())
-                    .border_1()
-                    .border_color(border_soft())
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(spacing().radius))
                     .child(
                         div()
                             .w(px(22.0))
@@ -264,9 +208,10 @@ impl GxboardApp {
                     .child(
                         div()
                             .w(px(56.0))
-                            .text_size(px(10.0))
-                            .font_weight(WEIGHT_BOLD)
-                            .text_color(fg_secondary())
+                            .font_family(MONO)
+                            .text_size(px(13.))
+                            .font_weight(WEIGHT_SEMIBOLD)
+                            .text_color(super::api_ui::method_color(&step.method))
                             .child(step.method.clone()),
                     )
                     .child(
@@ -312,7 +257,7 @@ impl GxboardApp {
                     .child(
                         crate::app::command_button(format!("api-step-delete-{}", step.id), false)
                             .ghost()
-                            .text_color(rgb(0xd24843))
+                            .text_color(danger_text())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.api_suite_remove_step(sid.clone(), step_id.clone(), cx)
                             }))
@@ -362,16 +307,13 @@ impl GxboardApp {
                                     .text_color(fg_color())
                                     .child(suite.name.clone()),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(fg_muted())
-                                    .child(match suite.last_ok {
-                                        Some(true) => "最近运行：全部通过".to_string(),
-                                        Some(false) => "最近运行：存在失败步骤".to_string(),
-                                        None => format!("共 {} 个步骤 · 尚未运行", suite.steps.len()),
-                                    }),
-                            ),
+                            .child(div().text_size(px(11.0)).text_color(fg_muted()).child(
+                                match suite.last_ok {
+                                    Some(true) => "最近运行：全部通过".to_string(),
+                                    Some(false) => "最近运行：存在失败步骤".to_string(),
+                                    None => format!("共 {} 个步骤 · 尚未运行", suite.steps.len()),
+                                },
+                            )),
                     )
                     .child(
                         div()
@@ -379,65 +321,67 @@ impl GxboardApp {
                             .items_center()
                             .gap(px(6.0))
                             .child(
-                                crate::app::command_button("api-suite-run",false).loading(self.features.api.suite_running)
-.on_click(cx.listener({
+                                // 批量运行是主操作，加载期间用进度指示替代播放图标，避免两个图标同时出现。
+                                crate::app::command_button("api-suite-run", true)
+                                    .loading(self.features.api.suite_running)
+                                    .when(!self.features.api.suite_running, |b| {
+                                        b.child(crate::ui::kit_icon("play", 14., on_accent()))
+                                    })
+                                    .on_click(cx.listener({
                                         let id = suite_id_owned.clone();
                                         move |this, _, _, cx| this.api_suite_run(id.clone(), cx)
                                     }))
                                     .child(if self.features.api.suite_running {
                                         "运行中…"
                                     } else {
-                                        "▶ 运行全部"
+                                        "运行全部"
                                     }),
                             )
                             .child(
-                                crate::app::command_button("api-suite-delete",false).ghost().text_color(rgb(0xd24843))
-.on_click(cx.listener({
+                                crate::app::command_button("api-suite-delete", false)
+                                    .ghost()
+                                    .text_color(danger_text())
+                                    .on_click(cx.listener({
                                         let id = suite_id_owned.clone();
                                         move |this, _, _, cx| this.api_suite_delete(id.clone(), cx)
                                     }))
-                                    .child(if self.features.api.deleting.as_deref()==Some(suite_id){"确认删除整个测试集"}else{"删除测试集"}),
+                                    .child(
+                                        if self.features.api.deleting.as_deref() == Some(suite_id) {
+                                            "确认删除整个测试集"
+                                        } else {
+                                            "删除测试集"
+                                        },
+                                    ),
                             ),
                     ),
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(13.))
+                    .line_height(px(20.))
                     .text_color(fg_secondary())
-                    .child("从「API 请求」保存当前请求，或在这里把当前请求添加到所选测试集。步骤按顺序执行，默认把 2xx/3xx 视为通过。"),
+                    .child("按顺序运行各个步骤。默认情况下，2xx 和 3xx 状态码视为通过。"),
             )
             .child(
                 div()
                     .flex()
-                    .items_end()
-                    .gap(px(8.0))
+                    // 两列断言沿标题基线对齐，说明文字不再挤占输入框内部。
+                    .items_start()
+                    .gap(px(12.))
                     .child(
-                        div()
-                            .w(px(150.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(fg_muted())
-                                    .child("断言：期望状态"),
-                            )
-                            .child(self.input_box(InputId::ApiExpectStatus, "200 / 2xx / 200-299", cx)),
+                        crate::ui::form::stacked(
+                            "期望状态",
+                            self.input_box(InputId::ApiExpectStatus, "200 / 2xx / 200-299", cx),
+                        )
+                        .w(px(180.))
+                        .flex_none(),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(fg_muted())
-                                    .child("断言：响应体包含（留空不检查）"),
-                            )
-                            .child(self.input_box(InputId::ApiExpectBody, "例如 Example Domain", cx)),
+                        crate::ui::form::stacked(
+                            "响应体包含（留空不检查）",
+                            self.input_box(InputId::ApiExpectBody, "例如 Example Domain", cx),
+                        )
+                        .flex_1(),
                     ),
             )
             .child(
@@ -457,12 +401,13 @@ impl GxboardApp {
                             .child(format!("当前请求：{current_summary}")),
                     )
                     .child(
-                        crate::app::command_button("api-suite-add-current",false)
-.on_click(cx.listener({
+                        crate::app::command_button("api-suite-add-current", false)
+                            .on_click(cx.listener({
                                 let id = suite_id_owned.clone();
                                 move |this, _, _, cx| this.api_suite_add_current(id.clone(), cx)
                             }))
-                            .child("＋ 添加当前 API 请求"),
+                            .child(crate::ui::kit_icon("plus", 15., fg_secondary()))
+                            .child("添加当前 API 请求"),
                     ),
             )
             .child(
@@ -472,7 +417,7 @@ impl GxboardApp {
                     .gap(px(4.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(13.))
                             .font_weight(WEIGHT_SEMIBOLD)
                             .text_color(fg_secondary())
                             .child(format!("步骤（{}）", suite.steps.len())),
@@ -480,9 +425,9 @@ impl GxboardApp {
                     .when(steps.is_empty(), |s| {
                         s.child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(px(13.))
                                 .text_color(fg_muted())
-                                .child("还没有步骤。先在「API 请求」中填写请求并保存，然后在这里运行。"),
+                                .child("在「API 请求」填写请求，再添加到测试集。"),
                         )
                     })
                     .children(steps),
@@ -494,27 +439,19 @@ impl GxboardApp {
                     .gap(px(4.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(13.))
                             .font_weight(WEIGHT_SEMIBOLD)
                             .text_color(fg_secondary())
                             .child("最近运行结果"),
                     )
                     .child(
-                        div()
+                        ws::code_block()
                             .id("api-suite-log")
                             .w_full()
-                            .min_h(px(100.0))
-                            .max_h(px(300.0))
-                            .p(px(10.0))
-                            .rounded(px(8.0))
-                            .bg(surface_color())
-                            .border_1()
-                            .border_color(border())
-                            .font_family(MONO)
-                            .text_size(px(11.0))
-                            .line_height(px(17.0))
+                            .min_h(px(100.))
+                            .max_h(px(300.))
                             .text_color(if suite.last_ok == Some(false) {
-                                rgb(0xb91c1c)
+                                danger_text()
                             } else {
                                 fg_secondary()
                             })

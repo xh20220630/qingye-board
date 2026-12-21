@@ -1,4 +1,5 @@
 use super::GxboardApp;
+use crate::ui::form::{self, Kind};
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::input::{
@@ -350,6 +351,7 @@ struct Field {
     placeholder: &'static str,
     focus: bool,
     disabled: bool,
+    invalid: bool,
 }
 
 impl RenderOnce for Field {
@@ -363,9 +365,10 @@ impl RenderOnce for Field {
             placeholder,
             focus,
             disabled,
+            invalid,
         } = self;
         let key = format!("field-{id:?}-{placeholder}");
-        // Keep the editor and its event subscription for the lifetime of this mounted field.
+        // 焦点、校验和禁用状态可以变化，键始终稳定，避免重建输入法、选区与订阅。
         macro_rules! bind {
             ($state:ident, $setup:expr) => {{
                 let binding = window.use_keyed_state(key, cx, |window, cx| {
@@ -516,15 +519,22 @@ impl RenderOnce for Field {
             if let Some(editor) = sql_editor {
                 *editor.borrow_mut() = Some(state.downgrade());
             }
-            Editor::new(&state)
-                .aria_label(placeholder)
-                .map(|editor| match id {
-                    InputId::SftpText => editor.appearance(false).bordered(false).h(relative(1.)),
-                    InputId::DbSql => editor.appearance(false).bordered(false).h(relative(1.)),
-                    InputId::ServiceConfig => editor.h(px(340.)),
-                    _ => editor.h(px(124.)),
-                })
-                .into_any_element()
+            if matches!(id, InputId::DbSql | InputId::SftpText) {
+                // 全屏编辑器已有外部容器，不能叠加一圈表单描边。
+                Editor::new(&state)
+                    .aria_label(placeholder)
+                    .appearance(false)
+                    .bordered(false)
+                    .h(relative(1.))
+                    .into_any_element()
+            } else {
+                let height = if id == InputId::ServiceConfig {
+                    340.
+                } else {
+                    124.
+                };
+                form::editor(&state, placeholder, height, window, cx).into_any_element()
+            }
         } else if id.multiline() {
             let state = bind!(TextareaState, |s: TextareaState| s
                 .rows(4)
@@ -532,16 +542,23 @@ impl RenderOnce for Field {
             if id == InputId::ChatInput {
                 *composer.borrow_mut() = Some(state.downgrade());
             }
-            Textarea::new(&state)
-                .disabled(disabled)
-                .aria_label(placeholder)
-                .h(px(90.))
-                .when(id == InputId::ChatInput, |s| {
-                    s.appearance(false).bordered(false).h(px(70.))
-                })
-                .when(id == InputId::InstructionText, |s| s.h(px(170.)))
-                .when(id == InputId::NoteBody, |s| s.h_full())
-                .into_any_element()
+            if id == InputId::ChatInput {
+                Textarea::new(&state)
+                    .disabled(disabled)
+                    .aria_label(placeholder)
+                    .appearance(false)
+                    .bordered(false)
+                    .h(px(70.))
+                    .into_any_element()
+            } else {
+                let height = match id {
+                    InputId::InstructionText => px(170.).into(),
+                    InputId::NoteBody => relative(1.),
+                    _ => px(90.).into(),
+                };
+                form::textarea(&state, placeholder, height, disabled, invalid, window, cx)
+                    .into_any_element()
+            }
         } else {
             let secret = matches!(
                 id,
@@ -558,11 +575,25 @@ impl RenderOnce for Field {
                     | InputId::TunnelToken
             );
             let state = bind!(InputState, |s: InputState| s.masked(secret));
-            use gpui_component::Sizable;
-            let search = matches!(
-                id,
-                InputId::Palette
-                    | InputId::DockerSearch
+            // 表单、工具栏和命令面板共享编辑行为，使用场景只决定图标、字体和行高。
+            if id == InputId::NoteTitle {
+                Styled::h(
+                    Input::new(&state)
+                        .disabled(disabled)
+                        .aria_label(placeholder)
+                        .appearance(false)
+                        .bordered(false)
+                        .text_size(px(32.))
+                        .font_weight(crate::theme::WEIGHT_BOLD),
+                    px(56.),
+                )
+                .into_any_element()
+            } else {
+                let kind = match id {
+                    _ if secret => Kind::Secret,
+                    InputId::Palette => Kind::Palette,
+                    InputId::ApiUrl => Kind::Address,
+                    InputId::DockerSearch
                     | InputId::SftpFilter
                     | InputId::TerminalSearch
                     | InputId::ApiLibrary
@@ -577,35 +608,46 @@ impl RenderOnce for Field {
                     | InputId::SettingsSearch
                     | InputId::AiCatalogSearch
                     | InputId::NoteSearch
-            );
-            let height = match id {
-                InputId::Palette => 42.,
-                InputId::NoteTitle => 46.,
-                InputId::DbKindSearch | InputId::SettingsSearch | InputId::AiCatalogSearch => 34.,
-                _ if search => 28.,
-                _ => 32.,
-            };
-            let input = Input::new(&state)
-                .disabled(disabled)
-                .aria_label(placeholder)
-                .when(search, |input| {
-                    input.small().text_size(px(13.)).prefix(
-                        svg()
-                            .size(px(14.))
-                            .data(crate::brand_assets::ui_icon("search").as_bytes())
-                            .text_color(crate::theme::fg_muted()),
-                    )
-                });
-            Styled::h(input, px(height))
-                .cleanable(!secret && id != InputId::NoteTitle)
-                .when(id == InputId::NoteTitle, |s| {
-                    s.appearance(false)
-                        .bordered(false)
-                        .text_size(px(23.))
-                        .font_weight(crate::theme::WEIGHT_BOLD)
-                })
-                .when(secret, |input| input.mask_toggle())
-                .into_any_element()
+                    | InputId::LogSearch
+                    | InputId::CaptureSearch
+                    | InputId::ApiCaseSearch
+                    | InputId::RedisFilter => Kind::Search,
+                    InputId::DbPort
+                    | InputId::DbJumpPort
+                    | InputId::DbProxyPort
+                    | InputId::SshPort
+                    | InputId::SshTunnelPort
+                    | InputId::SshTargetPort
+                    | InputId::SshTimeout
+                    | InputId::SshKeepalive
+                    | InputId::MonitorInterval
+                    | InputId::MonitorTimeout
+                    | InputId::MonitorRetries
+                    | InputId::SitePort
+                    | InputId::ServicePort
+                    | InputId::ApiExpectStatus => Kind::Number,
+                    InputId::EditCell
+                    | InputId::SftpRemote
+                    | InputId::SftpLocal
+                    | InputId::SftpTarget
+                    | InputId::DdlTable
+                    | InputId::DdlField
+                    | InputId::DdlOther
+                    | InputId::DdlAdd
+                    | InputId::DdlConstraint
+                    | InputId::DbPrompt
+                    | InputId::CustomAccent
+                    | InputId::RedisArg
+                    | InputId::RedisFirst
+                    | InputId::RedisSecond => Kind::Compact,
+                    _ => Kind::Text,
+                };
+                form::Field::new(&state, placeholder)
+                    .kind(kind)
+                    .disabled(disabled)
+                    .invalid(invalid)
+                    .into_any_element()
+            }
         };
         div()
             .w_full()
@@ -636,8 +678,16 @@ impl GxboardApp {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // 同一条校验结果驱动轮廓和说明，用户修改字段后两者随原有订阅一起消失。
+        let issue = self
+            .features
+            .issues
+            .iter()
+            .find(|i| i.0 == id)
+            .map(|(_, hint)| *hint);
         let field = Field {
             disabled: !enabled,
+            invalid: issue.is_some(),
             composer: self.features.assistant.composer.clone(),
             sql_editor: (id == InputId::DbSql).then(|| self.features.db.editor.clone()),
             owner: cx.weak_entity(),
@@ -647,26 +697,15 @@ impl GxboardApp {
             focus: self.features.active_input == Some(id),
         }
         .into_any_element();
-        if let Some((_, hint)) = self.features.issues.iter().find(|i| i.0 == id) {
+        if let Some(hint) = issue {
             return div()
                 .flex()
                 .flex_col()
+                .min_w_0()
                 .w_full()
-                .gap(px(4.))
+                .gap(px(5.))
                 .child(field)
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(5.))
-                        .text_size(px(13.))
-                        .text_color(crate::theme::danger_text())
-                        .child(super::kit_icon(
-                            "circle-alert",
-                            14.,
-                            crate::theme::danger_text(),
-                        ))
-                        .child(*hint),
-                )
+                .child(form::error(hint))
                 .into_any_element();
         }
         field

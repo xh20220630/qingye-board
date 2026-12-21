@@ -191,19 +191,8 @@ impl GxboardApp {
         placeholder: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .font_weight(WEIGHT_MEDIUM)
-                    .text_color(fg_secondary())
-                    .child(label),
-            )
-            .child(self.input_box(id, placeholder, cx))
-            .into_any_element()
+        // 字段标题与输入框的间距跟随预览中的统一表单规范。
+        crate::ui::form::stacked(label, self.input_box(id, placeholder, cx)).into_any_element()
     }
 
     // ---- SFTP --------------------------------------------------------------
@@ -346,16 +335,12 @@ impl GxboardApp {
                         site.port.trim()
                     }
                 );
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(5.0))
+                // 同一站点的预览、部署与路径信息始终收在一个面板内。
+                crate::ui::workspace::panel()
+                    .flex_none()
+                    .gap(px(8.))
                     .w_full()
-                    .p(px(11.0))
-                    .rounded(px(9.0))
-                    .bg(surface_color())
-                    .border_1()
-                    .border_color(border_soft())
+                    .p(px(14.))
                     .child(
                         div()
                             .flex()
@@ -373,7 +358,8 @@ impl GxboardApp {
                                     .px(px(6.0))
                                     .rounded(px(4.0))
                                     .bg(if running {
-                                        rgba(0x10b98122)
+                                        // 部署状态使用主题色和文字双重标记，切换深浅色无需改写状态。
+                                        success_color().opacity(0.11)
                                     } else {
                                         primary_soft()
                                     })
@@ -486,7 +472,7 @@ impl GxboardApp {
                                     false,
                                 )
                                 .ghost()
-                                .text_color(rgb(0xd24843))
+                                .text_color(danger_text())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.site_delete(id_delete.clone(), cx)
                                 }))
@@ -507,23 +493,20 @@ impl GxboardApp {
             .overflow_y_scroll()
             .px(px(22.0))
             .pt(px(16.0))
-            .pb(px(18.0))
-            .gap(px(8.0))
+            // 部署依赖与当前连接分行显示，小窗口下目录输入和操作按钮可换行。
+            .pb(px(18.))
+            .gap(px(12.))
+            .child(crate::ui::workspace::heading("globe", "网站部署"))
             .child(
                 div()
-                    .text_size(px(16.0))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child("网站部署"),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0))
+                    .text_size(px(13.))
+                    .line_height(px(20.))
                     .text_color(fg_muted())
-                    .child("本地预览使用 Python http.server；远程部署用 SFTP put -r 到所选 SSH 服务器。需要本机已安装 Python 与可登录的 OpenSSH。"),
+                    .child("本地预览需要 Python。远程部署通过 OpenSSH 的 SFTP 上传目录。"),
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(13.))
                     .text_color(fg_secondary())
                     .child(format!("当前 SSH：{selected_ssh_name}")),
             )
@@ -531,58 +514,73 @@ impl GxboardApp {
                 div()
                     .flex()
                     .items_end()
+                    .flex_wrap()
                     .gap(px(8.0))
-                    .child(
-                        div()
-                            .w(px(180.0))
-                            .child(self.extra_field("站点名称", InputId::SiteName, "我的网站", cx)),
-                    )
-                    .child(
-                        div()
-                            .w(px(200.0))
-                            .child(self.extra_field("域名（可选）", InputId::SiteDomain, "example.com", cx)),
-                    )
-                    .child(
-                        div()
-                            .w(px(86.0))
-                            .child(self.extra_field("端口", InputId::SitePort, "8090", cx)),
-                    ),
+                    .child(div().w(px(180.0)).child(self.extra_field(
+                        "站点名称",
+                        InputId::SiteName,
+                        "我的网站",
+                        cx,
+                    )))
+                    .child(div().w(px(200.0)).child(self.extra_field(
+                        "域名（可选）",
+                        InputId::SiteDomain,
+                        "example.com",
+                        cx,
+                    )))
+                    .child(div().w(px(86.0)).child(self.extra_field(
+                        "端口",
+                        InputId::SitePort,
+                        "8090",
+                        cx,
+                    ))),
             )
             .child(
                 div()
                     .flex()
                     .items_end()
+                    .flex_wrap()
                     .gap(px(8.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(self.extra_field("本地目录", InputId::SiteLocalDir, "C:\\sites\\my-site", cx)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(self.extra_field("远程目录", InputId::SiteRemoteDir, "/var/www/my-site", cx)),
-                    )
-                    .child(
-                        self.action("site-add",if self.features.ops.editing_site.is_some(){"保存修改"}else{"添加站点"},true,cx,|this,cx|this.site_add(cx)),
-                    ),
+                    .child(div().flex_1().min_w(px(180.)).child(self.extra_field(
+                        "本地目录",
+                        InputId::SiteLocalDir,
+                        "C:\\sites\\my-site",
+                        cx,
+                    )))
+                    .child(div().flex_1().min_w(px(180.)).child(self.extra_field(
+                        "远程目录",
+                        InputId::SiteRemoteDir,
+                        "/var/www/my-site",
+                        cx,
+                    )))
+                    .child(self.action(
+                        "site-add",
+                        if self.features.ops.editing_site.is_some() {
+                            "保存修改"
+                        } else {
+                            "添加站点"
+                        },
+                        true,
+                        cx,
+                        |this, cx| this.site_add(cx),
+                    )),
             )
-            .when(self.features.ops.editing_site.is_some(),|s|s.child(self.action("cancel-edit-site","取消编辑",false,cx,|app,cx|{app.clear_site();cx.notify()})))
+            .when(self.features.ops.editing_site.is_some(), |s| {
+                s.child(
+                    self.action("cancel-edit-site", "取消编辑", false, cx, |app, cx| {
+                        app.clear_site();
+                        cx.notify()
+                    }),
+                )
+            })
             .when(site_rows.is_empty(), |s| {
                 s.child(
-                    div()
-                        .mt(px(8.0))
-                        .h(px(50.0))
-                        .rounded(px(8.0))
-                        .border_1()
-                        .border_dashed()
-                        .border_color(border())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(12.0))
-                        .text_color(fg_muted())
-                        .child("还没有站点，填写本地目录后点击「添加站点」"),
+                    crate::ui::workspace::empty(
+                        &crate::ui::art::FOLDER,
+                        "还没有站点",
+                        "填写本地目录后点击「添加站点」",
+                    )
+                    .py(px(22.)),
                 )
             })
             .children(site_rows)
@@ -821,45 +819,68 @@ impl GxboardApp {
             .px(px(22.0))
             .pt(px(16.0))
             .pb(px(18.0))
-            .gap(px(9.0))
+            // 证书和站点使用相同的标题层级，操作组换行时保留整行日志宽度。
+            .gap(px(12.))
+            .child(crate::ui::workspace::heading(
+                "shield-check",
+                "SSL 证书 · 本地签发",
+            ))
             .child(
                 div()
-                    .text_size(px(16.0))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child("SSL 证书 · 本地签发"),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0))
+                    .text_size(px(13.))
+                    .line_height(px(20.))
                     .text_color(fg_muted())
-                    .child("使用 rcgen 生成真实的自签名 X.509 证书与私钥（PEM）。公共受信任证书仍需要 ACME 域名验证。"),
+                    .child("自签名证书和私钥以 PEM 保存。申请公共证书需要通过 ACME 域名验证。"),
             )
-            .child(self.extra_field("域名 / 主机名", InputId::SslDomain, "localhost 或 example.com", cx))
-            .child(
-                self.action("ssl-generate","生成 / 轮换自签名证书",true,cx,|this,cx|this.ssl_generate(cx)),
-            )
-            .child(self.extra_field("ACME · 现有网站根目录（HTTP-01）",InputId::Webroot,"已对公网开放 80 端口的站点目录",cx))
-            .child(div().flex().gap(px(8.))
-                .child(self.action("acme","使用 Certbot 申请",false,cx,|app,cx|app.acme(false,cx)))
-                .child(self.action("renew","续期 Certbot 证书",false,cx,|app,cx|app.acme(true,cx)))
-                .child(self.action("certs","自签名证书目录",false,cx,|app,cx|{
-                    let dir=base_dir().join("certs");let _=fs::create_dir_all(&dir);
-                    if let Err(e)=Command::new("explorer.exe").arg(dir).spawn(){app.set_toast(e.to_string(),cx)}
-                })))
+            .child(self.extra_field(
+                "域名 / 主机名",
+                InputId::SslDomain,
+                "localhost 或 example.com",
+                cx,
+            ))
+            .child(self.action(
+                "ssl-generate",
+                "生成 / 轮换自签名证书",
+                true,
+                cx,
+                |this, cx| this.ssl_generate(cx),
+            ))
+            .child(self.extra_field(
+                "ACME · 现有网站根目录（HTTP-01）",
+                InputId::Webroot,
+                "已对公网开放 80 端口的站点目录",
+                cx,
+            ))
             .child(
                 div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(
+                        self.action("acme", "使用 Certbot 申请", false, cx, |app, cx| {
+                            app.acme(false, cx)
+                        }),
+                    )
+                    .child(
+                        self.action("renew", "续期 Certbot 证书", false, cx, |app, cx| {
+                            app.acme(true, cx)
+                        }),
+                    )
+                    .child(
+                        self.action("certs", "自签名证书目录", false, cx, |app, cx| {
+                            let dir = base_dir().join("certs");
+                            let _ = fs::create_dir_all(&dir);
+                            if let Err(e) = Command::new("explorer.exe").arg(dir).spawn() {
+                                app.set_toast(e.to_string(), cx)
+                            }
+                        }),
+                    ),
+            )
+            .child(
+                crate::ui::workspace::code_block()
                     .id("ssl-output")
                     .w_full()
-                    .min_h(px(240.0))
-                    .p(px(12.0))
-                    .rounded(px(8.0))
-                    .bg(surface_color())
-                    .border_1()
-                    .border_color(border())
-                    .font_family(MONO)
-                    .text_size(px(12.0))
-                    .line_height(px(19.0))
-                    .text_color(fg_color())
+                    .min_h(px(240.))
                     .overflow_y_scroll()
                     .child(output),
             )

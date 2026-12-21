@@ -424,7 +424,8 @@ impl Editor {
             .border_color(Theme::line_border())
             .rounded(px(MENU_RADIUS))
             .shadow(theme::shadow_s4_down())
-            .font_family(theme::UI_FONT)
+            // 只同步选择器的文字，表情字形仍由平台回退处理。
+            .font_family(crate::embed::ui_font())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .when(tabs, |d| {

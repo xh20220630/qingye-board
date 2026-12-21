@@ -338,6 +338,8 @@ pub struct Dialog {
     pub(crate) style: StyleRefinement,
     children: Vec<AnyElement>,
     trigger: Option<AnyElement>,
+    // 装饰层独立于正文滚动区。宿主可替换面板轮廓，仍由 Dialog 统一托管焦点和遮罩。
+    surface_layer: Option<(AnyElement, Pixels)>,
     title: Option<AnyElement>,
     description: Option<AnyElement>,
     /// The dialog's accessible name and description, taken from a plain-text
@@ -408,6 +410,7 @@ impl Dialog {
             focus_handle: cx.focus_handle(),
             style: StyleRefinement::default(),
             trigger: None,
+            surface_layer: None,
             title: None,
             description: None,
             accessible_title: None,
@@ -424,6 +427,14 @@ impl Dialog {
             motion: None,
             id: 0,
         }
+    }
+
+    /// 在标题、正文和底栏下方铺满一个不参与布局的装饰层。
+    /// 默认仍绘制主题底板，异形背景由调用方同步指定透明底色与边框。
+    /// 右侧缺角会让顶边下降，close_top 指定关闭按钮不能越过的上边界。
+    pub fn surface_layer(mut self, layer: impl IntoElement, close_top: Pixels) -> Self {
+        self.surface_layer = Some((layer.into_any_element(), close_top));
+        self
     }
 
     /// Sets the trigger element for the dialog.
@@ -450,6 +461,26 @@ impl Dialog {
     pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
         self.accessible_title = plain_text(&title);
         self.title = Some(title.into_any_element());
+        self
+    }
+
+    /// 图标只作标题装饰。单独保留纯文本名称，使读屏器能识别带图标的对话框。
+    pub fn title_with_icon(
+        mut self,
+        title: impl Into<SharedString>,
+        icon: impl IntoElement,
+    ) -> Self {
+        let title = title.into();
+        self.accessible_title = Some(title.clone());
+        self.title = Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(11.))
+                .child(icon)
+                .child(title)
+                .into_any_element(),
+        );
         self
     }
 
@@ -768,6 +799,8 @@ impl RenderOnce for Dialog {
             paddings.bottom = pb.to_pixels(base_size, rem_size);
         }
 
+        // 在消费装饰层前取出安全边距，避免关闭按钮压住背页和高光折线。
+        let close_top = self.surface_layer.as_ref().map_or(px(0.), |(_, top)| *top);
         let has_footer = self.footer.is_some();
         let has_heading = self.title.is_some() || self.description.is_some();
         let header_end = if self.props.close_button {
@@ -871,6 +904,10 @@ impl RenderOnce for Dialog {
                                         .w(width)
                                         .when_some(self.props.max_width, |this, w| this.max_w(w))
                                         .max_h(max_height)
+                                        .when_some(self.surface_layer, |el, (layer, _)| {
+                                            // 避免装饰进入内容树或滚动条，弹窗进退场时与标题同步运动。
+                                            el.child(div().absolute().inset_0().child(layer))
+                                        })
                                         .child(
                                             // Both this and the body clip their content. The
                                             // matching padding and negative margin leave room
@@ -963,7 +1000,8 @@ impl RenderOnce for Dialog {
                                             )
                                         })
                                         .children(self.props.close_button.then(|| {
-                                            let top = (paddings.top - px(10.)).max(px(8.));
+                                            let top =
+                                                (paddings.top - px(10.)).max(px(8.)).max(close_top);
                                             let right = (paddings.right - px(10.)).max(px(8.));
 
                                             gpui_base::DialogClose::new()

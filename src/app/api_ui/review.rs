@@ -13,6 +13,8 @@ pub(super) struct Review {
     deleted: bool,
     actual: bool,
     reveal: bool,
+    // 展开和显隐分开保存，展开详情不会自动显示密钥。
+    expanded: bool,
     details: String,
     draft: uuid::Uuid,
 }
@@ -110,7 +112,7 @@ impl GxboardApp {
             match self.api_request_step_from_forms() {
                 Ok(s) => s,
                 Err(e) => {
-                    self.set_toast(format!("请先在「API 请求」中完善当前请求 · {e}"), cx);
+                    self.request_issue(format!("请先完善当前请求 · {e}"), cx);
                     return;
                 }
             }
@@ -140,7 +142,7 @@ impl GxboardApp {
                     }
                 }
                 Err(e) => {
-                    self.set_toast(e, cx);
+                    self.request_issue(e, cx);
                     return;
                 }
             }
@@ -184,6 +186,7 @@ impl GxboardApp {
             deleted,
             actual,
             reveal: false,
+            expanded: !adding,
             details,
             draft: d.id,
         };
@@ -274,108 +277,132 @@ impl GxboardApp {
         } else if r.deleted {
             "原用例已删除 · 另存为新用例"
         } else {
-            "将当前请求存为新用例"
+            "保存新用例"
         };
-        let mut panel = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(div().flex().justify_end().child(self.action(
-                "reveal-request",
-                if r.reveal {
-                    "隐藏原值"
-                } else {
-                    "显示原值"
-                },
-                false,
-                cx,
-                |a, cx| {
-                    if let Some(r) = &mut a.features.api.workbench.review {
-                        r.reveal ^= true
-                    }
-                    cx.notify()
-                },
-            )));
-        if r.adding {
-            panel = panel
-                .child(self.input_box(InputId::CaseTitle, "用例名称", cx))
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .id("case-destinations")
-                        .flex_none()
-                        .max_h(px(76.))
-                        .overflow_y_scroll()
-                        .items_center()
-                        .gap_2()
-                        .child("保存到")
-                        .when(r.destination.is_none(), |s| s.child("默认测试集（新建）"))
-                        .children(self.state.api_suites.iter().map(|s| {
-                            let id = s.id.clone();
-                            self.action(
-                                format!("destination-{id}"),
-                                s.name.clone(),
-                                r.destination.as_ref() == Some(&id),
-                                cx,
-                                move |a, cx| {
-                                    if let Some(r) = &mut a.features.api.workbench.review {
-                                        r.destination = Some(id.clone())
-                                    }
-                                    cx.notify()
-                                },
-                            )
-                        })),
+        let mut panel = div().flex().flex_col().w_full().min_w_0().gap(px(16.));
+        let dialog = if r.adding {
+            // 菜单按稳定的测试集 ID 提交选择，重名或调整顺序都不会改变既有保存逻辑。
+            let selected = r.destination.clone();
+            let current = self
+                .state
+                .api_suites
+                .iter()
+                .find(|suite| Some(&suite.id) == selected.as_ref())
+                .map(|suite| suite.name.clone())
+                .unwrap_or_else(|| "默认测试集（新建）".to_owned());
+            let owner = cx.weak_entity();
+            let destination = if self.state.api_suites.is_empty() {
+                // 没有可切换的目标时只展示即将创建的默认测试集。
+                // 固定保存位置使用普通只读文本，不继承请求摘要的方法色。
+                form::FixedValue::new(
+                    "case-fixed-destination",
+                    "保存到",
+                    current,
+                    form::Kind::Text,
                 )
-        }
+                .into_any_element()
+            } else {
+                form::select("case-destinations", current)
+                    .w_full()
+                    .dropdown_menu(move |mut m, _, cx| {
+                        // 只在打开菜单时取名称和 ID，输入用例名称时无需每帧复制全部分组。
+                        let Ok(suites) = owner.read_with(cx, |app, _| {
+                            app.state
+                                .api_suites
+                                .iter()
+                                .map(|suite| (suite.id.clone(), suite.name.clone()))
+                                .collect::<Vec<_>>()
+                        }) else {
+                            return m;
+                        };
+                        m = m
+                            .min_w(px(236.))
+                            .accessibility_label("选择测试集")
+                            .check_side(gpui_component::Side::Right);
+                        for (id, name) in &suites {
+                            let checked = selected.as_ref() == Some(id);
+                            let target = id.clone();
+                            let owner = owner.clone();
+                            m = m.item(PopupMenuItem::new(name.clone()).checked(checked).on_click(
+                                move |_, _, cx| {
+                                    let _ = owner.update(cx, |app, cx| {
+                                        if let Some(review) = &mut app.features.api.workbench.review
+                                        {
+                                            review.destination = Some(target.clone());
+                                        }
+                                        cx.notify();
+                                    });
+                                },
+                            ));
+                        }
+                        m
+                    })
+                    .into_any_element()
+            };
+            panel = panel.child(form::case_fields(
+                self.input_box(InputId::CaseTitle, "用例名称", cx),
+                destination,
+            ));
+            form::case_dialog(dialog, title)
+        } else {
+            dialog.title(title).w(px(696.))
+        };
+        let address = if r.reveal {
+            r.resolved.url.clone()
+        } else {
+            masked_url(&r.resolved.url)
+        };
+        let reveal = form::reveal_button(r.reveal).on_click(cx.listener(|app, _, _, cx| {
+            if let Some(review) = &mut app.features.api.workbench.review {
+                review.reveal ^= true;
+            }
+            cx.notify()
+        }));
+        let expand = form::details_button(r.expanded).on_click(cx.listener(|app, _, _, cx| {
+            if let Some(review) = &mut app.features.api.workbench.review {
+                review.expanded ^= true;
+            }
+            cx.notify()
+        }));
         panel = panel
-            .child(div().text_color(fg_secondary()).child(r.details.clone()))
-            .child(
-                div()
-                    .id("request-content")
-                    .max_h(px(340.))
-                    .overflow_y_scroll()
-                    .p_3()
-                    .rounded_md()
-                    .bg(inset_color())
-                    .font_family(MONO)
-                    .line_height(px(21.))
-                    .child(content(&r.resolved, r.reveal)),
-            );
-        dialog
-            .title(title)
-            .when(r.adding, |d| {
-                d.description("用例将保留请求配置和授权信息，请先核对敏感字段。")
-            })
-            .w(px(696.))
-            .overlay_closable(false)
-            .child(panel)
-            .footer(
-                DialogFooter::new()
-                    .child(self.dialog_action(
-                        "close-review",
-                        if r.adding { "取消" } else { "关闭" },
-                        false,
-                        cx,
-                        |a, cx| {
-                            a.features.api.workbench.review = None;
-                            cx.notify()
+            .child(form::request_line(
+                r.resolved.method.clone(),
+                address,
+                reveal,
+                expand,
+            ))
+            .when(r.expanded, |p| {
+                p.child(form::request_details(
+                    r.details.clone(),
+                    content(&r.resolved, r.reveal),
+                ))
+            });
+        dialog.overlay_closable(false).child(panel).footer(
+            DialogFooter::new()
+                .child(self.dialog_action(
+                    "close-review",
+                    if r.adding { "取消" } else { "关闭" },
+                    false,
+                    cx,
+                    |a, cx| {
+                        a.features.api.workbench.review = None;
+                        cx.notify()
+                    },
+                ))
+                .when(r.adding, |s| {
+                    s.child(self.dialog_action(
+                        "apply-review",
+                        if update {
+                            "确认更新"
+                        } else {
+                            "保存新用例"
                         },
+                        true,
+                        cx,
+                        Self::store_case,
                     ))
-                    .when(r.adding, |s| {
-                        s.child(self.dialog_action(
-                            "apply-review",
-                            if update {
-                                "确认更新"
-                            } else {
-                                "保存新用例"
-                            },
-                            true,
-                            cx,
-                            Self::store_case,
-                        ))
-                    }),
-            )
+                }),
+        )
     }
 }
 #[cfg(test)]

@@ -156,6 +156,7 @@ impl GxboardApp {
         let api = &self.features.api;
         let running = state.active.is_some();
         let names = ["压测台".into(), format!("历史报告 {}", state.reports.len())];
+        // 报告切换只改变阅读视图，独立于运行中的压测与停止操作。
         let toolbar = div()
             .w(px(255.))
             .mb(px(10.))
@@ -166,14 +167,11 @@ impl GxboardApp {
                 cx,
                 |a, i, _| a.features.api.workbench.performance.history = i == 1,
             ));
-        let panel = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.))
-            .px(px(12.))
-            .pt(px(10.))
-            .pb(px(12.))
+        // 压测视图和报告共用正文底板，沿用同一行标签与左右边距。
+        let panel = crate::ui::workspace::document()
+            .mx(px(8.))
+            .mb(px(8.))
+            .p(px(14.))
             .text_color(fg_color())
             .text_size(px(13.))
             .child(toolbar);
@@ -188,7 +186,16 @@ impl GxboardApp {
                         .flex()
                         .flex_col()
                         .gap(px(10.))
-                        .when(state.reports.is_empty(), |s| s.child("暂无历史报告"))
+                        .when(state.reports.is_empty(), |s| {
+                            s.child(
+                                crate::ui::workspace::empty(
+                                    &crate::ui::art::FOLDER,
+                                    "暂无历史报告",
+                                    "完成一次压测后，报告会显示在这里",
+                                )
+                                .flex_1(),
+                            )
+                        })
                         .children(state.reports.iter().rev().map(|report| {
                             div()
                                 .border_1()
@@ -201,7 +208,8 @@ impl GxboardApp {
                 )
                 .into_any_element();
         }
-        let label = |t: &'static str| div().text_color(fg_muted()).text_size(px(12.)).child(t);
+        // 场景与并发各自互斥，分段控件只切换已有预设，不触发执行。
+        let label = form::label;
         let config = div()
             .id("load-config")
             .w(px(355.))
@@ -211,49 +219,35 @@ impl GxboardApp {
             .flex_col()
             .gap(px(12.))
             .pr(px(14.))
-            .child(label("测试场景"))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(4.))
-                    .children(PRESETS.iter().enumerate().map(|(i, (name, _))| {
-                        self.action(
-                            format!("preset-{i}"),
-                            *name,
-                            state.preset == i,
-                            cx,
-                            move |app, cx| {
-                                app.features.api.workbench.performance.preset = i;
-                                cx.notify()
-                            },
-                        )
-                    })),
-            )
-            .child(label("并发上限"))
-            .child(div().flex().gap(px(4.)).children((0..4).map(|i| {
-                self.action(
-                    format!("concurrency-{i}"),
-                    (i + 1).to_string(),
-                    state.parallel == i,
+            .child(form::stacked(
+                "测试场景",
+                crate::app::section_tabs(
+                    "bench-preset",
+                    state.preset,
+                    PRESETS.iter().map(|(name, _)| *name),
                     cx,
-                    move |app, cx| {
-                        app.features.api.workbench.performance.parallel = i;
-                        cx.notify()
-                    },
-                )
-            })))
+                    |app, i, _| app.features.api.workbench.performance.preset = i,
+                ),
+            ))
+            .child(form::stacked(
+                "并发上限",
+                crate::app::section_tabs(
+                    "bench-parallel",
+                    state.parallel,
+                    ["1", "2", "3", "4"],
+                    cx,
+                    |app, i, _| app.features.api.workbench.performance.parallel = i,
+                ),
+            ))
             .child(label("目标请求"))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .border_1()
-                    .border_color(border())
-                    .rounded(px(5.))
+                    .gap(px(8.))
                     .child(
                         div()
-                            .pl(px(6.))
+                            .flex_none()
                             .font_weight(WEIGHT_BOLD)
                             .text_color(method_color(API_METHODS[api.method_idx]))
                             .child(API_METHODS[api.method_idx]),

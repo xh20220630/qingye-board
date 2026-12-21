@@ -1,14 +1,16 @@
-# GXboard 0.8.1
+# qingye_board
 
-GXboard 是一款用 Rust 和 GPUI 编写的 Windows 原生开发工作台。工作台汇集最近使用的数据库、请求、服务器、终端、工具和笔记。侧栏、命令面板和收藏都能直达资源。
+qingye_board 是用 Rust 和 GPUI 编写的 Windows 个人工作台。首页汇集最近使用与收藏的数据库、请求、服务器、终端、工具和笔记。
 
-[新版体验与验收](docs/UX-ACCEPTANCE.md) · [0.8.1 菜单与快捷操作](docs/RELEASE-0.8.1.md) · [0.8 笔记本与验证](docs/RELEASE-0.8.md) · [0.7 新功能与验证](docs/RELEASE-0.7.md) · [0.6 使用指南](docs/RELEASE-0.6.md) · [交互原型](GXboard.html) · [界面与动效](docs/DESIGN.md) · [资源来源](docs/ATTRIBUTION.md)
+在项目根目录运行 `cargo ui` 即可查看[首页与组件预览](docs/DEVELOPMENT.md#首页与组件预览)。在「工作区」查看接口请求、数据库和服务器的组合示例，在「组件库」查看单个控件，在「主题」核对配色、字体和动效。预览只使用示例数据。
+
+[新版体验与验收](docs/UX-ACCEPTANCE.md) · [0.8.1 菜单与快捷操作](docs/RELEASE-0.8.1.md) · [0.8 笔记本与验证](docs/RELEASE-0.8.md) · [0.7 新功能与验证](docs/RELEASE-0.7.md) · [0.6 使用指南](docs/RELEASE-0.6.md) · [历史原型](GXboard.html) · [界面与动效](docs/DESIGN.md) · [资源来源](docs/ATTRIBUTION.md)
 
 ## 启动
 
-日常开发在仓库根目录运行一次 `cargo dev`。保存 Rust 代码后会自动编译并重启开发窗口，保存 `assets/themes/*.json` 则原地刷新。用 `cargo ui` 单独调试按钮、弹窗和表格。开发数据保存在 `%LOCALAPPDATA%\GXboard-dev`，按 Ctrl+C 结束监听。热补丁安装和调试方法见[本地开发指南](docs/DEVELOPMENT.md)。
+日常开发在仓库根目录运行一次 `cargo dev`。保存 Rust 代码后会自动编译并重启开发窗口，保存 `assets/themes/*.json` 则原地刷新。开发数据保存在 `%LOCALAPPDATA%\GXboard-dev`，按 Ctrl+C 结束监听。热补丁安装和调试方法见[本地开发指南](docs/DEVELOPMENT.md)。
 
-本次体验版可运行 `target\release\gxboard-ux.exe`。原有 0.8.1 压缩包请先解压，再运行其中的 `gxboard-0.8.1.exe`。各版本共享本地配置，切换版本前请保存工作并从托盘退出原程序。图标、插画和组件资源已经嵌入程序。使用 Rust stable MSVC 构建时，Cargo 默认生成 `target\release\gxboard-studio.exe`，可与旧版文件共存。
+Cargo 包名与原有数据目录沿用旧名称。原有 0.8.1 压缩包请先解压，再运行其中的 `gxboard-0.8.1.exe`。各版本共享本地配置，切换版本前请保存工作并从托盘退出原程序。图标、插画和组件资源已经嵌入程序。使用 Rust stable MSVC 构建时，Cargo 默认生成 `target\release\gxboard-studio.exe`，可与旧版文件共存。
 
 ```powershell
 cargo build --locked --release

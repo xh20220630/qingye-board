@@ -13,6 +13,8 @@ mod secrets;
 mod store;
 mod theme;
 mod tray;
+// 首页和独立组件预览共用一套原生控件，不让预览依赖业务工作区。
+mod ui;
 
 // 只有显式选择开发特性的调试构建才会启动预览、文件监听和页面恢复。
 // 发布版即使继承了开发终端的环境变量，也始终走正常启动流程。
@@ -40,17 +42,21 @@ fn main() {
             gpui_component::set_locale("zh-CN");
             #[cfg(all(debug_assertions, feature = "dev-tools"))]
             development::init(cx);
-            quiet_md_editor::embed::init(
-                quiet_md_editor::embed::library_root(store::PersistentState::store_dir()),
-                cx,
-            );
-            quiet_md_editor::embed::set_language("zh-CN");
-            // 预览没有工作台的自绘窗口控件，应保留系统标题栏用于拖动和关闭。
             let preview = DEVELOPMENT && std::env::var("GXBOARD_DEV_VIEW").as_deref() == Ok("ui");
+            // 编辑器初始化会创建笔记库并加载偏好。独立预览只需要 GPUI 控件，跳过这部分磁盘操作。
+            if !preview {
+                quiet_md_editor::embed::init(
+                    quiet_md_editor::embed::library_root(store::PersistentState::store_dir()),
+                    cx,
+                );
+                quiet_md_editor::embed::set_language("zh-CN");
+            }
+            // 预览没有工作台的自绘窗口控件，保留系统标题栏用于拖动和关闭。
             let bounds = Bounds::centered(
                 None,
                 if preview {
-                    size(px(960.), px(670.))
+                    // 保证默认就能看到并排折页，缩窄后由真实首页组件切换布局。
+                    size(px(1140.), px(760.))
                 } else {
                     size(px(1320.0), px(850.0))
                 },
@@ -60,9 +66,9 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
-                        // 分离窗口标题，避免正式版托盘按标题找到开发窗口。
+                        // 预览和开发窗口沿用 xtask 按进程号定位的标题，不会与正式版托盘混淆。
                         title: Some(if DEVELOPMENT {
-                            format!("GXboard Dev · {}", std::process::id()).into()
+                            format!("qingye_board Dev · {}", std::process::id()).into()
                         } else {
                             crate::tray::TITLE.into()
                         }),

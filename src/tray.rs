@@ -30,7 +30,7 @@ static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static MINIMIZE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-pub const TITLE: &str = "GXboard 0.8.1";
+pub const TITLE: &str = concat!("qingye_board ", env!("CARGO_PKG_VERSION"));
 const TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 1;
 
 pub fn configure(tray_enabled: bool, close_to_tray: bool, minimize_to_tray: bool) {
@@ -117,7 +117,7 @@ fn make_nid(hwnd: HWND, hicon: *mut c_void) -> NOTIFYICONDATAW {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = TRAY_CALLBACK_MESSAGE;
     nid.hIcon = hicon;
-    let tip = wide("GXboard — 本地开发运维工作台");
+    let tip = wide("qingye_board · 青也的个人工作台");
     for (slot, unit) in nid.szTip.iter_mut().zip(tip.into_iter()) {
         *slot = unit;
     }
@@ -130,8 +130,8 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         if menu.is_null() {
             return;
         }
-        let show = wide("显示 GXboard");
-        let exit = wide("退出 GXboard");
+        let show = wide("显示 qingye_board");
+        let exit = wide("退出 qingye_board");
         AppendMenuW(menu, MF_STRING, 1, show.as_ptr());
         AppendMenuW(menu, MF_STRING, 2, exit.as_ptr());
         let mut point: POINT = std::mem::zeroed();
@@ -213,7 +213,7 @@ unsafe fn tray_thread() {
     }
 }
 
-/// Adds or removes the per-user `Run` registry entry for GXboard.
+/// 保留旧的 Run 值名，升级后的程序覆盖同一条启动路径，避免重复启动。
 pub fn set_launch_at_startup(enabled: bool) {
     // 防止调试偏好覆盖或删除正式客户端的系统启动项。
     if crate::DEVELOPMENT {

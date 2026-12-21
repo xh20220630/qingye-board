@@ -307,7 +307,7 @@ impl TabVariant {
             TabVariant::Segmented => TabStyle {
                 fg: cx.theme().tab_active_foreground,
                 bg: cx.theme().transparent.into(),
-                inner_bg: cx.theme().tokens.background.into(),
+                inner_bg: cx.theme().tokens.list_active.into(),
                 shadow: true,
                 ..Default::default()
             },
@@ -407,11 +407,10 @@ impl TabVariant {
         if *self != TabVariant::Segmented {
             return px(0.);
         }
-
+        // 分段选择用控件圆角，避免中号和对话框共用大圆角后变成胶囊。
         match size {
-            Size::XSmall | Size::Small => cx.theme().radius,
             Size::Large => cx.theme().radius_lg,
-            _ => cx.theme().radius_lg,
+            _ => cx.theme().radius,
         }
     }
 
@@ -421,7 +420,7 @@ impl TabVariant {
             TabVariant::Segmented => match size {
                 Size::XSmall | Size::Small => cx.theme().radius,
                 Size::Large => cx.theme().radius_lg,
-                _ => cx.theme().radius_lg,
+                _ => cx.theme().radius,
             },
             _ => px(0.),
         }
@@ -449,51 +448,56 @@ impl TabVariant {
     }
 }
 
-/// The selected [`TabVariant::Folder`] tab: rounded on top and curving out at
-/// the bottom into the content below, traced after Chrome's tab path.
-fn folder_tab_shape(metrics: FolderTabMetrics, bg: Background) -> impl IntoElement {
+/// 文件夹页签只描上缘和肩部，底部和正文连成一张纸。描边不参与布局或命中测试。
+fn folder_tab_shape(metrics: FolderTabMetrics, bg: Background, rim: Hsla) -> impl IntoElement {
     let curve = metrics.radius;
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            let (top, bottom) = (bounds.top(), bounds.bottom());
+            let (top, bottom) = (bounds.top() + px(0.5), bounds.bottom());
             let (left, right) = (bounds.left(), bounds.right());
             let (tab_left, tab_right) = (left + curve, right - curve);
-            // Like Chrome, keep at least a third of the top flat on narrow tabs.
+            // 过窄的标签仍保留至少三分之一的水平部分，避免左右曲线翻转。
             let radius = ((bounds.size.width - curve * 2.) / 3.).clamp(px(0.), curve);
 
-            let mut path = PathBuilder::fill();
-            path.move_to(point(left, bottom));
-            quarter_circle_to(
-                &mut path,
-                point(left, bottom),
-                point(tab_left, bottom),
-                point(tab_left, bottom - curve),
-            );
-            path.line_to(point(tab_left, top + radius));
-            quarter_circle_to(
-                &mut path,
-                point(tab_left, top + radius),
-                point(tab_left, top),
-                point(tab_left + radius, top),
-            );
-            path.line_to(point(tab_right - radius, top));
-            quarter_circle_to(
-                &mut path,
-                point(tab_right - radius, top),
-                point(tab_right, top),
-                point(tab_right, top + radius),
-            );
-            path.line_to(point(tab_right, bottom - curve));
-            quarter_circle_to(
-                &mut path,
-                point(tab_right, bottom - curve),
-                point(tab_right, bottom),
-                point(right, bottom),
-            );
-            path.close();
-            if let Ok(path) = path.build() {
+            let outline = |mut path: PathBuilder| {
+                path.move_to(point(left, bottom));
+                quarter_circle_to(
+                    &mut path,
+                    point(left, bottom),
+                    point(tab_left, bottom),
+                    point(tab_left, bottom - curve),
+                );
+                path.line_to(point(tab_left, top + radius));
+                quarter_circle_to(
+                    &mut path,
+                    point(tab_left, top + radius),
+                    point(tab_left, top),
+                    point(tab_left + radius, top),
+                );
+                path.line_to(point(tab_right - radius, top));
+                quarter_circle_to(
+                    &mut path,
+                    point(tab_right - radius, top),
+                    point(tab_right, top),
+                    point(tab_right, top + radius),
+                );
+                path.line_to(point(tab_right, bottom - curve));
+                quarter_circle_to(
+                    &mut path,
+                    point(tab_right, bottom - curve),
+                    point(tab_right, bottom),
+                    point(right, bottom),
+                );
+                path
+            };
+            let mut face = outline(PathBuilder::fill());
+            face.close();
+            if let Ok(path) = face.build() {
                 window.paint_path(path, bg);
+            }
+            if let Ok(path) = outline(PathBuilder::stroke(px(1.))).build() {
+                window.paint_path(path, rim);
             }
         },
     )
@@ -1047,6 +1051,7 @@ impl RenderOnce for Tab {
                 this.child(folder_tab_shape(
                     metrics,
                     cx.theme().tokens.tab_active.into(),
+                    cx.theme().border,
                 ))
             })
             .when(

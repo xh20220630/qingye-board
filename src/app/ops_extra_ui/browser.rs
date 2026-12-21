@@ -476,7 +476,8 @@ impl GxboardApp {
         };
         let selected = b.selected == Some(index);
         let (symbol, color) = if item.dir() {
-            ("folder", rgb(0xd6a247))
+            // 文件类型共用资源色，图标轮廓同时区分目录、压缩包和代码文件。
+            ("folder", tone(3))
         } else if item.link() {
             ("file-symlink", accent_color())
         } else {
@@ -488,10 +489,10 @@ impl GxboardApp {
                 .to_lowercase()
                 .as_str()
             {
-                "rs" | "js" | "ts" | "html" | "sh" | "py" | "css" => ("file-code", rgb(0x579ee5)),
-                "zip" | "gz" | "tar" | "7z" => ("file-archive", rgb(0xb386dc)),
-                "jpg" | "png" | "gif" | "svg" | "webp" => ("file-image", rgb(0x36ae91)),
-                "json" | "toml" | "yaml" | "yml" | "conf" | "ini" => ("file-cog", rgb(0x659ac8)),
+                "rs" | "js" | "ts" | "html" | "sh" | "py" | "css" => ("file-code", tone(0)),
+                "zip" | "gz" | "tar" | "7z" => ("file-archive", tone(4)),
+                "jpg" | "png" | "gif" | "svg" | "webp" => ("file-image", tone(1)),
+                "json" | "toml" | "yaml" | "yml" | "conf" | "ini" => ("file-cog", tone(5)),
                 _ => ("file-text", fg_secondary()),
             }
         };
@@ -525,8 +526,8 @@ impl GxboardApp {
         .border_b_1()
         .border_color(border_soft())
         .cursor_pointer()
-        .when(selected, |d| d.bg(picked_color()))
-        .when(!selected, |d| d.hover(|d| d.bg(inset_color())))
+        .when(selected, |d| d.bg(primary_soft()))
+        .when(!selected, |d| d.hover(|d| d.bg(hover_fill())))
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
         .on_click(cx.listener(move |a, e: &ClickEvent, _, cx| {
             let ops = &mut a.features.ops;
@@ -593,17 +594,14 @@ impl GxboardApp {
                         let dir = path.clone();
                         let toggle = dir.clone();
                         let tip = dir.clone();
-                        row()
-                            .id(("dir", i))
+                        // 路径深度仅影响行内缩进，选中标记始终在树的统一左缘。
+                        crate::ui::workspace::item(("dir", i), selected)
                             .w_full()
                             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                             .h(px(31.))
                             .pl(px(6. + (*depth).min(6) as f32 * 10.))
                             .pr_2()
                             .gap_1()
-                            .cursor_pointer()
-                            .when(selected, |d| d.bg(picked_color()).text_color(fg_color()))
-                            .when(!selected, |d| d.hover(|d| d.bg(surface_color())))
                             .child(
                                 div()
                                     .id(("dir-arrow", i))
@@ -638,11 +636,7 @@ impl GxboardApp {
                                 kit_icon(
                                     if selected { "folder-open" } else { "folder" },
                                     15.,
-                                    if selected {
-                                        rgb(0xd6a247)
-                                    } else {
-                                        fg_secondary()
-                                    },
+                                    if selected { tone(3) } else { fg_secondary() },
                                 )
                                 .flex_none(),
                             )
@@ -875,7 +869,7 @@ impl GxboardApp {
                             .px_1()
                             .py_1()
                             .rounded(px(4.))
-                            .hover(|d| d.bg(inset_color()))
+                            .hover(|d| d.bg(hover_fill()))
                             .child(name)
                             .on_click(cx.listener(move |a, _, _, cx| a.browse(path.clone(), cx))),
                     );
@@ -1017,11 +1011,7 @@ impl GxboardApp {
                                 )
                                 .when(dirty, |d| {
                                     d.child(
-                                        div()
-                                            .size(px(6.))
-                                            .flex_none()
-                                            .rounded_full()
-                                            .bg(rgb(0xd6a247)),
+                                        div().size(px(6.)).flex_none().rounded_full().bg(tone(3)),
                                     )
                                 })
                                 .when(width > 500., |d| {
@@ -1254,7 +1244,7 @@ impl GxboardApp {
                         .p_2()
                         .max_h(px(100.))
                         .overflow_y_scroll()
-                        .text_color(rgb(0xe26b58))
+                        .text_color(danger_text())
                         .child(e.clone()),
                 )
             });

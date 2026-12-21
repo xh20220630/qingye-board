@@ -40,6 +40,25 @@ pub fn init(root: PathBuf, cx: &mut App) {
     crate::editor::math::load_fonts(cx);
 }
 
+/// 字体由宿主在创建第一个编辑器前解析一次，绘制与测量路径不重复访问系统字库。
+/// 系统字体仍是样式表中的通用名，导出文档不会携带本机选中的字族。
+static HOST_FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// 首次调用固定宿主字族。明暗切换只改颜色，不能使已缓存的字形测量结果失效。
+pub fn init_ui_font(family: &'static str) {
+    if HOST_FONT.set(family).is_ok() {
+        crate::themes::touch();
+    }
+}
+
+pub(crate) fn ui_font() -> &'static str {
+    if settings::embedded() {
+        HOST_FONT.get().copied().unwrap_or(crate::theme::UI_FONT)
+    } else {
+        crate::theme::UI_FONT
+    }
+}
+
 /// 宿主想恢复 quiet-md 的独立页面外观时调用（默认 `init` 已置为嵌入）。
 pub fn set_embedded(on: bool) {
     settings::set_embedded(on);

@@ -16,13 +16,8 @@ pub(super) fn muted(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 pub(super) fn panel() -> Div {
-    col()
-        .gap(px(8.))
-        .bg(surface_color())
-        .border_1()
-        .border_color(border())
-        .rounded(px(12.))
-        .p(px(12.))
+    // 授权、历史操作和输入建议沿用面板的中性灰阶，只在警告内容上使用状态色。
+    ws::panel().w_full().gap(px(9.)).p(px(13.))
 }
 pub(super) fn busy(reduce: bool) -> AnyElement {
     if reduce {
@@ -53,13 +48,9 @@ impl GxboardApp {
             && w.viewport_size().width.as_f32() - self.rail_width(w) < 1000.
     }
     fn chat_size(&self, w: &Window) -> (f32, f32) {
-        let side = if self.state.settings.layout == "side" {
-            self.rail_width(w)
-        } else {
-            0.
-        };
-        let width = (w.viewport_size().width.as_f32() - side).max(340.);
-        let height = (w.viewport_size().height.as_f32() - 95.).max(360.);
+        // 助手面板相对于工具区定位，预留标题栏和底部导航的实际高度。
+        let width = (w.viewport_size().width.as_f32() - self.rail_width(w)).max(340.);
+        let height = (self.frame(w).height - 28.).max(360.);
         let p = &self.state.assistant;
         match p.layout {
             Layout::Full => (width, height),
@@ -229,13 +220,8 @@ impl GxboardApp {
                 .map(|m| m.content.lines().next().unwrap_or_default())
                 .unwrap_or_default();
             history = history.child(
-                row()
-                    .id(format!("load-thread-{i}"))
-                    .flex_none()
-                    .cursor_pointer()
-                    .rounded(px(8.))
-                    .p(px(10.))
-                    .hover(|s| s.bg(inset_color()))
+                ws::item(format!("load-thread-{i}"), false)
+                    .h(px(42.))
                     .child(kit_icon("message-square", 15., fg_muted()))
                     .child(div().flex_1().truncate().child(title.to_owned()))
                     .child(muted(format!("{} 条", chat.len())))
@@ -249,25 +235,19 @@ impl GxboardApp {
         let active = self.features.assistant.task.is_some();
         let full = layout == Layout::Full;
         let float = layout == Layout::Float;
-        row()
+        // 停靠、浮动和全屏复用同一标题条。最窄停靠宽度下为标题和关闭操作留出空间。
+        ws::toolbar()
             .w_full()
-            .px(px(12.))
-            .h(px(50.))
-            .flex_none()
+            .h(px(ws::HEADER))
             .gap(px(1.))
-            .border_b_1()
-            .border_color(border_soft())
-            .child(
-                div()
-                    .ml(px(5.))
-                    .mr(px(7.))
-                    .child(kit_icon("sparkles", 17., accent_color())),
-            )
+            .bg(surface_color())
+            .child(kit_icon("sparkles", 17., fg_color()).flex_none().mr(px(6.)))
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .font_weight(WEIGHT_SEMIBOLD)
-                    .text_size(px(14.))
+                    .text_size(px(15.))
                     .truncate()
                     .child("AI 助手"),
             )
@@ -396,13 +376,8 @@ impl GxboardApp {
         }
         for (i, (label, scope)) in choices.into_iter().enumerate() {
             options = options.child(
-                row()
-                    .id(format!("rule-scope-{i}"))
-                    .px(px(8.))
-                    .h(px(30.))
-                    .rounded(px(7.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(inset_color()))
+                ws::item(format!("rule-scope-{i}"), false)
+                    .h(px(34.))
                     .child(kit_icon("file-text", 14., fg_muted()))
                     .child(div().flex_1().truncate().child(label))
                     .child(kit_icon("chevron-right", 13., fg_muted()))
@@ -431,22 +406,12 @@ impl GxboardApp {
             ("查看当前外观配置", "/preferences "),
         ][p];
         let mut v = col()
-            .gap(px(5.))
-            .max_w(px(470.))
-            .px(px(18.))
+            .gap(px(6.))
+            .max_w(px(500.))
+            .px(px(20.))
             .py(px(if short { 12. } else { 24. }))
             .when(!short, |s| {
-                s.child(
-                    div()
-                        .mb(px(9.))
-                        .size(px(42.))
-                        .rounded(px(13.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(primary_soft())
-                        .child(kit_icon("sparkles", 22., accent_color())),
-                )
+                s.child(ws::well(46.).mb(px(8.)).child(studio::glyph(28.)))
             })
             .child(
                 div()
@@ -482,16 +447,10 @@ impl GxboardApp {
         .enumerate()
         {
             v = v.child(
-                row()
-                    .id(format!("starter-{i}"))
-                    .h(px(if short { 35. } else { 41. }))
-                    .gap(px(10.))
-                    .px(px(11.))
-                    .rounded(px(10.))
-                    .cursor_pointer()
-                    .bg(inset_color())
-                    .hover(|s| s.bg(picked_color()))
-                    .active(|s| s.bg(primary_soft()))
+                ws::item(format!("starter-{i}"), false)
+                    .h(px(if short { 36. } else { 44. }))
+                    .border_1()
+                    .border_color(border_soft())
                     .child(kit_icon(icon, 15., fg_secondary()))
                     .child(div().flex_1().truncate().child(label))
                     .child(kit_icon("arrow-up-right", 14., fg_muted()))
@@ -512,7 +471,7 @@ impl GxboardApp {
                         app.open_ai_settings(cx)
                     })
                     .ghost()
-                    .text_color(accent_color()),
+                    .text_color(accent_ink()),
                 ),
             )
         } else if !self.granted() {
@@ -530,7 +489,7 @@ impl GxboardApp {
                                 a.probe_model(cx)
                             })
                             .ghost()
-                            .text_color(accent_color()),
+                            .text_color(accent_ink()),
                         ),
                 )
                 .when(
@@ -557,7 +516,7 @@ impl GxboardApp {
         let full = layout == Layout::Full;
         let float = layout == Layout::Float;
         let (width, height) = self.chat_size(w);
-        let motion = !self.state.settings.reduced_motion && !cx.reduce_motion();
+        let motion = crate::ui::motion::enabled(w, cx);
         let mut pane = div()
             .id("assistant-side")
             .absolute()
@@ -570,14 +529,15 @@ impl GxboardApp {
             .when(!float, |s| s.top_0())
             .when(float, |s| {
                 s.bottom(px(14.))
+                    .right(px(14.))
                     .h(px(height))
-                    .rounded(px(16.))
+                    .rounded(px(spacing().radius_lg))
                     .shadow_lg()
                     .border_1()
             })
             .when(full, |s| s.w_full())
             .when(!full, |s| s.w(px(width)).border_l_1())
-            .bg(surface_color())
+            .bg(rail_color())
             .border_color(border())
             .text_color(fg_color())
             .text_size(px(13.))
@@ -627,10 +587,14 @@ impl GxboardApp {
             }
         }
 
-        pane.with_animation("assistant-in", studio::ease(210, motion), move |s, v| {
-            s.right(px(if float { 14. } else { 0. } + (v - 1.) * 18.))
-                .opacity(0.68 + v * 0.32)
-        })
+        pane.with_animation(
+            "assistant-in",
+            studio::ease(crate::ui::motion::REVEAL, motion),
+            move |s, v| {
+                s.right(px(if float { 14. } else { 0. } + (v - 1.) * 18.))
+                    .opacity(0.68 + v * 0.32)
+            },
+        )
         .into_any_element()
     }
 }

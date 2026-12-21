@@ -1,5 +1,6 @@
 //! Saved database connections, query editor, schema browser and results.
 
+use crate::ui::workspace as ws;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::ButtonVariants;
@@ -10,8 +11,8 @@ use crate::brand_assets::ui_icon;
 use crate::store::DbProfile;
 use crate::theme::*;
 
+use super::GxboardApp;
 use super::state::InputId;
-use super::{GxboardApp, welcome_glow};
 
 mod completion;
 pub(super) mod endpoint;
@@ -96,14 +97,8 @@ pub(super) fn engine_icon(kind: &str, size: f32) -> AnyElement {
         _ => 0xf26d7d,
     };
     let scale = if kind == "redis" { 0.62 } else { 0.68 };
-    div()
-        .size(px(size))
-        .flex_none()
-        .rounded(px(size * 0.22))
-        .bg(rgb(color))
-        .flex()
-        .items_center()
-        .justify_center()
+    // 引擎底色用于区分连接类型，固定白色图标保证在列表和连接向导中一致。
+    ws::brand_tile(size, color)
         .child(
             svg()
                 .size(px(size * scale))
@@ -157,20 +152,14 @@ impl GxboardApp {
     ) -> AnyElement {
         let tree = !self.features.panes.db_hidden
             || self.selected_db_profile().is_none_or(|p| p.kind == "redis");
-        div()
-            .flex()
-            .size_full()
-            .min_h(px(0.))
-            .min_w(px(0.))
-            .bg(surface_color())
-            .overflow_hidden()
+        // 左右列共用暗色间隙，收起树时正文自动收回这部分宽度。
+        ws::split(false)
             .when(tree, |s| s.child(self.render_db_sidebar(cx)))
             .child(self.render_db_main(window, cx))
             .into_any_element()
     }
 
     fn render_db_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        use gpui_component::button::ButtonVariants;
         let db = &self.features.db;
         let filter = self.features.forms.db_search.trim().to_lowercase();
         let profiles = &self.state.databases;
@@ -192,34 +181,20 @@ impl GxboardApp {
             let selected =
                 active || db.selected.is_none() && db.wizard.highlight.as_ref() == Some(&id);
             let dot = if active && db.busy {
-                rgb(0xf59e0b)
+                warning_text()
             } else if active && db.message_ok {
                 success_color()
             } else {
-                rgb(0xd1d5db)
+                fg_muted().opacity(0.5)
             };
             let owner = cx.weak_entity();
             let menu_id = id.clone();
             let redis = profile.kind == "redis";
-            let item = div()
-                .id(format!("db-profile-{id}"))
-                .flex()
-                .flex_none()
+            let item = ws::item(format!("db-profile-{id}"), selected)
                 .w_full()
-                .h(px(52.))
-                .px(px(7.))
+                .h(px(54.))
+                .px(px(6.))
                 .gap(px(6.))
-                .items_center()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(if selected {
-                    primary_ring()
-                } else {
-                    transparent()
-                })
-                .when(selected, |s| s.bg(primary_soft()))
-                .hover(|s| s.bg(inset_color()))
-                .cursor_pointer()
                 .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
                     if active {
                         if event.click_count() > 1 {
@@ -252,7 +227,15 @@ impl GxboardApp {
                                         w.collapsed = !w.collapsed;
                                         cx.notify()
                                     }))
-                                    .child(if db.wizard.collapsed { "▸" } else { "▾" }),
+                                    .child(super::kit_icon(
+                                        if db.wizard.collapsed {
+                                            "chevron-right"
+                                        } else {
+                                            "chevron-down"
+                                        },
+                                        14.,
+                                        fg_secondary(),
+                                    )),
                             )
                         }),
                 )
@@ -294,7 +277,7 @@ impl GxboardApp {
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(px(12.))
                                 .font_family(MONO)
                                 .text_color(fg_secondary())
                                 .overflow_hidden()
@@ -398,7 +381,7 @@ impl GxboardApp {
                     .cursor_pointer()
                     .hover(|s| {
                         s.bg(primary_soft())
-                            .text_color(accent_color())
+                            .text_color(accent_ink())
                             .border_color(primary_ring())
                     })
                     .on_click(cx.listener(move |app, _, _, cx| {
@@ -417,73 +400,56 @@ impl GxboardApp {
                     .into_any_element(),
             )
         }
-        div()
-            .w(px(248.))
-            .min_w(px(180.))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .border_r_1()
-            .border_color(border())
-            .bg(surface_color())
-            .child(
+        // 搜索占整行，新增入口常驻标题栏，避免窄窗口里占位词被挤掉。
+        ws::rail(if self.features.panes.compact == Some(true) {
+            211.
+        } else {
+            250.
+        })
+        .child(
+            ws::heading("database", "数据库连接").child(
+                crate::ui::mini("db-new-profile", "plus", "新建数据库连接")
+                    .on_click(cx.listener(|a, _, _, cx| a.db_new_draft(cx))),
+            ),
+        )
+        .child(self.input_box(
+            InputId::DbSearch,
+            if self.features.panes.compact == Some(true) {
+                "搜索连接"
+            } else {
+                "连接、表或字段"
+            },
+            cx,
+        ))
+        .when(!profiles.is_empty(), |s| {
+            s.child(
                 div()
                     .flex()
                     .items_center()
-                    .flex_none()
-                    .gap(px(6.))
-                    .px(px(10.))
-                    .pt(px(10.))
-                    .pb(px(8.))
-                    .border_b_1()
-                    .border_color(border_soft())
-                    .child(div().flex_1().min_w(px(0.)).child(self.input_box(
-                        InputId::DbSearch,
-                        "连接、表或字段",
-                        cx,
-                    )))
-                    .child(
-                        self.action("db-new-profile", "＋  新建", false, cx, Self::db_new_draft)
-                            .secondary()
-                            .h(px(28.))
-                            .w(px(72.)),
-                    ),
+                    .justify_between()
+                    .px(px(5.))
+                    .text_size(px(12.))
+                    .text_color(fg_muted())
+                    .child(format!("连接 · {visible}"))
+                    .child(format!("已连接 {}", usize::from(db.selected.is_some()))),
             )
-            .when(!profiles.is_empty(), |s| {
-                s.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(px(16.))
-                        .pt(px(12.))
-                        .pb(px(2.))
-                        .text_size(px(12.))
-                        .text_color(fg_secondary())
-                        .child(format!("数据库连接 · {visible}"))
-                        .child(format!("已连接 {}", usize::from(db.selected.is_some()))),
-                )
-            })
-            .child(
-                div()
-                    .id("db-connections-scroll")
-                    .flex()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .flex_col()
-                    .gap(px(4.))
-                    .pl(px(8.))
-                    .pr(px(12.))
-                    .py(px(8.))
-                    .children(rows),
-            )
-            .into_any_element()
+        })
+        .child(
+            div()
+                .id("db-connections-scroll")
+                .flex()
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .flex_col()
+                .gap(px(4.))
+                .pr(px(2.))
+                .children(rows),
+        )
+        .into_any_element()
     }
 
     fn render_db_main(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        use gpui_component::button::{Button, ButtonVariants};
         if let Some(profile) = self.selected_db_profile() {
             if profile.kind == "redis" {
                 return self.render_redis_workspace(profile, cx);
@@ -498,52 +464,34 @@ impl GxboardApp {
             .as_ref()
             .and_then(|id| self.state.databases.iter().find(|p| &p.id == id))
             .or_else(|| self.state.databases.first());
-        let mut start = div()
-            .w(px(382.))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .text_color(fg_color())
-            .child(super::studio::network_art().w(px(207.)).h(px(120.)))
-            .child(
-                div()
-                    .mt(px(21.))
-                    .text_size(px(21.))
-                    .line_height(px(32.))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child("数据库工作台"),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
-                    .mb(px(12.))
-                    .text_size(px(13.))
-                    .line_height(px(20.))
-                    .text_color(fg_secondary())
-                    .child(if preview.is_some() {
-                        "选择左侧连接，开始浏览和管理数据"
-                    } else {
-                        "新建连接，开始浏览数据和编写查询"
-                    }),
-            );
+        let mut start = ws::empty(
+            &crate::ui::art::STATION,
+            "数据库连接",
+            if preview.is_some() {
+                "选择左侧连接，开始浏览和管理数据"
+            } else {
+                "新建连接，开始浏览数据和编写查询"
+            },
+        )
+        .w(px(382.))
+        .max_w_full()
+        .flex_none();
         if let Some(p) = preview {
             let id = p.id.clone();
             let edit = p.clone();
             start = start
                 .child(
                     div()
-                        .w_full()
                         .flex()
                         .items_center()
+                        .w_full()
                         .gap(px(12.))
-                        .bg(surface_color())
+                        .bg(rail_color())
                         .border_1()
                         .border_color(border())
-                        .px(px(18.))
-                        .py(px(16.))
-                        .shadow_sm()
-                        .rounded(px(14.))
+                        .px(px(16.))
+                        .py(px(14.))
+                        .rounded(px(spacing().radius_lg))
                         .child(engine_icon(&p.kind, 32.))
                         .child(
                             div()
@@ -572,9 +520,9 @@ impl GxboardApp {
                                 ),
                         )
                         .child(
-                            Button::new("db-connect")
-                                .primary()
-                                .label("连接  →")
+                            super::command_button("db-connect", true)
+                                .label("连接")
+                                .child(super::kit_icon("arrow-up-right", 15., on_accent()))
                                 .on_click(cx.listener(move |app, _, _, cx| app.db_select(&id, cx))),
                         ),
                 )
@@ -594,24 +542,14 @@ impl GxboardApp {
                             .ghost(),
                         )
                         .child(
-                            self.action(
-                                "db-new-main",
-                                "＋  新建连接",
-                                false,
-                                cx,
-                                Self::db_new_draft,
-                            )
-                            .ghost(),
+                            self.action("db-new-main", "新建连接", false, cx, Self::db_new_draft)
+                                .ghost(),
                         ),
                 );
         } else {
             start = start.child(
                 div().mt(px(14.)).child(
-                    Button::new("db-new-main")
-                        .label("＋  新建连接")
-                        .primary()
-                        .w(px(108.))
-                        .h(px(34.))
+                    crate::ui::action_button("db-new-main", "plus", "新建连接", true)
                         .on_click(cx.listener(|app, _, _, cx| app.db_new_draft(cx))),
                 ),
             )
@@ -628,17 +566,14 @@ impl GxboardApp {
                 .ghost(),
             ),
         );
-        div()
-            .relative()
-            .flex()
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
+        // 在小窗口内允许起始页滚动，避免操作按钮落在裁切区。
+        ws::document()
+            .id("db-welcome")
+            .overflow_y_scroll()
             .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .child(welcome_glow())
+            .child(div().flex_1().min_h(px(20.)))
             .child(start)
+            .child(div().flex_1().min_h(px(20.)))
             .into_any_element()
     }
 
@@ -664,82 +599,79 @@ impl GxboardApp {
                 let relational = self
                     .selected_db_profile()
                     .is_some_and(|p| p.kind != "mongodb");
-                let node = div()
-                    .id(format!("db-table-{table}"))
-                    .w_full()
-                    .px(px(8.0))
-                    .py(px(4.0))
-                    .rounded(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .text_size(px(12.0))
-                    .text_color(fg_secondary())
-                    .cursor_pointer()
-                    .when(self.features.db.table == *table, |s| {
-                        s.bg(primary_soft()).text_color(accent_color())
-                    })
-                    .hover(|s| s.bg(primary_soft()).text_color(fg_color()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.db_select_table(&table_name, cx);
+                let node = ws::item(
+                    format!("db-table-{table}"),
+                    self.features.db.table == *table,
+                )
+                .w_full()
+                .px(px(8.))
+                .py(px(5.))
+                .gap(px(6.))
+                .text_size(px(13.))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.db_select_table(&table_name, cx);
+                }))
+                .child(super::kit_icon("table-2", 14.0, fg_muted()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(table.clone())
+                        .when(self.state.settings.show_table_comments, |s| {
+                            s.when_some(
+                                self.features
+                                    .db
+                                    .table_comments
+                                    .get(table)
+                                    .filter(|text| !text.is_empty()),
+                                |s, text| {
+                                    s.child(
+                                        div()
+                                            .text_size(px(10.))
+                                            .text_color(fg_muted())
+                                            .text_ellipsis()
+                                            .overflow_hidden()
+                                            .child(text.clone()),
+                                    )
+                                },
+                            )
+                        }),
+                )
+                .context_menu(move |m, _, _| {
+                    use super::menus::command;
+                    let browse = target.clone();
+                    let copy = target.clone();
+                    let design = target.clone();
+                    m.item(command(&owner, "table-2", "浏览数据", move |a, cx| {
+                        a.db_select_table(&browse, cx)
                     }))
-                    .child(super::kit_icon("table-2", 14.0, fg_muted()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(table.clone())
-                            .when(self.state.settings.show_table_comments, |s| {
-                                s.when_some(
-                                    self.features
-                                        .db
-                                        .table_comments
-                                        .get(table)
-                                        .filter(|text| !text.is_empty()),
-                                    |s, text| {
-                                        s.child(
-                                            div()
-                                                .text_size(px(10.))
-                                                .text_color(fg_muted())
-                                                .text_ellipsis()
-                                                .overflow_hidden()
-                                                .child(text.clone()),
-                                        )
-                                    },
-                                )
-                            }),
-                    )
-                    .context_menu(move |m, _, _| {
-                        use super::menus::command;
-                        let browse = target.clone();
-                        let copy = target.clone();
-                        let design = target.clone();
-                        m.item(command(&owner, "table-2", "浏览数据", move |a, cx| {
-                            a.db_select_table(&browse, cx)
+                    .when(relational, |m| {
+                        m.item(command(&owner, "pencil", "设计表", move |a, cx| {
+                            a.design_existing_table(&design, cx)
                         }))
-                        .when(relational, |m| {
-                            m.item(command(&owner, "pencil", "设计表", move |a, cx| {
-                                a.design_existing_table(&design, cx)
-                            }))
-                        })
-                        .item(command(
-                            &owner,
-                            "copy",
-                            "复制名称",
-                            move |_, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
-                            },
-                        ))
                     })
-                    .into_any_element();
+                    .item(command(
+                        &owner,
+                        "copy",
+                        "复制名称",
+                        move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())),
+                    ))
+                })
+                .into_any_element();
                 let metadata = self.features.db.wizard.columns.get(table);
                 div()
                     .flex()
                     .flex_col()
                     .child(node)
+                    .border_l_2()
+                    .border_color(if self.features.db.table == *table {
+                        accent_color()
+                    } else {
+                        transparent()
+                    })
                     .when(self.features.db.table == *table, |s| {
                         s.when_some(metadata, |s, columns| {
                             s.child(div().flex().flex_col().pl(px(24.)).children(
@@ -842,7 +774,8 @@ impl GxboardApp {
                     .items_center()
                     .pt(px(9.))
                     .when(self.features.db.message.is_empty(), |s| {
-                        s.child(super::studio::illustration(1).w(px(126.)).h(px(79.)))
+                        // 查询尚无输出时沿用连接页的工作站插画。
+                        s.child(crate::ui::art::STATION.image().w(px(126.)).h(px(79.)))
                     })
                     .when_some(result_message, |s, message| s.child(message))
                     .when(self.features.db.message.is_empty(), |s| {
@@ -907,7 +840,8 @@ impl GxboardApp {
                             .flex_1()
                             .px(px(7.0))
                             .py(px(9.0))
-                            .bg(inset_color())
+                            // 表头和奇偶行保留相同的滚动度量，只用灰阶分层。
+                            .bg(surface_color().blend(hover_fill()))
                             .border_b_1()
                             .border_color(border())
                             .text_size(px(13.0))
@@ -983,11 +917,14 @@ impl GxboardApp {
                                     })
                                     .when(staged.is_some(), |s| {
                                         s.bg(primary_soft())
-                                            .text_color(accent_color())
+                                            .text_color(accent_ink())
                                             .font_weight(WEIGHT_SEMIBOLD)
                                     })
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(primary_soft()))
+                                    // 编辑中和暂存单元格已有状态色，悬停不能覆盖它。
+                                    .when(staged.is_none() && db.edit != Some((r, col)), |s| {
+                                        s.hover(|s| s.bg(hover_fill()))
+                                    })
                                     .on_click(cx.listener(move |app, _, _, cx| {
                                         app.select_cell(r, col, editable, cx)
                                     }))
@@ -1000,8 +937,8 @@ impl GxboardApp {
                             .w_full()
                             .flex_none()
                             .min_w(px(total))
-                            .when(r % 2 == 1, |s| s.bg(inset_color()))
-                            .hover(|s| s.bg(primary_soft()))
+                            .when(r % 2 == 1, |s| s.bg(rail_color()))
+                            .hover(|s| s.bg(hover_fill()))
                             .child(gutter((r + 1).to_string()))
                             .children(cells)
                             .into_any_element()
@@ -1080,18 +1017,11 @@ impl GxboardApp {
         use super::studio::mini;
         let panes = &self.features.panes;
         let db = &self.features.db;
-        let h = panes.height(false, window, self.state.settings.layout == "side");
+        let h = panes.height(false, self.frame(window).height);
         let expanded = panes.expanded && db.wizard.confirm.is_none() && !db.ai_prompt;
         let header = self.query_tabs(profile, cx);
-        let actions = div()
-            .flex()
-            .items_center()
-            .flex_none()
+        let actions = ws::toolbar()
             .gap(px(7.))
-            .h(px(42.))
-            .border_b_1()
-            .border_color(border_soft())
-            .px(px(12.))
             .child(
                 self.action(
                     "db-run-sql",
@@ -1104,9 +1034,10 @@ impl GxboardApp {
                     cx,
                     Self::db_run_sql,
                 )
-                .h(px(31.))
-                .rounded(px(5.))
-                .child(super::kit_icon("play", 13., on_accent())),
+                .when(!db.busy, |b| {
+                    b.child(super::kit_icon("play", 13., on_accent()))
+                })
+                .loading(db.busy),
             )
             .when(!db.busy, |s| {
                 s.child(
@@ -1201,13 +1132,7 @@ impl GxboardApp {
                     cx.notify();
                 })),
             );
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
-            .min_h(px(0.))
+        ws::document()
             .child(header)
             .when(!expanded, |s| {
                 s.child(actions)
@@ -1279,7 +1204,11 @@ impl GxboardApp {
                     .child(self.result_panel(result_area, cx))
                     .with_animation(
                         format!("results-view-{}", db.panel.view),
-                        super::studio::ease(130, !self.state.settings.reduced_motion),
+                        // 键盘切换结果页时立即显示内容，避免连续翻页时反复淡入。
+                        super::studio::ease(
+                            crate::ui::motion::FEEDBACK,
+                            crate::ui::motion::enabled(window, cx),
+                        ),
                         |el, v| el.opacity(0.68 + v * 0.32),
                     ),
             )

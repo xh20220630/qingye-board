@@ -1,3 +1,4 @@
+use crate::ui::workspace as ws;
 use std::{
     collections::HashSet,
     sync::{Arc, OnceLock},
@@ -176,20 +177,6 @@ fn sections(active: usize, query: &str, saved: Option<&HashSet<String>>) -> Vec<
     }
 }
 
-fn badge(count: usize) -> Div {
-    div()
-        .h(px(20.))
-        .px(px(7.))
-        .rounded(px(6.))
-        .bg(border_soft())
-        .text_color(fg_secondary())
-        .flex()
-        .items_center()
-        .text_size(px(12.))
-        .font_family("Consolas")
-        .child(count.to_string())
-}
-
 fn tool_tile(
     tool: &'static AiTool,
     id: usize,
@@ -201,16 +188,8 @@ fn tool_tile(
     let icon = window
         .use_asset::<ToolIcon>(&tool.icon.as_str(), cx)
         .flatten();
-    let logo = div()
-        .size(px(38.))
-        .rounded(px(10.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(border())
-        .overflow_hidden();
+    // 站点图标使用原色。缺图时按标题稳定取色，刷新和切换强调色不改变识别标记。
+    let logo = ws::well(38.).overflow_hidden();
     let logo = if let Some(icon) = icon {
         logo.bg(bg_color()).child(
             img(icon)
@@ -225,16 +204,16 @@ fn tool_tile(
             .font_weight(WEIGHT_BOLD)
             .child(tool.title.chars().take(1).collect::<String>())
     };
-    div()
+    ws::panel()
+        .flex_row()
         .id(("ai-tool", id))
         .relative()
         .flex_1()
-        .min_w(px(0.))
-        .rounded(px(13.))
-        .bg(surface_color())
-        .border_1()
-        .border_color(border())
-        .hover(|s| s.border_color(primary_ring()).shadow_sm())
+        .hover(|s| {
+            s.border_color(field_border())
+                .bg(surface_color().blend(hover_fill()))
+        })
+        .active(|s| s.bg(picked_color()))
         .cursor_pointer()
         .on_click(move |_, _, cx| cx.open_url(&tool.url))
         .flex()
@@ -251,8 +230,8 @@ fn tool_tile(
                 .child(
                     div()
                         .pr(px(21.))
-                        .text_size(px(13.5))
-                        .line_height(px(17.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
                         .font_weight(WEIGHT_SEMIBOLD)
                         .text_color(fg_color())
                         .truncate()
@@ -302,7 +281,7 @@ fn tool_tile(
             .child(kit_icon(
                 "star",
                 15.,
-                if saved { rgb(0xe9a226) } else { fg_muted() },
+                if saved { tone(3) } else { fg_muted() },
             )),
         )
 }
@@ -352,34 +331,29 @@ impl GxboardApp {
         let columns = (((width - 2. * pad + gap) / (226. + gap)).floor() as usize).max(1);
         let data = rows(sections(active, &query, saved.then_some(fav)), columns);
         let body = if data.is_empty() {
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .pt(px(75.))
-                .gap(px(12.))
-                .text_size(px(13.))
-                .text_color(fg_secondary())
-                .child(kit_icon(
-                    if saved { "star" } else { "search" },
-                    26.,
-                    fg_muted(),
-                ))
-                .child(if saved && fav.is_empty() {
-                    "点击卡片上的星标，收藏常用工具"
+            ws::empty(
+                &crate::ui::art::FOLDER,
+                if saved && fav.is_empty() {
+                    "还没有收藏工具"
                 } else {
                     "没有符合条件的工具"
-                })
-                .child(
-                    self.action("reset-catalog", "清空筛选", false, cx, |app, cx| {
-                        app.features.toolbox.ai_category = 0;
-                        app.features.toolbox.favorites = false;
-                        app.features.forms.ai_catalog_search.clear();
-                        cx.notify()
-                    }),
-                )
-                .into_any_element()
+                },
+                if saved && fav.is_empty() {
+                    "点击卡片上的星标，收藏常用工具"
+                } else {
+                    "换个关键词或清空筛选后再试"
+                },
+            )
+            .flex_1()
+            .child(
+                self.action("reset-catalog", "清空筛选", false, cx, |app, cx| {
+                    app.features.toolbox.ai_category = 0;
+                    app.features.toolbox.favorites = false;
+                    app.features.forms.ai_catalog_search.clear();
+                    cx.notify()
+                }),
+            )
+            .into_any_element()
         } else {
             let state = window
                 .use_keyed_state(
@@ -403,10 +377,10 @@ impl GxboardApp {
                         .line_height(px(23.))
                         .font_weight(WEIGHT_SEMIBOLD)
                         .when(*title == "热门工具", |s| {
-                            s.child(kit_icon("flame", 14., rgb(0xf28337)))
+                            s.child(kit_icon("flame", 16., tone(2)))
                         })
                         .child(*title)
-                        .child(badge(*count))
+                        .child(ws::count(*count))
                         .into_any_element(),
                     Row::Cards(tools) => {
                         let mut row = base.gap(px(gap)).pb(px(if index + 1 == data.len() {
@@ -444,7 +418,7 @@ impl GxboardApp {
                 .to_owned()
         }));
         let shortcuts = div().flex_1().min_w_0().child(
-            super::section_tabs("catalog-categories", active, labels, cx, |a, i, _| {
+            super::tabs("catalog-categories", active, labels, cx, |a, i, _| {
                 a.features.toolbox.ai_category = i
             })
             .menu(true),
@@ -455,9 +429,8 @@ impl GxboardApp {
             .flex_none()
             .bg(surface_color())
             .px(px(pad))
-            .pt(px(18.))
-            .pb(px(12.))
-            .gap(px(15.))
+            .py(px(10.))
+            .gap(px(10.))
             .border_b_1()
             .border_color(border_soft())
             .child(
@@ -472,23 +445,14 @@ impl GxboardApp {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .child(
-                                div()
-                                    .size(px(36.))
-                                    .rounded(px(11.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .bg(primary_soft())
-                                    .child(kit_icon("sparkles", 21., accent_color())),
-                            )
+                            .child(ws::well(36.).child(kit_icon("sparkles", 19., fg_color())))
                             .child(
                                 div()
                                     .text_size(px(19.))
                                     .font_weight(WEIGHT_CARD_TITLE)
                                     .child("AI 工具集"),
                             )
-                            .child(badge(total)),
+                            .child(ws::count(total)),
                     )
                     .child(
                         div()
@@ -534,7 +498,7 @@ impl GxboardApp {
             .min_w(px(0.))
             .min_h(px(0.))
             .h_full()
-            .bg(inset_color())
+            .bg(rail_color())
             .child(header)
             .child(body)
             .into_any_element()

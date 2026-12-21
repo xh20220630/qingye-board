@@ -144,7 +144,7 @@ register! {
     delete_note "删除笔记" "notes" "" Critical false,
  ],
  8=>[
-    layout "设置导航布局" "" "side 或 top" Write false,
+    layout "设置导航布局" "" "top、bottom 或 side" Write false,
     preference "修改偏好" "" "tray、close_to_tray、startup、table_comments、field_types、collapsed 后加空格和 on/off" Critical false,
     account "打开账号与同步" "" "" Interactive false,
     preferences "查看外观设置" "" "" Read false,

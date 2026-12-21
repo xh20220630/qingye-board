@@ -154,11 +154,12 @@ impl Grid {
         (row as u16, col as u16)
     }
     fn bg(self) -> u32 {
-        if self.light { 0xffffff } else { 0x18191b }
+        if self.light { 0xfdfdfe } else { 0x111113 }
     }
     fn fg(self) -> u32 {
         if self.light { 0x202223 } else { 0xf2f3f4 }
     }
+    // 应用主题只影响终端容器。网格按会话底色决定光标和选区，保留命令行程序的 ANSI 色。
     fn color(self, color: vt100::Color, default: u32) -> u32 {
         if self.light
             && let vt100::Color::Idx(i @ 0..=15) = color
@@ -980,7 +981,8 @@ impl GxboardApp {
             .bg(rgb(g.bg()))
             .border_1()
             .border_color(if active && t.peer.is_some() {
-                rgb(0x39aa8c)
+                // 亮绿边线与光标指向同一输入目标，色阶按终端底色选择。
+                rgb(if g.light { 0x19885b } else { 0x56cfa5 })
             } else {
                 transparent()
             })
@@ -1144,11 +1146,7 @@ impl GxboardApp {
     }
 
     pub(super) fn terminal_view(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        use gpui_component::{
-            Sizable,
-            button::{Button, ButtonVariants},
-            tab::Tab,
-        };
+        use gpui_component::{button::ButtonVariants, tab::Tab};
         let t = &self.features.studio.terminal;
         let light = t.light;
         let active = t.active();
@@ -1165,15 +1163,13 @@ impl GxboardApp {
             - self.rail_width(window)
             - self.dock_width(window))
             / if t.peer.is_some() { 2. } else { 1. };
-        let h = window.viewport_size().height.as_f32()
-            - if self.state.settings.layout == "side" {
-                62.
-            } else {
-                104.
-            }
+        // 主终端按工作区净高度计算行数，嵌入服务器的终端继续使用实测边界。
+        let h = self.frame(window).height
             - 48.
             - 33.
-            - if t.closing || t.searching { 44. } else { 0. };
+            - if t.closing { 44. } else { 0. }
+            - if t.searching { 44. } else { 0. }
+            - if t.failure.is_empty() { 0. } else { 28. };
         let embedded = !self.features.studio.terminal_open;
         let (w, h) = if embedded && t.pane_size.width > px(0.) {
             (
@@ -1192,15 +1188,15 @@ impl GxboardApp {
             light,
         };
         let text = rgb(g.fg());
-        let muted = rgb(if light { 0x656b70 } else { 0xa9adb2 });
-        let bar = rgb(if light { 0xf4f5f5 } else { 0x202124 });
-        let rule = rgb(if light { 0xe4e6e6 } else { 0x343638 });
+        // 终端主题仅控制字符网格。导航、搜索和状态条始终跟随应用外观，避免切换终端配色后文字失去对比。
+        let muted = fg_muted();
+        let bar = rail_color();
+        let rule = border();
         let control = move |id: &'static str, icon: &'static str, tip: &'static str| {
-            Button::new(id)
-                .small()
+            command_button(id, false)
                 .ghost()
-                .h(px(36.))
-                .min_w(px(36.))
+                .flex_none()
+                .min_w(px(32.))
                 .px(px(6.))
                 .gap(px(5.))
                 .accessibility_label(tip)
@@ -1256,9 +1252,7 @@ impl GxboardApp {
                     )
             })
             .collect::<Vec<_>>();
-        let tabs = div()
-            .flex_1()
-            .min_w_0()
+        let tabs = ws::session_slot()
             .px(px(6.))
             .when(!t.items.is_empty(), |el| {
                 el.child(super::session_tabs(
@@ -1272,15 +1266,11 @@ impl GxboardApp {
                     },
                 ))
             });
-        let controls = div()
-            .flex()
-            .items_center()
+        // 行列计算依赖工具栏的 48 px 高度，不能随按钮文字折行。
+        let controls = ws::sessions()
             .h(px(48.))
-            .flex_none()
-            .bg(inset_color())
-            .border_b_1()
-            .border_color(rule)
-            .pr(px(9.))
+            .pl(px(4.))
+            .text_color(fg_color())
             .gap(px(3.))
             .child(tabs)
             .child(
@@ -1348,10 +1338,14 @@ impl GxboardApp {
                 .items_center()
                 .justify_center()
                 .gap(px(12.))
-                .child(super::studio::network_art().w(px(180.)).h(px(112.)))
-                .child("还没有打开的会话")
+                .bg(surface_color())
+                .child(ws::empty(
+                    &crate::ui::art::STATION,
+                    "还没有打开的会话",
+                    "新建 PowerShell、CMD 或连接 SSH 服务器",
+                ))
                 .child(
-                    self.action("start-ps", "新建 PowerShell", false, cx, |a, cx| {
+                    self.action("start-ps", "新建 PowerShell", true, cx, |a, cx| {
                         a.start_local(true, cx)
                     }),
                 );
@@ -1371,7 +1365,15 @@ impl GxboardApp {
             .text_color(text)
             .when(!embedded, |el| el.child(controls))
             .when(!t.failure.is_empty(), |el| {
-                el.child(div().text_color(rgb(0xed6b72)).child(t.failure.clone()))
+                el.child(
+                    div()
+                        .flex_none()
+                        .h(px(28.))
+                        .px_3()
+                        .truncate()
+                        .text_color(rgb(if light { 0xac2119 } else { 0xffaaa3 }))
+                        .child(t.failure.clone()),
+                )
             })
             .when(t.closing, |el| {
                 el.child(
@@ -1382,6 +1384,7 @@ impl GxboardApp {
                         .px(px(16.))
                         .gap(px(12.))
                         .bg(bar)
+                        .text_color(fg_color())
                         .child(div().flex_1().min_w_0().truncate().child(format!(
                                 "结束「{}」及其正在运行的程序？",
                                 current
@@ -1405,12 +1408,8 @@ impl GxboardApp {
             })
             .when(t.searching, |el| {
                 el.child(
-                    div()
-                        .flex()
+                    ws::toolbar()
                         .h(px(44.))
-                        .items_center()
-                        .px(px(14.))
-                        .gap(px(10.))
                         .bg(surface_color())
                         .text_color(fg_color())
                         .child(div().w(px(310.)).child(self.input_box(
@@ -1456,10 +1455,9 @@ impl GxboardApp {
                     .child(format!("{} × {}    ·    UTF-8", g.cols, g.rows))
                     .when(scroll > 0, |el| {
                         el.child(
-                            Button::new("tail-terminal")
-                                .small()
+                            command_button("tail-terminal", false)
                                 .ghost()
-                                .text_color(text)
+                                .text_color(fg_color())
                                 .label(format!("已上滚 {scroll} 行 · 返回底部"))
                                 .on_click(cx.listener(move |a, _, _, cx| {
                                     if let Some(s) = a.features.studio.terminal.items.get(active) {
@@ -1470,7 +1468,7 @@ impl GxboardApp {
                         )
                     })
                     .child(div().flex_1())
-                    .when(!embedded, |el| {
+                    .when(!embedded && g.cols > 91 && scroll == 0, |el| {
                         el.child("Ctrl + Shift + C  复制    Ctrl + V  粘贴")
                     })
                     .when(embedded && g.cols > 64, |el| {
@@ -1497,27 +1495,23 @@ impl GxboardApp {
                         ))
                     })
                     .child(
-                        Button::new("font-less")
-                            .small()
-                            .ghost()
-                            .tooltip("缩小")
-                            .child(kit_icon("minus", 15., text))
+                        // 缩放只调整网格字号，状态栏控件保持固定尺寸与全局配色。
+                        super::studio::mini("font-less", "minus", "缩小")
+                            .size(px(28.))
                             .on_click(cx.listener(|a, _, _, cx| a.zoom_terminal(-1, cx))),
                     )
                     .child(
-                        Button::new("font-reset")
-                            .small()
+                        command_button("font-reset", false)
                             .ghost()
-                            .text_color(text)
+                            .h(px(28.))
+                            .text_color(fg_color())
+                            .tooltip("恢复默认字号")
                             .label(format!("{font_size} px"))
                             .on_click(cx.listener(|a, _, _, cx| a.zoom_terminal(0, cx))),
                     )
                     .child(
-                        Button::new("font-more")
-                            .small()
-                            .ghost()
-                            .tooltip("放大")
-                            .child(kit_icon("plus", 15., text))
+                        super::studio::mini("font-more", "plus", "放大")
+                            .size(px(28.))
                             .on_click(cx.listener(|a, _, _, cx| a.zoom_terminal(1, cx))),
                     ),
             )

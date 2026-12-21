@@ -15,7 +15,8 @@ pub fn popover() -> Div {
         .border_color(Theme::line_border())
         .rounded(px(MENU_RADIUS))
         .shadow(theme::shadow_menu())
-        .font_family(theme::UI_FONT)
+        // 菜单可能绘制到独立浮层，不能依赖正文容器继承字体。
+        .font_family(crate::embed::ui_font())
         .text_color(Theme::text())
 }
 pub fn panel() -> Div {
@@ -25,7 +26,7 @@ pub fn panel() -> Div {
         .border_color(Theme::line_border())
         .rounded(px(MENU_RADIUS))
         .shadow(theme::shadow_panel())
-        .font_family(theme::UI_FONT)
+        .font_family(crate::embed::ui_font())
         .text_color(Theme::text())
 }
 pub use crate::ui::{MENU_RADIUS, ROW_RADIUS, MENU_ROW_H, MENU_PAD_Y, MENU_INSET};

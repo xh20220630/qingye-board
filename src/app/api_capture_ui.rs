@@ -1,9 +1,5 @@
 //! Loopback HTTP capture. CONNECT entries carry endpoint metadata only.
-use super::{
-    GxboardApp,
-    api_ui::{fields::Cell, response::network_art},
-    state::InputId,
-};
+use super::{GxboardApp, api_ui::fields::Cell, state::InputId};
 use crate::{
     capture::{self, Flow},
     theme::*,
@@ -114,7 +110,7 @@ impl GxboardApp {
                 .gap(px(8.))
                 .px(px(12.))
                 .py(px(7.))
-                .text_size(px(12.))
+                .text_size(px(13.))
         };
         let rows =
             visible
@@ -134,14 +130,14 @@ impl GxboardApp {
                         } else if i % 2 == 0 {
                             surface_color()
                         } else {
-                            inset_color()
+                            rail_color()
                         })
-                        .hover(|s| s.bg(primary_soft()))
+                        .when(wb.flow != Some(index), |s| s.hover(|s| s.bg(hover_fill())))
                         .child(div().w(px(12.)).child(
                             div().size(px(8.)).rounded_full().bg(if good {
                                 success_color()
                             } else {
-                                rgb(0xef4444)
+                                danger_text()
                             }),
                         ))
                         .child(cell((i + 1).to_string(), 42.))
@@ -159,7 +155,7 @@ impl GxboardApp {
                         .child(cell(f.status.clone(), 60.).text_color(if good {
                             success_color()
                         } else {
-                            rgb(0xdc2626)
+                            danger_text()
                         }))
                         .child(cell(host, 148.))
                         .on_click(cx.listener(move |app, _, _, cx| {
@@ -204,11 +200,11 @@ impl GxboardApp {
             .border_color(border())
             .text_size(px(13.))
             .child(div().size(px(10.)).rounded_full().bg(if paused {
-                rgb(0xf59e0b)
+                warning_text()
             } else if running {
-                rgb(0x22c55e)
+                success_color()
             } else {
-                rgb(0xc4c4c4)
+                fg_muted()
             }))
             .child(div().font_weight(WEIGHT_SEMIBOLD).child(if paused {
                 "已暂停"
@@ -240,7 +236,8 @@ impl GxboardApp {
             })
             .when(!running, |s| {
                 s.child(
-                    self.api_icon_button("edit-port", "CreateOutline", cx, |app, cx| {
+                    // 编辑端口和清空记录沿用请求工具栏的键盘提示与图标尺寸。
+                    self.api_icon_button(super::api_ui::RequestTool::EditPort, cx, |app, cx| {
                         let wb = &mut app.features.api.workbench;
                         wb.edit_port = !wb.edit_port;
                         cx.notify()
@@ -282,32 +279,19 @@ impl GxboardApp {
                     }
                 },
             ));
-        let guide = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .gap(px(8.))
-            .text_color(fg_secondary())
-            .text_size(px(12.))
-            .child(network_art(false))
-            .child(
-                div()
-                    .font_weight(WEIGHT_BOLD)
-                    .text_color(fg_color())
-                    .text_size(px(15.))
-                    .child(if !flows.is_empty() {
-                        "没有匹配的请求"
-                    } else if paused {
-                        "抓包已暂停"
-                    } else if running {
-                        "等待网络请求"
-                    } else {
-                        "准备抓包"
-                    }),
-            )
-            .child(if !flows.is_empty() {
+        // 空列表、暂停和过滤均显示真实状态，保留清除筛选的入口。
+        let guide = crate::ui::workspace::empty(
+            &crate::ui::art::STATION,
+            if !flows.is_empty() {
+                "没有匹配的请求"
+            } else if paused {
+                "抓包已暂停"
+            } else if running {
+                "等待网络请求"
+            } else {
+                "准备抓包"
+            },
+            if !flows.is_empty() {
                 "清除筛选可查看全部请求"
             } else if paused {
                 "点击地址旁的播放按钮继续抓包"
@@ -315,28 +299,28 @@ impl GxboardApp {
                 "通过代理的请求将在这里实时显示"
             } else {
                 "点击右上角「开始抓包」，在这里查看请求与响应"
-            })
-            .when(!flows.is_empty(), |s| {
-                s.child(
-                    self.action("clear-filter", "清除筛选", false, cx, |app, cx| {
-                        app.features.api.workbench.filter = 0;
-                        app.features.forms.capture_search.clear();
-                        cx.notify()
-                    }),
-                )
-            });
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.))
+            },
+        )
+        .flex_1()
+        .when(!flows.is_empty(), |s| {
+            s.child(
+                self.action("clear-filter", "清除筛选", false, cx, |app, cx| {
+                    app.features.api.workbench.filter = 0;
+                    app.features.forms.capture_search.clear();
+                    cx.notify()
+                }),
+            )
+        });
+        crate::ui::workspace::document()
+            .mx(px(8.))
+            .mb(px(8.))
             .px(px(14.))
             .pb(px(10.))
             .text_color(fg_color())
-            .bg(surface_color())
             .child(bar)
             .when_some(error, |s, e| {
-                s.child(div().text_color(rgb(0xdc2626)).text_size(px(12.)).child(e))
+                // 抓包状态与启动失败分开呈现，避免错误被下一次工具切换的全局提示覆盖。
+                s.child(super::feedback::notice(true, "抓包调试", e))
             })
             .child(
                 div()
@@ -358,8 +342,7 @@ impl GxboardApp {
                             .child(visible.len().to_string()),
                     )
                     .child(self.api_icon_button(
-                        "capture-clear",
-                        "TrashOutline",
+                        super::api_ui::RequestTool::ClearCapture,
                         cx,
                         Self::capture_clear,
                     ))
@@ -382,16 +365,11 @@ impl GxboardApp {
                     .text_size(px(12.))
                     .text_color(fg_secondary())
                     .child(
-                        super::section_tabs(
-                            "capture-filters",
-                            wb.filter,
-                            FILTERS,
-                            cx,
-                            |a, i, _| {
-                                a.features.api.workbench.filter = i;
-                                a.features.api.workbench.flow = None;
-                            },
-                        )
+                        // 抓包筛选项较多，保留水平滚动和溢出菜单，避免强制等宽挤压文字。
+                        super::tabs("capture-filters", wb.filter, FILTERS, cx, |a, i, _| {
+                            a.features.api.workbench.filter = i;
+                            a.features.api.workbench.flow = None;
+                        })
                         .menu(true),
                     ),
             )

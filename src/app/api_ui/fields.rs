@@ -1,11 +1,8 @@
 use super::GxboardApp;
 use crate::theme::*;
+use crate::ui::form::{self, Kind};
 use gpui::{prelude::*, *};
-use gpui_component::{
-    Sizable,
-    checkbox::Checkbox,
-    input::{Editor, EditorState, Input, InputEvent, InputState},
-};
+use gpui_component::input::{EditorState, InputEvent, InputState};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::app) enum Cell {
@@ -35,9 +32,14 @@ pub(super) struct Draft {
     pub name: String,
     pub method: usize,
     pub url: String,
+    // 输入提示仅属于当前标签，不写入用例、请求历史或同步文件。
+    pub url_error: Option<String>,
+    pub copied: Option<(&'static str, u64)>,
     pub pairs: [Vec<Pair>; 3],
     pub before: String,
     pub before_selected: bool,
+    // HTTP 状态与脚本执行结果互相独立，避免 200 覆盖断言失败。随草稿恢复，重发时清空。
+    pub check_result: Option<(bool, usize)>,
     pub script_log: String,
     pub sent: Option<crate::store::ApiStep>,
     pub script: String,
@@ -60,11 +62,14 @@ impl Default for Draft {
             name: "未命名".into(),
             method: 0,
             url: String::new(),
+            url_error: None,
+            copied: None,
             pairs: std::array::from_fn(|_| vec![Pair::default()]),
             before: String::new(),
             before_selected: false,
             sent: None,
             script_log: String::new(),
+            check_result: None,
             script: String::new(),
             auth: 0,
             user: String::new(),
@@ -143,6 +148,7 @@ struct Field {
     cell: Cell,
     key: String,
     focus: bool,
+    invalid: bool,
     value: String,
     placeholder: &'static str,
 }
@@ -154,6 +160,7 @@ impl RenderOnce for Field {
             cell,
             key,
             focus,
+            invalid,
             value,
             placeholder,
         } = self;
@@ -194,34 +201,33 @@ impl RenderOnce for Field {
                     "javascript"
                 })
                 .line_number(true));
-            Editor::new(&state)
-                .aria_label(placeholder)
-                .h(px(270.))
-                .into_any_element()
+            form::editor(&state, placeholder, 270., window, cx).into_any_element()
         } else {
             let state = bind!(InputState, |s: InputState| s
                 .masked(cell == Cell::AuthSecret));
             if focus {
                 window.focus(&state.focus_handle(cx), cx);
             }
-            let plain = matches!(cell, Cell::Name | Cell::Url | Cell::Pair(..));
-            Input::new(&state)
-                .aria_label(placeholder)
-                .appearance(!plain)
-                .bordered(!plain)
-                .focus_bordered(true)
-                .when(plain && state.focus_handle(cx).is_focused(window), |s| {
-                    s.bg(tone(0).opacity(if is_dark() { 0.12 } else { 0.055 }))
-                        .rounded(px(5.))
-                })
-                .h(px(if cell == Cell::Name { 24. } else { 34. }))
-                .when(cell == Cell::Name, |s| {
-                    s.font_weight(WEIGHT_SEMIBOLD).text_size(px(14.)).px(px(0.))
-                })
-                .when(cell == Cell::Url, |s| {
-                    s.font_family(MONO).text_size(px(13.))
-                })
-                .when(cell == Cell::AuthSecret, |s| s.mask_toggle())
+            // 只替换输入外观，草稿按原有请求 ID 订阅。键值网格不画重复边框。
+            let kind = match cell {
+                Cell::Name => Kind::Caption,
+                Cell::Url => Kind::Address,
+                Cell::Pair(..) => Kind::Cell,
+                Cell::AuthSecret => Kind::Secret,
+                Cell::Timeout | Cell::Port => Kind::Number,
+                Cell::Search => Kind::Search,
+                _ => Kind::Text,
+            };
+            let label = match cell {
+                Cell::Pair(_, i, value) => {
+                    format!("第 {} 行{}", i + 1, if value { "值" } else { "名称" })
+                }
+                _ => placeholder.to_string(),
+            };
+            form::Field::new(&state, label)
+                .kind(kind)
+                .invalid(invalid)
+                .clearable(cell == Cell::Search)
                 .into_any_element()
         }
     }
@@ -259,6 +265,7 @@ impl GxboardApp {
             cell,
             app: cx.weak_entity(),
             key: format!("api-{}-{cell:?}", d.id),
+            invalid: cell == Cell::Url && d.url_error.is_some(),
             focus: cell == Cell::Url && self.features.active_input == Some(super::InputId::ApiUrl),
             value: value.clone(),
             placeholder,
@@ -278,6 +285,8 @@ impl GxboardApp {
                     self.load_request(&step, cx);
                     return;
                 }
+                // 修改地址就撤下上一次提交的错误，输入过程中不触发请求或自动校验。
+                d.url_error = None;
                 f.api_url = value;
             }
             Cell::AuthUser => d.user = value,
@@ -297,55 +306,30 @@ impl GxboardApp {
         let d = self.features.api.workbench.current();
         let pairs = &d.pairs[group];
         let count = pairs.iter().filter(|r| r.enabled).count();
-        let header = div()
-            .flex()
-            .flex_none()
-            .h(px(34.))
-            .bg(inset_color())
-            .border_b_1()
-            .border_color(border())
-            .text_color(fg_secondary())
-            .text_size(px(12.))
-            .child(
-                div()
-                    .w(px(36.))
-                    .flex()
-                    .items_center()
-                    .px(px(8.))
-                    .border_r_1()
-                    .border_color(border())
-                    .child(
-                        Checkbox::new(format!("api-all-{group}"))
-                            .small()
-                            .checked(count == pairs.len())
-                            .indeterminate(count > 0 && count < pairs.len())
-                            .on_click(cx.listener(move |app, on, _, cx| {
-                                for row in
-                                    &mut app.features.api.workbench.current_mut().pairs[group]
-                                {
-                                    row.enabled = *on
-                                }
-                                cx.notify()
-                            })),
-                    ),
-            )
-            .children(["键", "值"].into_iter().map(|text| {
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .px(px(8.))
-                    .border_r_1()
-                    .border_color(border())
-                    .child(text)
-            }))
-            .child(div().w(px(36.)));
+        // 使用共享表头，勾选逻辑仍由当前请求的参数组管理。
+        let header = crate::ui::workspace::pair_head(
+            [
+                ["参数名", "参数值"],
+                ["请求头名称", "请求头值"],
+                ["字段名", "字段值"],
+            ][group],
+            form::checkbox(format!("api-all-{group}"))
+                .accessibility_label("全选当前参数")
+                .checked(count == pairs.len())
+                .indeterminate(count > 0 && count < pairs.len())
+                .on_click(cx.listener(move |app, on, _, cx| {
+                    for row in &mut app.features.api.workbench.current_mut().pairs[group] {
+                        row.enabled = *on
+                    }
+                    cx.notify()
+                })),
+        );
         let tools = div()
             .flex()
             .items_center()
             .justify_between()
             .flex_none()
-            .h(px(40.))
+            .h(px(32.))
             .px(px(12.))
             .text_color(fg_muted())
             .text_size(px(12.))
@@ -356,7 +340,8 @@ impl GxboardApp {
                     .items_center()
                     .gap(px(2.))
                     .child(
-                        self.api_icon_button("kv-copy", "CopyOutline", cx, move |app, cx| {
+                        // 行操作的标题明确限定为勾选项，避免与响应区的整段复制混淆。
+                        self.api_icon_button(super::RequestTool::CopyRows, cx, move |app, cx| {
                             let text = app.features.api.workbench.current().pairs[group]
                                 .iter()
                                 .filter(|r| r.enabled && !r.key.is_empty())
@@ -374,8 +359,10 @@ impl GxboardApp {
                             app.set_toast("已复制勾选内容", cx)
                         }),
                     )
-                    .child(
-                        self.api_icon_button("kv-trash", "TrashOutline", cx, move |app, cx| {
+                    .child(self.api_icon_button(
+                        super::RequestTool::RemoveRows,
+                        cx,
+                        move |app, cx| {
                             let rows = &mut app.features.api.workbench.current_mut().pairs[group];
                             rows.retain(|r| !r.enabled);
                             if rows
@@ -385,29 +372,31 @@ impl GxboardApp {
                                 rows.push(Pair::default())
                             }
                             cx.notify()
-                        }),
-                    ),
+                        },
+                    )),
             );
         let rows = pairs.iter().enumerate().map(|(i, row)| {
             let id = format!("kv-line-{group}-{i}");
             div()
                 .group("api-row")
+                .hover(|s| s.bg(hover_fill()))
                 .flex()
                 .flex_none()
-                .h(px(34.))
+                .h(px(36.))
                 .border_b_1()
-                .border_color(border())
+                .border_color(border_soft())
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .px(px(8.))
-                        .w(px(36.))
+                        .px(px(10.))
+                        .w(px(40.))
+                        .flex_none()
                         .border_r_1()
-                        .border_color(border())
+                        .border_color(border_soft())
                         .child(
-                            Checkbox::new(format!("{id}-check"))
-                                .small()
+                            form::checkbox(format!("{id}-check"))
+                                .accessibility_label(format!("启用第 {} 行", i + 1))
                                 .checked(row.enabled)
                                 .on_click(cx.listener(move |app, on, _, cx| {
                                     if let Some(r) = app.features.api.workbench.current_mut().pairs
@@ -427,15 +416,15 @@ impl GxboardApp {
                         .min_w(px(0.))
                         .items_center()
                         .border_r_1()
-                        .border_color(border())
+                        .border_color(border_soft())
                         .child(self.api_field(
                             Cell::Pair(group, i, v),
-                            if i > 0 {
+                            if i + 1 < pairs.len() {
                                 ""
                             } else if v {
-                                "值"
+                                ["参数值", "请求头值", "字段值"][group]
                             } else {
-                                "键"
+                                ["参数名", "请求头名称", "字段名"][group]
                             },
                             cx,
                         ))
@@ -443,7 +432,8 @@ impl GxboardApp {
                 .child(
                     div()
                         .id(id)
-                        .w(px(36.))
+                        .w(px(40.))
+                        .flex_none()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -470,17 +460,10 @@ impl GxboardApp {
             .flex()
             .flex_col()
             .flex_none()
-            .pt(px(8.))
+            .px(px(14.))
+            .pt(px(4.))
             .child(tools)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .border_t_1()
-                    .border_color(border())
-                    .child(header)
-                    .children(rows),
-            )
+            .child(crate::ui::workspace::grid().child(header).children(rows))
             .into_any_element()
     }
 }

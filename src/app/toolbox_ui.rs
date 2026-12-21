@@ -1,8 +1,9 @@
 use super::{GxboardApp, state::InputId};
 use crate::theme::*;
+use crate::ui::workspace as ws;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gpui::{prelude::*, *};
-use gpui_component::{Disableable, tab::TabBar};
+use gpui_component::Disableable;
 
 pub(super) fn image_link(path: &str, markdown: bool) -> Result<String, String> {
     let (bytes, format) = crate::image_import::read(path)?;
@@ -39,11 +40,13 @@ impl GxboardApp {
         let width = window.viewport_size().width.as_f32()
             - self.rail_width(window)
             - self.dock_width(window);
-        let tabs = TabBar::new("toolbox-pages")
-            .underline()
-            .children(["AI 工具集", "图床", "笔记"])
-            .selected_index(if current == 2 { 1 } else { 0 })
-            .on_click(cx.listener(|app, i: &usize, _, cx| app.pick_tool([0, 2, 1][*i], cx)));
+        // 顶部 tab 只控制工具切换，笔记仍使用独立的沉浸式编辑区。
+        let tabs = crate::ui::text_tabs(
+            "toolbox-pages",
+            if current == 2 { 1 } else { 0 },
+            &["AI 工具集", "图床", "笔记"],
+        )
+        .on_click(cx.listener(|app, i: &usize, _, cx| app.pick_tool([0, 2, 1][*i], cx)));
         div()
             .size_full()
             .flex()
@@ -51,7 +54,7 @@ impl GxboardApp {
             .min_w_0()
             .min_h_0()
             .bg(surface_color())
-            .child(div().px(px(18.)).flex_none().child(tabs))
+            .child(ws::header().child(tabs))
             .child(if current == 2 {
                 self.image_host(cx)
             } else {
@@ -62,26 +65,19 @@ impl GxboardApp {
     fn image_host(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = &self.features.toolbox;
         let disabled = state.busy || self.features.forms.tool_input.trim().is_empty();
-        div()
-            .id("image-host")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(26.))
-            .flex()
-            .flex_col()
+        // 图片转换和存储设置按同一列宽排版。输出只截短显示，复制时保留完整文本。
+        let intro = "选择图片后自动生成 Data URL。也可以粘贴路径，上传需单独操作。";
+        let card = ws::panel()
+            .flex_none()
             .gap(px(16.))
+            .p(px(20.))
+            .child(ws::heading("file-image", "图床"))
             .child(
                 div()
-                    .text_size(px(21.))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child("图床"),
-            )
-            .child(
-                div()
-                    .text_sm()
+                    .text_size(px(13.))
+                    .line_height(px(20.))
                     .text_color(fg_muted())
-                    .child("选择图片后自动生成 Data URL。也可以粘贴路径，上传需单独操作。"),
+                    .child(intro),
             )
             .child(
                 div()
@@ -174,12 +170,17 @@ impl GxboardApp {
                         .items_center()
                         .gap(px(10.))
                         .p(px(14.))
-                        .rounded(px(10.))
+                        .rounded(px(spacing().radius))
+                        .border_1()
+                        .border_color(border_soft())
                         .bg(inset_color())
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .truncate()
+                                .font_family(MONO)
+                                .text_size(px(13.))
                                 .child(state.output.chars().take(180).collect::<String>()),
                         )
                         .child(self.action(
@@ -195,8 +196,28 @@ impl GxboardApp {
                             },
                         )),
                 )
-            })
-            .child(self.storage_panel(false, cx))
+            });
+        div()
+            .id("image-host")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(18.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .bg(rail_color())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w_full()
+                    .max_w(px(884.))
+                    .gap(px(16.))
+                    .child(card)
+                    .child(self.storage_panel(false, cx)),
+            )
             .into_any_element()
     }
 

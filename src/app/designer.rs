@@ -296,9 +296,9 @@ impl GxboardApp {
             .child(super::kit_icon("table-2", 16., accent_color()))
             .child("结构变更")
             .child(
-                super::command_button("ddl-op", false)
-                    .child(ACTIONS[op])
-                    .child(super::kit_icon("chevron-down", 14., fg_secondary()))
+                // 结构与类型选择使用同一紧凑下拉，和表格中的字段编辑等高。
+                crate::ui::form::select("ddl-op", ACTIONS[op])
+                    .h(px(crate::ui::form::COMPACT))
                     .dropdown_menu(move |m, _, _| {
                         super::menus::choices(
                             m,
@@ -394,13 +394,11 @@ impl GxboardApp {
         if op != 0
             && let Some(cols) = db.wizard.columns.get(target)
         {
-            let mut grid = div()
+            // 字段列表沿用工作区表格的边框和间距，滚动仅发生在字段区。
+            let mut grid = crate::ui::workspace::grid()
                 .id("ddl-column-grid")
                 .max_h(px(152.))
-                .overflow_y_scroll()
-                .border_1()
-                .border_color(border())
-                .rounded(px(4.));
+                .overflow_y_scroll();
             for (i, (name, ty)) in cols.iter().enumerate() {
                 let field = name.clone();
                 grid = grid.child(
@@ -410,12 +408,14 @@ impl GxboardApp {
                         .items_center()
                         .gap_2()
                         .px_2()
-                        .h(px(28.))
+                        .h(px(32.))
+                        .flex_none()
                         .border_b_1()
                         .border_color(border_soft())
                         .when(matches!(op, 2 | 3 | 4 | 5 | 9 | 11 | 12 | 14), |s| {
-                            s.cursor_pointer().hover(|s| s.bg(primary_soft())).on_click(
-                                cx.listener(move |a, _, _, cx| {
+                            s.cursor_pointer()
+                                .hover(|s| s.bg(hover_fill()))
+                                .on_click(cx.listener(move |a, _, _, cx| {
                                     let f = &mut a.features.forms;
                                     if matches!(op, 4 | 5 | 9 | 14) {
                                         if !f.ddl_other.split(',').any(|x| x.trim() == field) {
@@ -428,8 +428,7 @@ impl GxboardApp {
                                         f.ddl_field = field.clone()
                                     }
                                     cx.notify()
-                                }),
-                            )
+                                }))
                         })
                         .child(
                             div()
@@ -468,13 +467,11 @@ impl GxboardApp {
                 cx,
             )));
             let owner = cx.weak_entity();
-            use gpui_component::{Sizable, menu::DropdownMenu};
+            use gpui_component::menu::DropdownMenu;
             let selected = d.ty;
             entry = entry.child(
-                gpui_component::button::Button::new("ddl-type")
-                    .label(TYPES[selected])
-                    .child(super::kit_icon("chevron-down", 14., fg_secondary()))
-                    .small()
+                crate::ui::form::select("ddl-type", TYPES[selected])
+                    .h(px(crate::ui::form::COMPACT))
                     .dropdown_menu(move |m, _, _| {
                         super::menus::choices(
                             m.accessibility_label("字段类型"),
@@ -500,54 +497,55 @@ impl GxboardApp {
                 if op == 1 && i == 0 {
                     continue;
                 }
-                entry =
-                    entry.child(
-                        self.action(format!("flag-{i}"), name, on, cx, move |a, cx| {
+                // 这些约束允许同时选择，使用复选框保留独立状态。
+                entry = entry.child(
+                    crate::ui::form::checkbox(format!("flag-{i}"))
+                        .label(name)
+                        .checked(on)
+                        .on_click(cx.listener(move |a, checked: &bool, _, cx| {
                             let d = &mut a.features.db.designer;
                             match i {
-                                0 => d.pk = !d.pk,
-                                1 => d.required = !d.required,
-                                _ => d.unique = !d.unique,
+                                0 => d.pk = *checked,
+                                1 => d.required = *checked,
+                                _ => d.unique = *checked,
                             }
                             cx.notify()
-                        }),
-                    );
+                        })),
+                );
             }
-            entry = entry.child(self.action(
-                "add-field",
-                "＋ 添加字段",
-                false,
-                cx,
-                move |a, cx| {
-                    let f = &mut a.features.forms;
-                    let d = &mut a.features.db.designer;
-                    let name = f.ddl_field.trim();
-                    if name.is_empty() || name.contains([':', '\r', '\n']) {
-                        a.set_toast("请填写有效字段名", cx);
-                        return;
-                    }
-                    let spec = format!(
-                        "{name}:{}{}{}{}",
-                        TYPES[d.ty],
-                        if d.pk && op == 0 { " PK" } else { "" },
-                        if d.required { " NN" } else { "" },
-                        if d.unique { " UNIQUE" } else { "" }
-                    );
-                    if op == 1 {
-                        f.ddl_add = spec
-                    } else {
-                        if !f.schema_fields.is_empty() {
-                            f.schema_fields.push('\n')
+            // 字段操作放在条件开关之后，使用统一的文字按钮以适应窄对话框。
+            entry =
+                entry.child(
+                    self.action("add-field", "添加字段", false, cx, move |a, cx| {
+                        let f = &mut a.features.forms;
+                        let d = &mut a.features.db.designer;
+                        let name = f.ddl_field.trim();
+                        if name.is_empty() || name.contains([':', '\r', '\n']) {
+                            a.set_toast("请填写有效字段名", cx);
+                            return;
                         }
-                        f.schema_fields.push_str(&spec)
-                    }
-                    f.ddl_field.clear();
-                    d.pk = false;
-                    d.required = false;
-                    d.unique = false;
-                    cx.notify()
-                },
-            ));
+                        let spec = format!(
+                            "{name}:{}{}{}{}",
+                            TYPES[d.ty],
+                            if d.pk && op == 0 { " PK" } else { "" },
+                            if d.required { " NN" } else { "" },
+                            if d.unique { " UNIQUE" } else { "" }
+                        );
+                        if op == 1 {
+                            f.ddl_add = spec
+                        } else {
+                            if !f.schema_fields.is_empty() {
+                                f.schema_fields.push('\n')
+                            }
+                            f.schema_fields.push_str(&spec)
+                        }
+                        f.ddl_field.clear();
+                        d.pk = false;
+                        d.required = false;
+                        d.unique = false;
+                        cx.notify()
+                    }),
+                );
             panel = panel.child(entry).child(if op == 0 {
                 self.input_box(
                     InputId::SchemaFields,
@@ -579,17 +577,23 @@ impl GxboardApp {
         panel = panel
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(13.))
                     .font_weight(WEIGHT_SEMIBOLD)
                     .child("SQL 预览"),
             )
             .child(
-                div()
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(inset_color())
-                    .text_color(if sql.is_ok() { fg_color() } else { fg_muted() })
-                    .font_family(MONO)
+                // SQL 生成失败后保留相同布局，错误色只标记这块可修正的预览。
+                crate::ui::workspace::code_block()
+                    .border_color(if sql.is_ok() {
+                        border_soft()
+                    } else {
+                        danger_text().opacity(0.48)
+                    })
+                    .text_color(if sql.is_ok() {
+                        fg_color()
+                    } else {
+                        danger_text()
+                    })
                     .child(label),
             );
         let mut footer = line().child(self.action(

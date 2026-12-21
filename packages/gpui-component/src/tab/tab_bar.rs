@@ -294,7 +294,10 @@ impl TabBar {
                     div()
                         .w_full()
                         .h(inner_height)
-                        .bg(cx.theme().tokens.background)
+                        // 细描边加强暗背景上的分段选中态，位置和宽度仍由现有弹簧动画驱动。
+                        .bg(cx.theme().tokens.list_active)
+                        .border_1()
+                        .border_color(cx.theme().border)
                         .rounded(inner_radius)
                         .shadow(raised_shadow()),
                 ),
@@ -310,7 +313,9 @@ impl TabBar {
                         .left_0()
                         .right_0()
                         .bottom_0()
-                        .h(px(2.))
+                        // 用圆头短线区分可切换分区和单纯的内容分隔线。
+                        .h(px(3.))
+                        .rounded_full()
                         .bg(cx.theme().tokens.primary),
                 ),
                 _ => el,
