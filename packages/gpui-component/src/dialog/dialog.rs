@@ -853,7 +853,9 @@ impl RenderOnce for Dialog {
                                         .id("surface")
                                         .test_support()
                                         .debug_selector(move || format!("dialog-{layer_ix}"))
-                                        .bg(cx.theme().tokens.background)
+                                        // 弹窗使用浮层配色，正文和底栏共享同一块背景。
+                                        .bg(cx.theme().tokens.popover)
+                                        .text_color(cx.theme().popover_foreground)
                                         .border_1()
                                         .border_color(cx.theme().border)
                                         .rounded(cx.theme().radius_lg)
@@ -950,7 +952,7 @@ impl RenderOnce for Dialog {
                                                     .pr(paddings.right)
                                                     .py(paddings.bottom)
                                                     .flex_none()
-                                                    .bg(cx.theme().tokens.muted)
+                                                    // 底栏保持透明，避免重复绘制导致分色。
                                                     .rounded_b(
                                                         (cx.theme().radius_lg - px(1.)).max(px(0.)),
                                                     )

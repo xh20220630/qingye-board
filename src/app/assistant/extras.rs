@@ -267,6 +267,10 @@ impl GxboardApp {
                     return Err("非法选项值".into());
                 }
                 let x = v == "on";
+                // 与设置页保持一致，开发实例不应报告已修改实际不会生效的系统选项。
+                if crate::DEVELOPMENT && matches!(k, "tray" | "close_to_tray" | "startup") {
+                    return Err("开发模式下托盘和开机自启动已停用".into());
+                }
                 let cfg = &mut self.state.settings;
                 match k {
                     "tray" => cfg.tray_enabled = x,

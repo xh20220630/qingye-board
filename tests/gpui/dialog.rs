@@ -107,6 +107,51 @@ fn dialog_retains_its_surface_until_exit_finishes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn dialog_uses_one_popover_surface_in_both_modes(cx: &mut TestAppContext) {
+    use gpui_component::{Theme, ThemeMode};
+
+    cx.update(|app| {
+        gpui_component::init(app);
+        app.set_reduce_motion(true);
+    });
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Host::default());
+        Root::new(view, window, cx)
+    });
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    frame(cx, 0);
+    cx.update(|window, app| {
+        window.open_dialog(app, |dialog, _, _| {
+            dialog
+                .title("Account")
+                .footer(DialogFooter::new().child("Save"))
+        });
+    });
+    // 保持弹窗打开并切换主题，检查实际绘制结果，避免仅验证调色板赋值。
+    for (mode, color) in [(ThemeMode::Dark, 0x272828), (ThemeMode::Light, 0xffffff)] {
+        let expected = gpui::Hsla::from(gpui::rgb(color));
+        cx.update(|_, app| {
+            Theme::change(mode, None, app);
+            Theme::update(app, |theme| theme.popover = expected);
+        });
+        frame(cx, 0);
+        let surface = cx.debug_bounds("dialog-0").unwrap();
+        let footer = cx.debug_bounds("dialog-footer-0").unwrap();
+        cx.update(|window, _| {
+            // 仅检查与容器同尺寸的绘制层，排除按钮等子控件自己的底色。
+            let scale = window.scale_factor();
+            let quads = window.painted_quads();
+            let fills = |bounds: gpui::Bounds<gpui::Pixels>| {
+                let scaled = bounds.scale(scale);
+                quads.iter().filter(move |quad| quad.bounds == scaled)
+            };
+            assert!(fills(surface).any(|q| q.background.as_solid() == Some(expected)));
+            assert!(fills(footer).all(|q| q.background.as_solid().is_some_and(|c| c.a == 0.)));
+        });
+    }
+}
+
+#[gpui::test]
 fn dialog_spacing_and_scroll_in_a_small_window(cx: &mut TestAppContext) {
     cx.update(|app| {
         gpui_component::init(app);

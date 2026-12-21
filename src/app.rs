@@ -46,7 +46,12 @@ mod studio;
 mod terminal;
 mod toolbox_ui;
 
-const APP_NAME: &str = "GXboard";
+// 自绘标题栏不会显示系统标题，额外标记开发版，避免在错误的工作区录入数据。
+const APP_NAME: &str = if crate::DEVELOPMENT {
+    "GXboard Dev"
+} else {
+    "GXboard"
+};
 
 fn kit_icon(icon: &'static str, size: f32, color: Rgba) -> Svg {
     svg()
@@ -55,13 +60,17 @@ fn kit_icon(icon: &'static str, size: f32, color: Rgba) -> Svg {
         .text_color(color)
 }
 
-fn command_button(id: impl Into<ElementId>, primary: bool) -> gpui_component::button::Button {
+pub(crate) fn command_button(
+    id: impl Into<ElementId>,
+    primary: bool,
+) -> gpui_component::button::Button {
     use gpui_component::{Sizable, button::Button};
     Button::new(id)
         .small()
         .h(px(30.))
-        .px(px(10.))
-        .text_size(px(13.))
+        // 与组件预览共用尺寸配置，保留各页面单独设置尺寸的能力。
+        .px(px(spacing().button_padding_x))
+        .text_size(px(typography().button))
         .when(primary, |b| b.primary())
 }
 
@@ -376,7 +385,7 @@ impl GxboardApp {
             }
         })
         .detach();
-        Self {
+        let app = Self {
             route: Route::Home,
             catalog,
             status_filter: StatusFilter::All,
@@ -396,7 +405,17 @@ impl GxboardApp {
             services: services::Services::default(),
             software_processes: std::collections::HashMap::new(),
             visibility_subscription: None,
-        }
+        };
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        let app = {
+            let mut app = app;
+            // 只恢复一级导航，连接、操作中的表单和命令不会随重启重放。
+            if let Some(page) = crate::development::last_page() {
+                app.visit_page(page, cx);
+            }
+            app
+        };
+        app
     }
 
     fn persist(&mut self) {
@@ -1779,6 +1798,8 @@ impl Render for GxboardApp {
             self.prepare_notebook(window, cx)
         }
         let page = self.update_motion(window, cx);
+        #[cfg(all(debug_assertions, feature = "dev-tools"))]
+        crate::development::remember_page(page);
         let nav = self.navigation(window, cx);
         let bar = self.studio_bar(window, cx);
         let side = self.state.settings.layout == "side";
@@ -1878,7 +1899,7 @@ impl Render for GxboardApp {
             .bg(bg_color())
             .text_color(fg_color())
             .font_family(FONT)
-            .text_size(px(14.0))
+            .text_size(px(typography().body))
             .child(
                 div()
                     .flex()

@@ -4,6 +4,12 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use gpui::{FontWeight, Rgba, rgb, rgba};
 
+mod design;
+use design::palette;
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
+pub(crate) use design::reload;
+pub(crate) use design::{spacing, typography};
+
 pub const FONT: &str = "Segoe UI";
 pub const MONO: &str = "Consolas";
 
@@ -101,23 +107,23 @@ fn luminance(color: u32) -> f32 {
 }
 
 pub fn bg_color() -> Rgba {
-    rgb(if is_dark() { 0x1d1e1e } else { 0xf6f6f6 })
+    palette().background
 }
 
 pub fn surface_color() -> Rgba {
-    rgb(if is_dark() { 0x1d1e1e } else { 0xffffff })
+    palette().surface
 }
 
 pub fn inset_color() -> Rgba {
-    rgb(if is_dark() { 0x2c2e2e } else { 0xf6f6f6 })
+    palette().inset
 }
 
 pub fn picked_color() -> Rgba {
-    rgb(if is_dark() { 0x343636 } else { 0xe9e9e9 })
+    palette().selected
 }
 
 pub fn rail_color() -> Rgba {
-    rgb(if is_dark() { 0x161717 } else { 0xf7f7f7 })
+    palette().sidebar
 }
 
 pub fn tone(kind: usize) -> Rgba {
@@ -130,15 +136,15 @@ pub fn tone(kind: usize) -> Rgba {
 }
 
 pub fn fg_color() -> Rgba {
-    rgb(if is_dark() { 0xf5f5f4 } else { 0x171717 })
+    palette().foreground
 }
 
 pub fn fg_secondary() -> Rgba {
-    rgb(if is_dark() { 0xd8d9d8 } else { 0x3b3b3d })
+    palette().secondary
 }
 
 pub fn fg_muted() -> Rgba {
-    rgb(if is_dark() { 0xb6bcb9 } else { 0x66676b })
+    palette().muted
 }
 
 pub fn accent_color() -> Rgba {
@@ -168,19 +174,11 @@ pub fn success_text_color() -> Rgba {
 }
 
 pub fn border() -> Rgba {
-    if is_dark() {
-        rgba(0xffffff36)
-    } else {
-        rgba(0x16161a1c)
-    }
+    palette().border
 }
 
 pub fn border_soft() -> Rgba {
-    if is_dark() {
-        rgba(0xffffff24)
-    } else {
-        rgba(0x16161a12)
-    }
+    palette().border_soft
 }
 
 pub fn primary_soft() -> Rgba {
@@ -213,18 +211,29 @@ pub fn sync_components(cx: &mut gpui::App) {
         None,
         cx,
     );
-    let theme = Theme::global_mut(cx);
+    // 切换模式会重载组件库配色，必须在其后通过 update 同步颜色和绘制用的 token。
+    // 直接修改全局颜色会让弹窗等读取 token 的组件继续使用默认主题。
+    Theme::update(cx, apply_component_colors);
+}
+
+fn apply_component_colors(theme: &mut gpui_component::Theme) {
+    // 组件库的 rem、圆角和浮层与应用共享设计参数，强调色仍由用户偏好控制。
+    theme.radius = gpui::px(spacing().radius);
+    theme.radius_lg = gpui::px(spacing().radius_lg);
+    theme.font_size = gpui::px(typography().rem);
+    theme.mono_font_size = gpui::px(typography().mono);
     theme.background = surface_color().into();
     theme.foreground = fg_color().into();
-    theme.popover = if is_dark() {
-        rgb(0x272828)
-    } else {
-        surface_color()
-    }
-    .into();
+    theme.popover = palette().dialog.into();
     theme.popover_foreground = fg_color().into();
     theme.muted = inset_color().into();
     theme.muted_foreground = fg_muted().into();
+    // 表格标题和斑马线有独立颜色，跟随主题一起刷新以维持可读性。
+    theme.table = surface_color().into();
+    theme.table_head = inset_color().into();
+    theme.table_head_foreground = fg_secondary().into();
+    theme.table_even = rail_color().into();
+    theme.table_row_border = border_soft().into();
     theme.border = border().into();
     theme.primary = accent_color().into();
     theme.primary_foreground = on_accent().into();
@@ -245,8 +254,4 @@ pub fn sync_components(cx: &mut gpui::App) {
             rgba(0xffffff42)
         })
         .into();
-    theme.tokens.button_primary.background = theme.button_primary.into();
-    theme.tokens.button_primary_hover.background = theme.button_primary_hover.into();
-    theme.tokens.button_primary_active.background = theme.button_primary_active.into();
-    theme.tokens.primary.background = theme.primary.into();
 }

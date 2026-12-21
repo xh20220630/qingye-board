@@ -1,7 +1,7 @@
 [package]
 name = "quiet-md-editor"
 version = "0.1.0"
-edition = "2024"
+edition.workspace = true
 description = "Quiet.md's block Markdown editor / renderer as an embeddable GPUI library"
 license = "MIT"
 authors = ["icai", "s1dashu"]
@@ -17,24 +17,25 @@ name = "quiet_md_editor"
 path = "src/lib.rs"
 
 [dependencies]
-gpui = "=0.3.0"
-anyhow = "1"
+gpui.workspace = true
+anyhow.workspace = true
 async-lock = "3.4"
 dirs = "6"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json.workspace = true
 unicode-segmentation = "1"
 # fdl_core 内联后接管的依赖
 html5ever = "0.27"
 markup5ever_rcdom = "0.3"
 unicode-width = "0.2.2"
-uuid = { version = "1", features = ["v4"] }
-image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+uuid.workspace = true
+# 编辑器独立构建也需要 TIFF 解码，不能依赖客户端额外启用的格式。
+image = { workspace = true, features = ["tiff"] }
 rustc-hash = "2"
 # 包名 katex-rs，代码里是 `katex::`（公式排版）。
 katex-rs = { version = "0.3", default-features = false }
 quick-xml = "0.37"
-regex = "1"
+regex.workspace = true
 sys-locale = "0.3"
 base64 = "0.22"
 jpeg-decoder = { version = "0.3", default-features = false }

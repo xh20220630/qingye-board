@@ -1,0 +1,13 @@
+{
+  "background": "#F6F6F6",
+  "surface": "#FFFFFF",
+  "sidebar": "#F7F7F7",
+  "dialog": "#FFFFFF",
+  "inset": "#F6F6F6",
+  "selected": "#E9E9E9",
+  "foreground": "#171717",
+  "secondary": "#3B3B3D",
+  "muted": "#66676B",
+  "border": "#16161A1C",
+  "border_soft": "#16161A12"
+}

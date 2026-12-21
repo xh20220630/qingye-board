@@ -6,6 +6,8 @@ GXboard 是一款用 Rust 和 GPUI 编写的 Windows 原生开发工作台。工
 
 ## 启动
 
+日常开发在仓库根目录运行一次 `cargo dev`。保存 Rust 代码后会自动编译并重启开发窗口，保存 `assets/themes/*.json` 则原地刷新。用 `cargo ui` 单独调试按钮、弹窗和表格。开发数据保存在 `%LOCALAPPDATA%\GXboard-dev`，按 Ctrl+C 结束监听。热补丁安装和调试方法见[本地开发指南](docs/DEVELOPMENT.md)。
+
 本次体验版可运行 `target\release\gxboard-ux.exe`。原有 0.8.1 压缩包请先解压，再运行其中的 `gxboard-0.8.1.exe`。各版本共享本地配置，切换版本前请保存工作并从托盘退出原程序。图标、插画和组件资源已经嵌入程序。使用 Rust stable MSVC 构建时，Cargo 默认生成 `target\release\gxboard-studio.exe`，可与旧版文件共存。
 
 ```powershell
@@ -43,12 +45,29 @@ cargo run --locked --release
 - WebDAV 笔记同步、图床、监控通知和模型调用需要自行配置。证书申请和续期依赖 Certbot。使用 Cloudflare 隧道时会按需获取 cloudflared。
 - 左下角「个人空间」可修改称呼、注册独立账号、使用兑换码和同步笔记。自托管服务可选配 Stripe Checkout，详见 [0.7 使用指南](docs/RELEASE-0.7.md)。独立账号与 Xboard 官方账号、会员和云数据不互通。更新检查可读取 `GXBOARD_UPDATE_FEED` 指向的 HTTPS 清单，字段为 `version` 和 `url`，不自动执行下载文件。
 
+## Cargo 工作区
+
+在仓库根目录运行 Cargo。默认成员是桌面应用，日常运行和打包沿用上面的命令。用 `-p` 指定包名，或用 `--workspace` 选择全部成员。
+
+| 包名 | 目录 | 职责 |
+| --- | --- | --- |
+| `gxboard` | `.` | 桌面应用，生成 `gxboard-studio` |
+| `quiet-md-editor` | `packages/quiet-md` | Markdown 编辑与渲染 |
+| `gxboard-menu-tests` | `tests/gpui` | 菜单与弹窗的虚拟窗口测试 |
+| `xtask` | `tools/xtask` | 开发命令、文件监听和进程管理 |
+
+根目录的 `Cargo.toml` 通过 `[patch.crates-io]` 统一使用 `packages/gpui` 和 `packages/gpui-component`。这两个上游源码包缺少部分上游测试资源，因此作为本地依赖参与构建，工作区测试只运行本仓库维护的测试。
+
+新增成员时将路径加入 `workspace.members`，通过 `workspace = true` 继承共享依赖，在使用方声明额外特性。所有成员共用根目录的构建配置、`Cargo.lock` 和 `target/`。修改依赖后在根目录运行 `cargo check --workspace`，检查并一并提交锁文件变更。
+
 ## 验证与历史
 
 ```powershell
 cargo fmt -p gxboard --check
 cargo check --locked --all-targets
 cargo test --locked
+cargo test --locked -p gxboard-menu-tests
+cargo check --locked --workspace --all-targets
 ```
 
 使用独立测试库和回环 SSH 服务时，参考[数据库、SSH 与 SFTP 集成测试](tests/README.md)。

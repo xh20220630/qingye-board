@@ -3,7 +3,7 @@ use crate::theme::*;
 use gpui::prelude::*;
 use gpui::*;
 use gpui_component::dialog::{Dialog, DialogFooter};
-use gpui_component::{ElementExt, switch::Switch};
+use gpui_component::{Disableable, ElementExt, switch::Switch};
 
 mod providers;
 pub(super) use providers::init_providers;
@@ -616,7 +616,9 @@ impl GxboardApp {
         field: fn(&mut crate::store::Settings) -> &mut bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let checked = *field(&mut self.state.settings.clone());
+        // 调试窗口必须可被监听器关闭，系统级设置保持禁用并展示实际状态。
+        let dev_locked = crate::DEVELOPMENT && matches!(id, "tray" | "close-tray" | "startup");
+        let checked = !dev_locked && *field(&mut self.state.settings.clone());
         self.setting_anchor(id, div())
             .flex()
             .items_center()
@@ -642,6 +644,7 @@ impl GxboardApp {
             )
             .child(
                 Switch::new(id)
+                    .disabled(dev_locked)
                     .checked(checked)
                     .color(accent_color())
                     .on_click(cx.listener(move |app, _, _, cx| {
@@ -683,7 +686,11 @@ impl GxboardApp {
             .child(self.setting_anchor("guide",group()).flex().items_center().h(px(66.)).px(px(16.))
                 .child(div().flex_1().flex().flex_col().gap(px(3.)).child(div().text_size(px(13.)).child("新手引导")).child(muted("试用本地查询，认识连接、搜索和助手入口。")))
                 .child(self.action("guide-start","重新开始引导",false,cx,|app,cx|{app.go(Route::Home,cx);app.features.home.panel=false;app.features.settings.guide=Some(0)})))
-            .child(muted("左键单击托盘图标恢复窗口，右键打开快捷菜单。最小化到托盘后应用仍在后台运行，可从托盘或程序坞重新打开。").mt(px(8.)))
+            .child(muted(if crate::DEVELOPMENT {
+                "开发模式下关闭窗口会退出应用，托盘和开机自启动已停用。"
+            } else {
+                "左键单击托盘图标恢复窗口，右键打开快捷菜单。最小化到托盘后应用仍在后台运行，可从托盘或程序坞重新打开。"
+            }).mt(px(8.)))
             .into_any_element()
     }
 

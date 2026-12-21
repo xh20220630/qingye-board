@@ -1,0 +1,4 @@
+[alias]
+# 两个入口共用同一套构建与监听逻辑，-- 之后的选项由 xtask 解析。
+dev = ["run", "--quiet", "-p", "xtask", "--", "dev"]
+ui = ["run", "--quiet", "-p", "xtask", "--", "ui"]

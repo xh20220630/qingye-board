@@ -1,19 +1,15 @@
 [package]
 name = "gxboard-menu-tests"
-version = "0.8.1"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 publish = false
 
-[patch.crates-io]
-gpui = { path = "../../packages/gpui" }
+# 本地补丁和构建配置由根清单管理，虚拟窗口支持仅在测试包中显式开启。
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui-component = { workspace = true, features = ["test-support"] }
 
-[dependencies]
-gpui = { version = "0.3.0", features = ["test-support"] }
-gpui-component = { path = "../../packages/gpui-component", features = ["test-support"] }
-
-[lib]
+# 只注册集成测试目标，避免普通构建编译虚拟窗口和测试辅助函数。
+[[test]]
+name = "gxboard_menu_tests"
 path = "menu.rs"
-doctest = false
-
-[profile.dev]
-opt-level = 1

@@ -1,0 +1,15 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# 文件监视和进程管理仅用于开发，不进入桌面应用的依赖图。
+[dependencies]
+anyhow.workspace = true
+notify.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+find-msvc-tools = "0.1.9"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

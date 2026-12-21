@@ -30,10 +30,8 @@ fn extra_id(prefix: &str) -> String {
 }
 
 fn base_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("GXboard")
+    // 证书、下载工具与隧道配置必须跟随当前实例的数据目录。
+    crate::store::PersistentState::store_dir()
 }
 
 pub(crate) fn deployment_batch(local: &str, remote: &str) -> Result<String, String> {
@@ -805,7 +803,10 @@ impl GxboardApp {
 
     pub(super) fn render_ops_ssl(&self, cx: &mut Context<Self>) -> AnyElement {
         let output = if self.features.ops.ssl_output.is_empty() {
-            "自签名证书会以 PEM 保存到 %LOCALAPPDATA%\\GXboard\\certs；证书是真实 X.509 证书，但需要客户端手动信任。".to_string()
+            format!(
+                "自签名证书会以 PEM 保存到 {}，证书是真实 X.509 证书，但需要客户端手动信任。",
+                base_dir().join("certs").display()
+            )
         } else {
             self.features.ops.ssl_output.clone()
         };

@@ -1,9 +1,40 @@
-[package]
-name = "gxboard"
+# 根包保留桌面入口，默认构建只选它，避免测试专用特性进入日常构建。
+[workspace]
+resolver = "3"
+members = [".", "packages/quiet-md", "tests/gpui", "tools/xtask"]
+# 两个上游源码包不含完整的测试资源和兄弟仓库，作为本地补丁参与编译，
+# 避免 --workspace --all-targets 尝试构建只能在上游仓库运行的测试。
+exclude = ["packages/gpui", "packages/gpui-component"]
+default-members = ["."]
+
+# 客户端与配套测试同步发版，内嵌库沿用各自的上游版本。
+[workspace.package]
 version = "0.8.1"
 edition = "2024"
+
+# 这里只放共享依赖和通用特性。语法高亮、图片格式和测试支持由使用方开启。
+[workspace.dependencies]
+gpui = "=0.3.0"
+gpui-component = "=1.0.0"
+notify = "9"
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[package]
+name = "gxboard"
+version.workspace = true
+edition.workspace = true
 description = "GXboard — a native workspace for data, APIs and infrastructure"
 license = "MIT"
+
+[features]
+# 仅开发命令启用调试入口。普通构建不依赖热补丁协议或开发服务器。
+dev-tools = ["dep:notify", "dep:async-channel"]
+hot-reload = ["dev-tools", "gpui/hot-reload"]
 
 [[bin]]
 name = "gxboard-studio"
@@ -13,30 +44,33 @@ path = "src/main.rs"
 embed-resource = "3"
 resvg = { version = "0.49", default-features = false }
 
+# 同时覆盖平台库等间接依赖，确保整个工作区使用同一份本地 GPUI 类型。
 [patch.crates-io]
 gpui-component = { path = "packages/gpui-component" }
 gpui = { path = "packages/gpui" }
 
 [dependencies]
-anyhow = "1"
+notify = { workspace = true, optional = true }
+async-channel = { version = "2", optional = true }
+anyhow.workspace = true
 lsp-types = "0.97"
 quiet-md-editor = { path = "packages/quiet-md" }
 portable-pty = "0.9"
 vt100 = "0.16"
-gpui = "0.3.0"
+gpui.workspace = true
 gpui_platform = "0.3.0"
-gpui-component = { version = "1.0.0", features = ["tree-sitter-sql","tree-sitter-javascript"] }
+gpui-component = { workspace = true, features = ["tree-sitter-sql", "tree-sitter-javascript"] }
 gpui-kit-assets = { version = "1.0.0", features = ["bundled"] }
 csv = "1"
 rust_xlsxwriter = { version = "0.90", default-features = false }
 url = "2"
 data-encoding = "2"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "ico", "bmp"] }
+image = { workspace = true, features = ["jpeg", "webp", "gif", "ico", "bmp"] }
 shlex = "1"
 tempfile = "3"
 pbkdf2 = "0.13"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json.workspace = true
 rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 mysql = { version = "28", default-features = false, features = ["minimal-rust","rustls-tls"] }
 postgres = "0.19"
@@ -46,9 +80,9 @@ mongodb = { version = "3.11", default-features = false, features = ["compat-3-0-
 base64 = "0.23"
 percent-encoding = "2"
 sha2 = "0.11"
-uuid = { version = "1", features = ["v4"] }
+uuid.workspace = true
 chrono = "0.4"
-regex = "1"
+regex.workspace = true
 rcgen = "0.14"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
 sqlformat = "0.3"
@@ -58,6 +92,18 @@ subtle = "2.6"
 
 [profile.dev]
 opt-level = 1
+
+# 频繁改动的业务代码优先缩短编译时间，保留依赖原有的运行优化。
+[profile.dev.package.gxboard]
+opt-level = 0
+debug = 1
+
+# 使用独立产物目录，避免 Windows 上运行中的普通客户端锁住开发构建。
+# 依赖省略调试符号以减小 PDB，应用本身保留上面指定的行号信息。
+[profile.studio]
+inherits = "dev"
+debug = 0
+incremental = true
 
 [profile.release]
 opt-level = 3

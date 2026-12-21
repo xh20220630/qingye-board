@@ -317,7 +317,13 @@ impl PersistentState {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        base.join("GXboard")
+        // 旧版本迁移、草稿、证书和软件目录都从同一根路径派生。
+        // 开发版不读取正式配置，也不通过修改 LOCALAPPDATA 影响外部进程。
+        base.join(if crate::DEVELOPMENT {
+            "GXboard-dev"
+        } else {
+            "GXboard"
+        })
     }
 
     pub fn store_path() -> PathBuf {

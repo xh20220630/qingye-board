@@ -2,12 +2,13 @@
 
 常规测试用 `cargo test --locked`。其中包含 SQLite、真实 HTTP、脚本、Webhook 和账号服务用例。以下三项需要额外进程，默认跳过。请在独立的 Windows 测试环境运行。不要连接现有业务库。测试会增删表、视图、索引和约束并上传测试文件。
 
-## 下拉菜单
+## 下拉菜单与弹窗
 
-在项目根目录执行以下命令。测试使用 GPUI 的虚拟窗口和可控时钟，不会打开桌面应用或读写用户工作区。测试包单独启用 `test-support`，沿用主项目的本地 GPUI 和 GPUI Kit。
+在项目根目录按包名运行测试。测试包与桌面应用共享工作区锁文件和构建目录，单独启用 `test-support`。测试使用 GPUI 的虚拟窗口和可控时钟，不会打开桌面应用或读写用户工作区。
 
 ```powershell
-cargo test --locked --manifest-path tests/gpui/Cargo.toml --target-dir target
+cargo test --locked -p gxboard-menu-tests
+cargo test --locked -p gxboard-menu-tests dialog::
 ```
 
 ## SSH、跳板与 SFTP

@@ -35,10 +35,10 @@ fn now_nonce() -> u128 {
 }
 
 fn runtime_root() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("GXboard").join("soft-services").join("runtime")
+    // 运行记录包含进程和端口信息，开发实例不能复用正式实例的记录。
+    crate::store::PersistentState::store_dir()
+        .join("soft-services")
+        .join("runtime")
 }
 
 pub(super) fn runtime_dir(sw_id: &str) -> PathBuf {

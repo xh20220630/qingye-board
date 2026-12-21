@@ -24,7 +24,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 static STARTED: AtomicBool = AtomicBool::new(false);
-static ENABLED: AtomicBool = AtomicBool::new(true);
+// 组件预览不实例化主工作区，不会调用 configure，默认状态也要禁用托盘拦截。
+static ENABLED: AtomicBool = AtomicBool::new(!crate::DEVELOPMENT);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static MINIMIZE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -33,7 +34,8 @@ pub const TITLE: &str = "GXboard 0.8.1";
 const TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 1;
 
 pub fn configure(tray_enabled: bool, close_to_tray: bool, minimize_to_tray: bool) {
-    ENABLED.store(tray_enabled, Ordering::Relaxed);
+    // 设置页和助手都会重新配置托盘，开发进程始终允许关闭且不会隐藏。
+    ENABLED.store(tray_enabled && !crate::DEVELOPMENT, Ordering::Relaxed);
     CLOSE_TO_TRAY.store(close_to_tray, Ordering::Relaxed);
     MINIMIZE_TO_TRAY.store(minimize_to_tray, Ordering::Relaxed);
 }
@@ -213,6 +215,10 @@ unsafe fn tray_thread() {
 
 /// Adds or removes the per-user `Run` registry entry for GXboard.
 pub fn set_launch_at_startup(enabled: bool) {
+    // 防止调试偏好覆盖或删除正式客户端的系统启动项。
+    if crate::DEVELOPMENT {
+        return;
+    }
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let mut command = std::process::Command::new("reg.exe");
     if enabled {

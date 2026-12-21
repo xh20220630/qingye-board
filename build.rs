@@ -3,6 +3,17 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/studio/glyph.svg");
+    // dx 会给热补丁程序自动链接一套 Windows 图标，再嵌入同编号资源会导致
+    // rust-lld 拒绝链接。普通开发窗口和发行版仍使用 GXboard 自己的图标。
+    println!("cargo:rerun-if-env-changed=GXBOARD_DX_WRAPPER");
+    if env::var_os("CARGO_FEATURE_HOT_RELOAD").is_some()
+        && env::var_os("GXBOARD_DX_WRAPPER").is_some()
+    {
+        // 热补丁切换与 GPUI 重绘共用主线程，调试栈帧较大。只预留地址空间，
+        // 让 Windows 按需提交栈页，普通构建不承担这部分开销。
+        println!("cargo:rustc-link-arg=/STACK:16777216");
+        return;
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

@@ -1,5 +1,5 @@
 use super::{GxboardApp, Overlay, Route};
-use gpui::{Context, Window, px};
+use gpui::{Context, Styled, Window, px};
 use gpui_component::{WindowExt, dialog::Dialog};
 
 pub(super) type DialogBody =
@@ -81,6 +81,8 @@ impl GxboardApp {
             };
             let close = owner.clone();
             let dialog = dialog
+                // 在每次构建弹窗时读主题，已打开的弹窗也会跟随间距变更。
+                .p(px(crate::theme::spacing().dialog_padding))
                 // Enter is handled by each form after validation.
                 .on_ok(|_, _, _| false)
                 .on_close(move |_, _, cx| {
