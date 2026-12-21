@@ -15,9 +15,9 @@ pub(super) struct Studio {
     rail: Slide,
     nav: Slide,
     hovered_nav: Option<usize>,
-    nav_lift: [Slide; 9],
+    nav_lift: [Slide; 8],
     hovered_tile: Option<usize>,
-    tile_lift: [Slide; 4],
+    tile_lift: [Slide; 3],
     starred: bool,
     searching: bool,
     filter: usize,
@@ -25,8 +25,6 @@ pub(super) struct Studio {
     pub refocus: bool,
     pub cursor: usize,
     pub tools_editor: bool,
-    pub terminal_open: bool,
-    pub terminal: super::terminal::Sessions,
     pub pins: Vec<String>,
     pub picker_error: String,
 }
@@ -37,11 +35,10 @@ fn row() -> Div {
     div().flex().items_center().min_w(px(0.))
 }
 
-const PAGES: [(&str, &str); 9] = [
+const PAGES: [(&str, &str); 8] = [
     ("house", "工作台"),
     ("database", "数据库"),
     ("server", "服务器"),
-    ("square-terminal", "终端"),
     ("send", "接口测试"),
     ("layers", "软件服务"),
     ("briefcase", "工具箱"),
@@ -85,18 +82,15 @@ fn rail_item(
 
 impl GxboardApp {
     pub(super) fn page_index(&self) -> usize {
-        if self.features.studio.terminal_open {
-            return 3;
-        }
         match self.route {
             Route::Home => 0,
             Route::Database => 1,
             Route::Ops => 2,
-            Route::Test => 4,
-            Route::Software => 5,
-            Route::Tools if self.features.toolbox.category == 1 => 7,
-            Route::Tools => 6,
-            Route::Settings => 8,
+            Route::Test => 3,
+            Route::Software => 4,
+            Route::Tools if self.features.toolbox.category == 1 => 6,
+            Route::Tools => 5,
+            Route::Settings => 7,
         }
     }
     pub(super) fn update_motion(&mut self, window: &mut Window, cx: &mut App) -> usize {
@@ -168,16 +162,15 @@ impl GxboardApp {
                     self.features.ops.tab = 0;
                 }
             }
-            3 => self.show_terminal(cx),
-            4 => self.go(Route::Test, cx),
-            5 => self.go(Route::Software, cx),
-            6 => {
+            3 => self.go(Route::Test, cx),
+            4 => self.go(Route::Software, cx),
+            5 => {
                 self.go(Route::Tools, cx);
                 if self.features.toolbox.category == 1 {
                     self.pick_tool(0, cx)
                 }
             }
-            7 => self.open_local_tool(1, cx),
+            6 => self.open_local_tool(1, cx),
             _ => self.go(Route::Settings, cx),
         }
     }
@@ -438,8 +431,7 @@ impl GxboardApp {
     fn quick_action(&mut self, id: usize, cx: &mut Context<Self>) {
         match id {
             0 => self.go(Route::Database, cx),
-            1 => self.show_terminal(cx),
-            2 => {
+            1 => {
                 self.go(Route::Test, cx);
                 self.open_request_slot(cx);
             }
@@ -477,14 +469,8 @@ impl GxboardApp {
                     .item(command(&owner, "server", "服务器连接", |a, cx| {
                         a.new_server_wizard("ssh", cx)
                     }))
-                    .item(command(
-                        &owner,
-                        "square-terminal",
-                        "终端会话",
-                        |a, cx| a.start_local(true, cx),
-                    ))
                     .item(command(&owner, "send", "接口请求", |a, cx| {
-                        a.quick_action(2, cx)
+                        a.quick_action(1, cx)
                     }))
                     .item(command(&owner, "notebook-pen", "笔记", |a, cx| {
                         a.open_local_tool(1, cx);
@@ -573,7 +559,7 @@ impl GxboardApp {
             .connections()
             .into_iter()
             .map(|c| Resource {
-                kind: if c.engine.is_some() { 0 } else { 3 },
+                kind: if c.engine.is_some() { 0 } else { 2 },
                 title: c.name,
                 detail: format!("{} · {}", c.label, c.address),
                 id: c.id.clone(),
@@ -590,7 +576,7 @@ impl GxboardApp {
                     "笔记 · Markdown"
                 }
                 .into(),
-                kind: 4,
+                kind: 3,
                 target: Destination::Note(n.id.clone()),
             })
         }
@@ -600,23 +586,16 @@ impl GxboardApp {
                     id: format!("api:{}", step.id),
                     title: step.name.clone(),
                     detail: format!("{} · {}", step.method, suite.name),
-                    kind: 2,
+                    kind: 1,
                     target: Destination::Request(suite.id.clone(), step.id.clone()),
                 })
             }
         }
         list.push(Resource {
-            id: "terminal".into(),
-            title: "本地终端".into(),
-            detail: "PowerShell · CMD".into(),
-            kind: 1,
-            target: Destination::Terminal,
-        });
-        list.push(Resource {
             id: "tool:data-url".into(),
             title: "图床".into(),
             detail: "工具箱".into(),
-            kind: 5,
+            kind: 4,
             target: Destination::Tool(2),
         });
         let mut rows = list
@@ -628,10 +607,7 @@ impl GxboardApp {
                     .iter()
                     .find(|(k, _)| *k == r.id)
                     .map_or(0, |(_, t)| *t);
-                if matches!(r.kind, 1 | 5)
-                    && time == 0
-                    && !self.state.pinned_connections.contains(&r.id)
-                {
+                if r.kind == 4 && time == 0 && !self.state.pinned_connections.contains(&r.id) {
                     None
                 } else {
                     Some((r, time))
@@ -687,7 +663,6 @@ impl GxboardApp {
                     filter,
                     |label| match label {
                         "数据库" => "database",
-                        "终端" => "square-terminal",
                         "接口请求" => "send",
                         "服务器" => "server",
                         "笔记" => "notebook-pen",
@@ -852,7 +827,6 @@ enum Destination {
     New,
     Lab,
     Open,
-    Terminal,
     Theme,
     Ops(usize),
     Api(usize),
@@ -934,13 +908,6 @@ impl GxboardApp {
             "folder-open",
             "sqlite 本地",
             D::Open,
-        );
-        add(
-            "交互终端",
-            "操作",
-            "square-terminal",
-            "cmd powershell terminal ssh",
-            D::Terminal,
         );
         add("AI 助手", "操作", "sparkles", "ai assistant", D::Ai);
         add(
@@ -1081,7 +1048,6 @@ impl GxboardApp {
             D::Lab => self.sql_lab(cx),
             D::Open => self.pick_sqlite(cx),
             D::Theme => self.theme_toggle(cx),
-            D::Terminal => self.show_terminal(cx),
             D::Ai => {
                 self.features.home.panel = true;
                 self.features.active_input = Some(InputId::ChatInput);
@@ -1120,15 +1086,12 @@ impl GxboardApp {
             }
         } else if self.nav_locked() {
             return;
-        } else if (self.terminal_visible() && self.terminal_keys(event, window, cx))
-            || (!self.features.studio.terminal_open
-                && self.route == Route::Test
-                && (self.features.api.tab == 1 || self.reviewing_request())
-                && self.http_shortcut(ctrl, &key.key, cx))
+        } else if self.route == Route::Test
+            && (self.features.api.tab == 1 || self.reviewing_request())
+            && self.http_shortcut(ctrl, &key.key, cx)
         {
         } else if ctrl
             && self.route == Route::Database
-            && !self.features.studio.terminal_open
             && self
                 .selected_db_profile()
                 .is_some_and(|p| p.kind != "redis")
@@ -1147,20 +1110,17 @@ impl GxboardApp {
             && key.key == "s"
             && self.route == Route::Tools
             && self.features.toolbox.category == 1
-            && !self.features.studio.terminal_open
         {
             self.note_save(cx)
         } else if ctrl && key.key == "n" {
             self.db_new_draft(cx)
-        } else if ctrl && key.key == "`" {
-            self.show_terminal(cx)
         } else if ctrl
             && let Ok(idx) = key.key.parse::<usize>()
             && (1..=8).contains(&idx)
         {
             self.visit_page(idx - 1, cx)
         } else if ctrl && key.key == "," {
-            self.visit_page(8, cx)
+            self.visit_page(7, cx)
         } else {
             return;
         }

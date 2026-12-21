@@ -21,7 +21,9 @@ async def main():
     known = "".join(f"[127.0.0.1]:{p} {host.export_public_key().decode()}" for p in ports)
     (work / "known-hosts").write_text(known, encoding="ascii")
     (work / "ssh-config").write_text(
-        f'Host 127.0.0.1\n  IdentitiesOnly yes\n'
+        f'Host gx-local-test\n  HostName 127.0.0.1\n  User gxqa\n  Port 56392\n'
+        f'  IdentityFile "{work.as_posix()}/client-key"\n'
+        f'Host 127.0.0.1 gx-local-test\n  IdentitiesOnly yes\n'
         f'  UserKnownHostsFile "{work.as_posix()}/known-hosts"\n'
         '  StrictHostKeyChecking yes\n  IdentityAgent none\n'
         f'Match user gxjump\n  IdentityFile "{work.as_posix()}/client-key"\n', encoding="utf8")

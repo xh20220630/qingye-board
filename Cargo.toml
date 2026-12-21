@@ -55,8 +55,7 @@ async-channel = { version = "2", optional = true }
 anyhow.workspace = true
 lsp-types = "0.97"
 quiet-md-editor = { path = "packages/quiet-md" }
-portable-pty = "0.9"
-vt100 = "0.16"
+russh-sftp = "4"
 gpui.workspace = true
 # 和 Kit 共用同一个 GPUI Base 实例，复用它的可中断过渡与减少动效策略。
 gpui-base = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }
@@ -67,6 +66,7 @@ csv = "1"
 rust_xlsxwriter = { version = "0.90", default-features = false }
 url = "2"
 data-encoding = "2"
+glob = "0.3"
 image = { workspace = true, features = ["jpeg", "webp", "gif", "ico", "bmp"] }
 shlex = "1"
 tempfile = "3"
@@ -86,7 +86,7 @@ uuid.workspace = true
 chrono = "0.4"
 regex.workspace = true
 rcgen = "0.14"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
 sqlformat = "0.3"
 rquickjs = "0.15"
 tiny_http = "0.12"

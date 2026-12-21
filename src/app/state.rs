@@ -35,7 +35,6 @@ fields! {
     DdlConstraint=>ddl_constraint,
     SchemaName=>schema_name,
     SchemaFields=>schema_fields,
-    TerminalSearch => terminal_search,
     ApiLibrary => api_library,
     Palette => palette,
     DisplayName => display_name,
@@ -244,6 +243,7 @@ pub struct OpsUi {
     pub editing_file: Option<(String, String)>,
     pub tunnel_starting: bool,
     pub browser: super::ops_extra_ui::Browser,
+    pub parked_browsers: std::collections::HashMap<String, super::ops_extra_ui::Browser>,
     pub file_generation: u64,
     pub file_drafts: std::collections::HashMap<(String, String), (String, String)>,
     pub sftp_running: bool,
@@ -462,7 +462,6 @@ impl RenderOnce for Field {
                                     InputId::ChatInput => app.send_ai_message(cx),
                                     InputId::SftpRemote => app.visit_path(cx),
                                     InputId::SftpLocal | InputId::SftpTarget => app.run_task(cx),
-                                    InputId::TerminalSearch => app.find_output(cx),
                                     InputId::DbKindSearch => app.db_next_kind(cx),
                                     InputId::DbUri => app.db_parse_uri(cx),
                                     InputId::ApiUrl => app.send_api_request(cx),
@@ -595,7 +594,6 @@ impl RenderOnce for Field {
                     InputId::ApiUrl => Kind::Address,
                     InputId::DockerSearch
                     | InputId::SftpFilter
-                    | InputId::TerminalSearch
                     | InputId::ApiLibrary
                     | InputId::HomeSearch
                     | InputId::SoftwareSearch

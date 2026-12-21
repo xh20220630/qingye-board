@@ -38,7 +38,7 @@
 | --- | --- |
 | SSH 档案、ssh.exe 远程命令、测试连接、stderr/exit code/耗时 | 已实现 |
 | Docker 远程预设 ps/images/compose ls/version | 已实现（需要远端 docker + 可登录 SSH） |
-| SFTP 列出目录/下载/上传/新建目录/删除 | 已实现（系统 sftp.exe 批处理）；无远端主机实测 |
+| SFTP 列出目录/下载/上传/新建目录/删除 | 连接时预读默认目录，使用 OpenSSH 与 russh-sftp 保持目录会话。每个会话缓存最近 32 个目录，可选每 10 秒刷新当前目录。传输和写入使用系统 sftp.exe 批处理 |
 | 网站档案持久化、本地预览 Python http.server、打开预览 | 已实现（有 Python 即可；未用 GUI 步骤做端到端） |
 | 远程部署：SFTP put -r 到 SSH 服务器 | 已实现（需要远端 SSH、可写目录） |
 | SSL：rcgen 生成真实自签名 X.509 + PEM 私钥 | 已实现并验证生成文件（localhost.crt / localhost.key） |

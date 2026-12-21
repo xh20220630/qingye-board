@@ -18,11 +18,10 @@ impl Choice {
         }
     }
 }
-pub(super) const ICONS: [&str; 9] = [
+pub(super) const ICONS: [&str; 8] = [
     "house",
     "database",
     "server",
-    "square-terminal",
     "flask-conical",
     "boxes",
     "wrench",
@@ -144,7 +143,7 @@ impl GxboardApp {
             tools.into_iter().map(Choice::Command).collect()
         } else {
             let mut out = vec![];
-            let mut pages = (1..=8).collect::<Vec<_>>();
+            let mut pages = (1..=7).collect::<Vec<_>>();
             pages.sort_by_key(|n| *n != p);
             for i in pages {
                 for r in self.assistant_resources(i) {
@@ -172,9 +171,6 @@ impl GxboardApp {
                                 .iter()
                                 .map(|n| r.clone().child("容器", n)),
                         )
-                    }
-                    if r.kind == "terminal" {
-                        related.push(r.clone().child("终端选区", "选中片段"))
                     }
                     if r.kind == "suite"
                         && self.features.api.suite_selected.as_ref() == Some(&r.id)
@@ -204,8 +200,8 @@ impl GxboardApp {
             out.sort_by_key(|c| match c {
                 Choice::Ref(r) => (
                     r.page != p,
-                    r.page == 6,
-                    r.page == 5 || r.page == 8,
+                    r.page == 5,
+                    r.page == 4 || r.page == 7,
                     !r.item.is_empty(),
                 ),
                 _ => Default::default(),
@@ -219,21 +215,18 @@ impl GxboardApp {
             Choice::Command(t) => *s = format!("/{} ", t.name),
             Choice::Ref(mut r) => {
                 if r.item == "选中片段" {
-                    let selected = if r.kind == "terminal" {
-                        self.features.studio.terminal.selection_text(&r.id)
-                    } else {
-                        self.features
-                            .db
-                            .editor
-                            .borrow()
-                            .as_ref()
-                            .and_then(|e| e.upgrade())
-                            .and_then(|e| {
-                                let st = e.read(cx);
-                                (!st.selected_range().is_empty())
-                                    .then(|| st.selected_text().to_string())
-                            })
-                    };
+                    let selected = self
+                        .features
+                        .db
+                        .editor
+                        .borrow()
+                        .as_ref()
+                        .and_then(|e| e.upgrade())
+                        .and_then(|e| {
+                            let st = e.read(cx);
+                            (!st.selected_range().is_empty())
+                                .then(|| st.selected_text().to_string())
+                        });
                     let Some(text) = selected.filter(|v| !v.is_empty()) else {
                         self.features.assistant.error = "未检测到选区，请先选择要引用的文本".into();
                         cx.notify();

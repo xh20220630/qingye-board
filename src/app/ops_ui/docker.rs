@@ -361,7 +361,6 @@ impl GxboardApp {
                     || ops.tab != 1
                     || ops.selected_ssh.as_ref() != Some(&server)
                     || !ops.detail.sessions.contains(&server)
-                    || a.features.studio.terminal_open
                     || a.nav_locked()
                 {
                     return;
@@ -391,7 +390,11 @@ impl GxboardApp {
     fn docker_actions(&self, item: &Row, cx: &mut Context<Self>) -> Div {
         let ui = &self.features.ops.detail.docker;
         let mut actions = line().w(px(ACTION_WIDTH)).justify_end().gap(px(6.));
-        if let Some(kind) = endpoint::engine(&item.middle, &item.note) {
+        if let Some(kind) = endpoint::engine(&item.middle, &item.note)
+            && !self.state.ssh_profiles.iter().any(|p| {
+                Some(&p.id) == self.features.ops.selected_ssh.as_ref() && p.is_local_config()
+            })
+        {
             let id = item.id.clone();
             let running = item.state == "running";
             actions = actions.child(

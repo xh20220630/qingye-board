@@ -1,8 +1,9 @@
 use super::{
-    Mode, Preferences, Run, redact,
+    Mode, Preferences, Run, Step, recover, redact,
     registry::{Action, KEYS, Resource, TOOLS, tool},
     settings,
 };
+use crate::store::ChatMessage;
 use serde_json::{Value, json};
 use std::{collections::HashSet, time::Instant};
 
@@ -85,7 +86,7 @@ fn auto_permission_is_scoped_to_intent_host_and_arguments() {
 }
 #[test]
 fn protected_metadata_never_embeds_selection() {
-    let mut r = Resource::new(3, "terminal", "id", "终端");
+    let mut r = Resource::new(3, "suite", "id", "接口测试");
     r.excerpt = Some("private bytes".into());
     assert!(!json!(r).to_string().contains("private bytes"));
     let message = redact("password = abc\nAuthorization: Bearer ddd\napi_key=xyz\nsk-12345");
@@ -96,6 +97,37 @@ fn protected_metadata_never_embeds_selection() {
         settings::path(&Resource::new(2, "server", "../../example", "user"))
             .starts_with(crate::store::PersistentState::store_dir().join("instructions/server"))
     );
+}
+#[test]
+fn old_trace_targets_follow_new_page_indices() {
+    let mut state = crate::store::PersistentState::default();
+    let step = |title: &str, target: Resource| Step {
+        title: title.into(),
+        detail: String::new(),
+        ok: true,
+        ms: 0,
+        target,
+        time: String::new(),
+    };
+    let steps = vec![
+        step("interface", Resource::new(4, "suite", "s", "接口")),
+        step("terminal", Resource::new(3, "terminal", "t", "终端")),
+        step("notes", Resource::new(7, "notes", "n", "笔记")),
+        step("settings", Resource::new(8, "section", "1", "通用")),
+    ];
+    state.messages.push(ChatMessage {
+        from_user: false,
+        content: String::new(),
+        trace: serde_json::to_string(&steps).unwrap(),
+        endpoint: String::new(),
+    });
+    recover(&mut state);
+    recover(&mut state);
+    let steps: Vec<Step> = serde_json::from_str(&state.messages[0].trace).unwrap();
+    assert_eq!(steps[0].target.page, 3);
+    assert_eq!(steps[1].target.page, 0);
+    assert_eq!(steps[2].target.page, 6);
+    assert_eq!(steps[3].target.page, 7);
 }
 #[test]
 fn tool_sharing_is_bound_to_destination_and_identity() {

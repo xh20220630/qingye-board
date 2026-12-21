@@ -196,6 +196,22 @@ pub struct SshProfile {
     pub note: String,
 }
 
+impl SshProfile {
+    pub const LOCAL_CONFIG: &str = "ssh-config";
+
+    pub fn is_local_config(&self) -> bool {
+        self.kind == Self::LOCAL_CONFIG
+    }
+
+    pub fn address(&self) -> String {
+        if self.is_local_config() || self.kind == "serial" {
+            self.host.clone()
+        } else {
+            format!("{}:{}", self.host, self.port)
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ApiStep {

@@ -1,26 +1,25 @@
 //! Windows system tray integration and close/minimize-to-tray helpers.
 //!
-//! GPUI does not expose a cross-platform tray API, so GXboard owns a tiny
-//! message-only Win32 window and registers a Shell_NotifyIconW icon from a
-//! background thread. The main window is found by its title and shown/hidden
-//! with user32. Settings are synchronized through atomics.
+//! GPUI does not expose a cross-platform tray API, so GXboard registers a
+//! Shell_NotifyIconW icon on a dedicated Win32 window and thread.
 
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{HWND, POINT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DestroyMenu, FindWindowW, GetCursorPos,
-    IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PeekMessageW, PostMessageW, SW_HIDE, SW_RESTORE,
-    SW_SHOW, SetForegroundWindow, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, WM_APP,
-    WM_CLOSE, WM_LBUTTONDBLCLK, WM_RBUTTONUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    DispatchMessageW, FindWindowW, GetCursorPos, IDI_APPLICATION, LoadIconW, MF_STRING, MSG,
+    MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW,
+    SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, UnregisterClassW, WM_APP, WM_CLOSE, WM_LBUTTONUP, WM_NULL,
+    WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
 };
 
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -130,8 +129,8 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         if menu.is_null() {
             return;
         }
-        let show = wide("显示 qingye_board");
-        let exit = wide("退出 qingye_board");
+        let show = wide("显示");
+        let exit = wide("退出");
         AppendMenuW(menu, MF_STRING, 1, show.as_ptr());
         AppendMenuW(menu, MF_STRING, 2, exit.as_ptr());
         let mut point: POINT = std::mem::zeroed();
@@ -139,14 +138,14 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         SetForegroundWindow(hwnd);
         let command = TrackPopupMenu(
             menu,
-            TPM_RETURNCMD | TPM_NONOTIFY,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
             point.x,
             point.y,
             0,
             hwnd,
             null(),
         );
-        let _ = PostMessageW(hwnd, 0, 0, 0);
+        let _ = PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
         if command == 1 {
             show_main_window();
@@ -156,29 +155,61 @@ unsafe fn show_tray_menu(hwnd: HWND) {
     }
 }
 
+unsafe extern "system" fn tray_window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe {
+        if message == TRAY_CALLBACK_MESSAGE {
+            match lparam as u32 {
+                WM_LBUTTONUP => show_main_window(),
+                WM_RBUTTONUP => show_tray_menu(hwnd),
+                _ => {}
+            }
+            return 0;
+        }
+        DefWindowProcW(hwnd, message, wparam, lparam)
+    }
+}
+
 unsafe fn tray_thread() {
     unsafe {
-        let class_name = wide("STATIC");
-        let window_name = wide("GXboardTrayMessageWindow");
-        let hwnd = CreateWindowExW(
-            0,
-            class_name.as_ptr(),
-            window_name.as_ptr(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            windows_sys::Win32::UI::WindowsAndMessaging::HWND_MESSAGE,
-            null_mut(),
-            GetModuleHandleW(null()),
-            null(),
-        );
-        if hwnd.is_null() {
+        let instance = GetModuleHandleW(null());
+        let class_name = wide("GXboardTrayWindow");
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(tray_window_proc),
+            hInstance: instance,
+            lpszClassName: class_name.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
             STARTED.store(false, Ordering::SeqCst);
             return;
         }
-        let icon = LoadIconW(GetModuleHandleW(null()), 1usize as *const u16);
+
+        // TrackPopupMenu needs a top-level window that can take foreground focus.
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            null(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if hwnd.is_null() {
+            UnregisterClassW(class_name.as_ptr(), instance);
+            STARTED.store(false, Ordering::SeqCst);
+            return;
+        }
+        let icon = LoadIconW(instance, 1usize as *const u16);
         let hicon = if icon.is_null() {
             LoadIconW(null_mut(), IDI_APPLICATION)
         } else {
@@ -187,15 +218,8 @@ unsafe fn tray_thread() {
         let mut added = false;
         loop {
             let mut msg: MSG = std::mem::zeroed();
-            while PeekMessageW(&mut msg, null_mut(), 0, 0, 1) != 0 {
-                if msg.message == TRAY_CALLBACK_MESSAGE {
-                    let event = (msg.lParam as usize & 0xffff) as u32;
-                    if event == WM_LBUTTONDBLCLK {
-                        show_main_window();
-                    } else if event == WM_RBUTTONUP {
-                        show_tray_menu(hwnd);
-                    }
-                }
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                DispatchMessageW(&msg);
             }
             let want = ENABLED.load(Ordering::Relaxed) && !EXIT_REQUESTED.load(Ordering::Relaxed);
             if want != added {
@@ -208,8 +232,10 @@ unsafe fn tray_thread() {
             if EXIT_REQUESTED.load(Ordering::Relaxed) && !added {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(160));
+            MsgWaitForMultipleObjects(0, null(), 0, 160, QS_ALLINPUT);
         }
+        DestroyWindow(hwnd);
+        UnregisterClassW(class_name.as_ptr(), instance);
     }
 }
 

@@ -6,6 +6,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod directory;
+pub(crate) use directory::DirectorySession;
+mod ssh_config;
+pub use ssh_config::local_profiles;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Answer(#[serde(with = "crate::secrets")] String);
 
@@ -22,7 +27,29 @@ pub fn answer_prompt() -> bool {
     true
 }
 
+fn ssh_command(sftp: bool) -> Result<Command, String> {
+    let openssh =
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?)
+            .join("System32/OpenSSH");
+    let mut cmd = Command::new(openssh.join(if sftp { "sftp.exe" } else { "ssh.exe" }));
+    cmd.creation_flags(0x08000000);
+    if let Some(config) = ssh_config::override_path() {
+        cmd.arg("-F").arg(config);
+    }
+    Ok(cmd)
+}
+
 fn start(p: &SshProfile, sftp: bool, interactive: bool) -> Result<Command, String> {
+    if p.is_local_config() {
+        if !ssh_config::valid_alias(&p.host) {
+            return Err("本机 SSH 主机别名无效".into());
+        }
+        let mut cmd = ssh_command(sftp)?;
+        if !interactive {
+            cmd.args(["-o", "BatchMode=yes"]);
+        }
+        return Ok(cmd);
+    }
     let host = p.host.trim();
     let user = p.username.trim();
     if !matches!(p.kind.as_str(), "ssh" | "" | "ssh-tunnel")
@@ -49,14 +76,7 @@ fn start(p: &SshProfile, sftp: bool, interactive: bool) -> Result<Command, Strin
             .filter(|x| *x != 0)
             .ok_or("SSH 端口无效")?
     };
-    let openssh =
-        std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 目录")?)
-            .join("System32/OpenSSH");
-    let mut cmd = Command::new(openssh.join(if sftp { "sftp.exe" } else { "ssh.exe" }));
-    cmd.creation_flags(0x08000000);
-    if let Some(config) = std::env::var_os("GXBOARD_SSH_CONFIG") {
-        cmd.arg("-F").arg(config);
-    }
+    let mut cmd = ssh_command(sftp)?;
     cmd.arg(if sftp { "-P" } else { "-p" })
         .arg(port.to_string());
     let timeout = val("timeout").parse::<u16>().unwrap_or(15).clamp(1, 120);
@@ -124,6 +144,13 @@ fn start(p: &SshProfile, sftp: bool, interactive: bool) -> Result<Command, Strin
         ]);
     }
     Ok(cmd)
+}
+
+fn destination(cmd: &mut Command, profile: &SshProfile) {
+    if !profile.is_local_config() {
+        cmd.arg("-l").arg(&profile.username);
+    }
+    cmd.arg("--").arg(&profile.host);
 }
 
 pub fn stdio_tunnel(t: &crate::store::DbTransport, db: &str) -> Result<Command, String> {
@@ -195,7 +222,7 @@ pub fn console(p: &SshProfile, tunnel: bool) -> Result<Command, String> {
             cmd.arg("-o").arg(format!("SetEnv={k}={v}"));
         }
     }
-    cmd.arg("-l").arg(&p.username).arg("--").arg(&p.host);
+    destination(&mut cmd, p);
     Ok(cmd)
 }
 
@@ -296,11 +323,8 @@ pub fn run_remote(
 ) -> CommandResult {
     controlled(
         start(p, false, false).map(|mut c| {
-            c.arg("-l")
-                .arg(&p.username)
-                .arg("--")
-                .arg(&p.host)
-                .arg(command.trim());
+            destination(&mut c, p);
+            c.arg(command.trim());
             c
         }),
         secs,
@@ -330,9 +354,12 @@ pub fn sftp(p: &SshProfile, commands: &str, secs: u64) -> CommandResult {
         } else {
             p.host.clone()
         };
-        c.arg("-b")
-            .arg(&batch)
-            .arg(format!("{}@{host}", p.username));
+        let target = if p.is_local_config() {
+            host
+        } else {
+            format!("{}@{host}", p.username)
+        };
+        c.arg("-b").arg(&batch).arg(target);
         Ok(c)
     });
     // Directory listings need more room than command diagnostics.
@@ -366,7 +393,7 @@ impl Drop for Forward {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture() -> SshProfile {
+    pub(super) fn fixture() -> SshProfile {
         let mut p = SshProfile {
             kind: "ssh".into(),
             host: "127.0.0.1".into(),
@@ -379,6 +406,41 @@ mod tests {
         p
     }
 
+    #[tokio::test]
+    #[ignore = "loopback SSH and SFTP test service"]
+    async fn persistent_directory_session() {
+        let mut profile = fixture();
+        let session = DirectorySession::new(profile.clone()).unwrap();
+        let (root, _) = session.read(".".into()).await.unwrap();
+        assert_eq!(root, "/");
+        assert!(session.read("/missing".into()).await.is_err());
+        assert_eq!(sftp(&profile, "mkdir \"cache test\"\n", 10).code, Some(0));
+        let (_, mut files) = session.read(root).await.unwrap();
+        assert!(files.any(|f| f.file_name() == "cache test" && f.file_type().is_dir()));
+        let (_, entries) = session.read("/cache test".into()).await.unwrap();
+        assert_eq!(entries.count(), 0);
+        assert_eq!(sftp(&profile, "rmdir \"cache test\"\n", 10).code, Some(0));
+        let alias = DirectorySession::new(SshProfile {
+            kind: SshProfile::LOCAL_CONFIG.into(),
+            host: "gx-local-test".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(alias.read(".".into()).await.unwrap().0, "/");
+        profile
+            .options
+            .insert("jump".into(), "gxjump@127.0.0.1:56393".into());
+        let jump = DirectorySession::new(profile).unwrap();
+        assert_eq!(jump.read(".".into()).await.unwrap().0, "/");
+    }
+
+    #[test]
+    fn disabled_sftp_cannot_start_directory_session() {
+        let mut profile = SshProfile::default();
+        profile.options.insert("sftp".into(), "0".into());
+        assert!(DirectorySession::new(profile).is_err());
+    }
+
     #[test]
     fn refuses_invalid_profiles() {
         let p = SshProfile {
@@ -387,6 +449,26 @@ mod tests {
             ..Default::default()
         };
         assert!(console(&p, false).is_err());
+    }
+
+    #[test]
+    fn uses_local_config_without_overriding_connection_settings() {
+        let p = SshProfile {
+            kind: SshProfile::LOCAL_CONFIG.into(),
+            host: "dev-alias".into(),
+            ..Default::default()
+        };
+        let command = console(&p, false).unwrap();
+        let args = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy())
+            .collect::<Vec<_>>();
+        assert!(args.ends_with(&["--".into(), "dev-alias".into()]));
+        assert!(
+            !args
+                .iter()
+                .any(|arg| matches!(arg.as_ref(), "-l" | "-p" | "-i" | "-o"))
+        );
     }
 
     #[test]
@@ -457,15 +539,17 @@ mod tests {
         assert!(forward.running() && ready);
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "built GUI askpass and loopback SSH"]
-    fn password_and_sftp() {
+    async fn password_and_sftp() {
         let mut p = fixture();
         p.identity_file.clear();
         p.password = std::env::var("GX_TEST_SSH_PASSWORD").unwrap();
         p.options.insert("auth".into(), "0".into());
         let r = exec(&p, "echo GXBOARD_OK", 10);
         assert_eq!(r.code, Some(0), "{r:?}");
+        let session = DirectorySession::new(p.clone()).unwrap();
+        assert_eq!(session.read(".".into()).await.unwrap().0, "/");
         let files = sftp(&p, "ls -la\n", 10);
         assert_eq!(files.code, Some(0), "{files:?}");
         p.options.insert("auth".into(), "1".into());

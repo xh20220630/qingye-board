@@ -56,14 +56,6 @@ impl GxboardApp {
                 ("切换内网穿透", Self::tunnel_toggle),
             ],
             3 => vec![
-                ("切换终端分屏", Self::toggle_split),
-                ("清屏", Self::clear_output),
-                ("复制终端选区", Self::copy_output),
-                ("查找终端内容", Self::find_output),
-                ("增大终端字体", |a, c| a.zoom_terminal(1, c)),
-                ("缩小终端字体", |a, c| a.zoom_terminal(-1, c)),
-            ],
-            4 => vec![
                 ("从文件导入测试集", |a, c| a.api_restore_suite(c)),
                 ("新建请求", Self::new_request),
                 ("保存当前请求", Self::api_suite_save_current),
@@ -73,7 +65,7 @@ impl GxboardApp {
                 ("停止抓包", Self::capture_stop),
                 ("清空抓包记录", Self::capture_clear),
             ],
-            5 => vec![
+            4 => vec![
                 ("刷新软件列表", Self::refresh_software),
                 ("设置安装目录", |a, c| {
                     a.features.forms.install_root = a.state.install_root.clone();
@@ -81,7 +73,7 @@ impl GxboardApp {
                     c.notify()
                 }),
             ],
-            6 => vec![
+            5 => vec![
                 ("打开图床", |a, c| a.pick_tool(2, c)),
                 ("打开工具目录", |a, c| a.pick_tool(0, c)),
                 ("查看收藏", |a, c| {
@@ -89,7 +81,7 @@ impl GxboardApp {
                     a.pick_tool(0, c)
                 }),
             ],
-            7 => vec![
+            6 => vec![
                 ("新建空白笔记", Self::note_new),
                 ("保存笔记", Self::note_save),
                 ("导入 Markdown", Self::import_note),
@@ -104,7 +96,7 @@ impl GxboardApp {
                 }),
             ],
         };
-        commands.push(("打开设置", |a, c| a.visit_page(8, c)));
+        commands.push(("打开设置", |a, c| a.visit_page(7, c)));
         commands
     }
     pub(super) fn page_stamp(&self) -> String {
@@ -167,7 +159,7 @@ impl GxboardApp {
                 .iter()
                 .position(|v| *v == input)
                 .ok_or("设置分类无效")?;
-                self.visit_page(8, cx);
+                self.visit_page(7, cx);
                 self.settings_open_section(i, cx)
             }
             "new_database" => self.db_new_draft(cx),
@@ -216,13 +208,6 @@ impl GxboardApp {
                     self.open_database(id, true, cx)
                 }
                 self.features.forms.db_sql = input.into()
-            }
-            "new_terminal" if matches!(input, "powershell" | "cmd") => {
-                self.start_local(input == "powershell", cx)
-            }
-            "server_terminal" => {
-                self.ssh_select(id, cx);
-                self.remote_console(false, cx)
             }
             _ => return Err("不支持此操作或参数无效".into()),
         }

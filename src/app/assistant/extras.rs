@@ -52,17 +52,13 @@ impl GxboardApp {
                     0 => InputId::HomeSearch,
                     1 => InputId::DbSearch,
                     2 => InputId::SshSearch,
-                    3 => InputId::TerminalSearch,
-                    4 => InputId::ApiLibrary,
-                    5 => InputId::SoftwareSearch,
-                    6 => InputId::AiCatalogSearch,
-                    7 => InputId::NoteSearch,
+                    3 => InputId::ApiLibrary,
+                    4 => InputId::SoftwareSearch,
+                    5 => InputId::AiCatalogSearch,
+                    6 => InputId::NoteSearch,
                     _ => InputId::SettingsSearch,
                 };
                 *self.input_value_mut(input) = s.to_string();
-                if input == InputId::TerminalSearch {
-                    self.find_output(cx)
-                }
                 "搜索条件已应用".into()
             }
             "selection" => {
@@ -138,29 +134,6 @@ impl GxboardApp {
             "check_monitor" => {
                 self.monitor_check(id.clone(), cx);
                 "已触发检测，请在监控页核对状态".into()
-            }
-            "focus_terminal" | "close_terminal" => {
-                if !self
-                    .features
-                    .studio
-                    .terminal
-                    .live()
-                    .iter()
-                    .any(|(k, _)| k == id)
-                {
-                    return Err("原会话已关闭".into());
-                }
-                if op == "focus_terminal" {
-                    self.features.studio.terminal.focus_id(id);
-                    self.show_terminal(cx);
-                    "已选中指定会话".into()
-                } else {
-                    self.features.studio.terminal.remove_approved(id);
-                    if self.features.studio.terminal.live().is_empty() {
-                        self.features.studio.terminal_open = false
-                    }
-                    "会话已关闭".into()
-                }
             }
             "api_history" => self
                 .features

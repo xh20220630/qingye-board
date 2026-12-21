@@ -26,7 +26,7 @@ pub(crate) struct Frame {
 
 impl Frame {
     // 顶部最窄时先隐藏字标和选中页文字，显式为窗口三键与拖拽空隙预留宽度。
-    // 导航宽度由九个等距槽和唯一的展开标签组成，不能把这个标签重复分摊给每项。
+    // 导航宽度由八个等距槽和唯一的展开标签组成，不能把这个标签重复分摊给每项。
     fn slots(&self) -> (f32, f32) {
         let available = if self.bottom {
             self.width - 44.
@@ -37,7 +37,7 @@ impl Frame {
         };
         let label = if available >= 433. { 66. } else { 0. };
         let limit = if self.bottom { 74. } else { 67. };
-        (((available - label) / 9.).clamp(34., limit), label)
+        (((available - label) / 8.).clamp(34., limit), label)
     }
 
     pub fn new(layout: &str, width: f32, height: f32) -> Self {
@@ -83,7 +83,7 @@ impl GxboardApp {
     }
 
     pub(in crate::app) fn move_navigation(&mut self, key: &str, cx: &mut Context<Self>) {
-        // 这里绝不能调用 go 或重新构造页面，否则会重置正在输入的字段和终端焦点。
+        // 这里绝不能调用 go 或重新构造页面，否则会重置正在输入的字段和编辑器焦点。
         if self.set_navigation(key) {
             self.persist();
             cx.notify();
@@ -131,15 +131,12 @@ impl GxboardApp {
             .when(!active, |s| s.bg(hover_fill().opacity(lift)))
             .active(|s| s.bg(primary_soft()).opacity(0.78))
             .tooltip(move |w, cx| {
-                Tooltip::new(format!(
-                    "{title}    Ctrl+{}",
-                    if i == 8 {
-                        ",".to_string()
-                    } else {
-                        (i + 1).to_string()
-                    }
-                ))
-                .build(w, cx)
+                let hotkey = if i == PAGES.len() - 1 {
+                    format!("Ctrl+{} / Ctrl+,", i + 1)
+                } else {
+                    format!("Ctrl+{}", i + 1)
+                };
+                Tooltip::new(format!("{title}    {hotkey}")).build(w, cx)
             })
             .on_hover(cx.listener(move |a, hover: &bool, _, cx| {
                 let v = &mut a.features.studio.hovered_nav;
@@ -185,7 +182,7 @@ impl GxboardApp {
                     .w(px(width))
                     .h(px(h))
                     .relative()
-                    .when(i == 1 || i == 8, |s| {
+                    .when(i == 1 || i == 7, |s| {
                         s.child(div().absolute().left_0().w(px(1.)).h(px(18.)).bg(border()))
                     }),
             );
@@ -207,9 +204,9 @@ impl GxboardApp {
         let width = self.features.studio.rail.value;
         let compact = width < 150.;
         let step = if compact {
-            ((frame.height - 94.) / 9.).clamp(40., 63.)
+            ((frame.height - 94.) / 8.).clamp(40., 63.)
         } else {
-            ((frame.height - 148.) / 9.).clamp(35., 46.)
+            ((frame.height - 148.) / 8.).clamp(35., 46.)
         };
         let mut items = stack()
             .relative()
@@ -486,7 +483,7 @@ mod tests {
             let (slot, extra) = frame.slots();
             let brand = if width < 1070 { 52. } else { 218. };
             assert!(
-                brand + 326. + 10. + slot * 9. + extra + 8. <= frame.width,
+                brand + 326. + 10. + slot * 8. + extra + 8. <= frame.width,
                 "{width}"
             );
             assert!(slot >= 34.);

@@ -224,6 +224,7 @@ impl GxboardApp {
             return;
         }
         let generation = self.features.ops.file_generation;
+        self.features.ops.browser.pause_refresh();
         let text = self.features.forms.sftp_text.clone();
         self.features.ops.sftp_running = true;
         self.features.ops.sftp_status = "正在传输文本…".into();
@@ -241,6 +242,9 @@ impl GxboardApp {
             let _ = this.update(cx, |app, cx| {
                 let ops = &mut app.features.ops;
                 ops.sftp_running = false;
+                if save {
+                    ops.invalidate_files(&pair.0, &listing::parent(&pair.1), &pair.1);
+                }
                 if ops.file_generation != generation
                     || ops.selected_ssh.as_ref() != Some(&pair.0)
                     || ops.browser.selected_path().as_ref() != Some(&pair.1)
@@ -743,12 +747,19 @@ impl GxboardApp {
         self.features.active_input = None;
         cx.notify();
         let deploy_id = id.clone();
+        let server = profile.id.clone();
+        let destination = site.remote_dir.clone();
         let task =
             cx.background_spawn(async move { crate::remote::sftp(&profile, &commands, 180) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.features.ops.sftp_running = false;
+                this.features.ops.invalidate_files(
+                    &server,
+                    &listing::parent(&destination),
+                    &destination,
+                );
                 let output = sftp_result_text(result.clone());
                 let ok = result.error.is_none()
                     && result.code == Some(0)

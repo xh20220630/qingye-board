@@ -153,7 +153,7 @@ impl GxboardApp {
     pub(super) fn open_ai_settings(&mut self, cx: &mut Context<Self>) {
         self.features.home.panel = false;
         self.features.assistant.menu = "";
-        self.visit_page(8, cx);
+        self.visit_page(7, cx);
         self.settings_open_section(3, cx)
     }
     pub(in crate::app) fn editing_rules(&self) -> bool {

@@ -14,6 +14,7 @@ pub(super) struct ConnectionCard {
     pub label: &'static str,
     pub engine: Option<String>,
     pub connected: bool,
+    local_config: bool,
 }
 
 impl GxboardApp {
@@ -27,25 +28,24 @@ impl GxboardApp {
             address: super::database_ui::db_address(p),
             engine: Some(p.kind.clone()),
             connected: db.selected.as_ref() == Some(&p.id) && db.message_ok,
+            local_config: false,
         });
         databases
             .chain(self.state.ssh_profiles.iter().map(|p| ConnectionCard {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 label: match p.kind.as_str() {
+                    crate::store::SshProfile::LOCAL_CONFIG => "本机 SSH",
                     "ssh-tunnel" => "SSH 隧道",
                     "rdp" => "RDP",
                     "serial" => "串口",
                     "telnet" => "Telnet",
                     _ => "SSH",
                 },
-                address: if p.kind == "serial" {
-                    p.host.clone()
-                } else {
-                    format!("{}:{}", p.host, p.port)
-                },
+                address: p.address(),
                 engine: None,
                 connected: servers.contains(&p.id),
+                local_config: p.is_local_config(),
             }))
             .collect()
     }
@@ -83,7 +83,8 @@ impl GxboardApp {
                     if op == "刷新" || !card.connected {
                         self.connect_selected(cx)
                     } else {
-                        self.features.ops.detail.files = false;
+                        self.features.ops.detail.files = true;
+                        self.show_files(cx);
                     }
                 }
             }
@@ -192,26 +193,28 @@ impl GxboardApp {
                         cx,
                         close,
                     ))
-                    .child(self.dialog_action(
-                        "accept-info",
-                        if remove { "删除" } else { "编辑" },
-                        true,
-                        cx,
-                        move |app, cx| {
-                            close(app, cx);
-                            if remove {
-                                app.state.home_selected = None;
-                                if card.engine.is_some() {
-                                    app.db_delete_profile(&id, cx)
+                    .when(!card.local_config, |footer| {
+                        footer.child(self.dialog_action(
+                            "accept-info",
+                            if remove { "删除" } else { "编辑" },
+                            true,
+                            cx,
+                            move |app, cx| {
+                                close(app, cx);
+                                if remove {
+                                    app.state.home_selected = None;
+                                    if card.engine.is_some() {
+                                        app.db_delete_profile(&id, cx)
+                                    } else {
+                                        app.ssh_select(&id, cx);
+                                        app.ssh_delete(cx)
+                                    }
                                 } else {
-                                    app.ssh_select(&id, cx);
-                                    app.ssh_delete(cx)
+                                    app.home_command(&card, "编辑", cx)
                                 }
-                            } else {
-                                app.home_command(&card, "编辑", cx)
-                            }
-                        },
-                    )),
+                            },
+                        ))
+                    }),
             )
     }
 }
@@ -234,6 +237,9 @@ pub(super) fn connection_menu(
         ("删除连接", "trash"),
     ] {
         if op == "新建查询" && matches!(menu_card.engine.as_deref(), None | Some("redis")) {
+            continue;
+        }
+        if menu_card.local_config && matches!(op, "编辑" | "删除连接") {
             continue;
         }
         if matches!(op, "查看" | "复制连接名" | "删除连接") {

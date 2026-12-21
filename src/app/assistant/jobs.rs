@@ -237,11 +237,6 @@ impl GxboardApp {
                     output(crate::remote::powershell(&input, &stop))
                 }));
             }
-            "screen" | "terminal" => self
-                .features
-                .studio
-                .terminal
-                .session_action(id, (op == "terminal").then_some(input.as_str()))?,
             "ssh" | "docker" | "inventory" | "logs" | "container" | "sftp" | "status" | "files"
             | "read_file" => {
                 let p = self

@@ -49,7 +49,6 @@ impl GxboardApp {
             _ if self.needs_approval() => Some(Approval),
             _ if self.editing_rules() => Some(Rules),
             _ if self.showing_assistant_options() => Some(AssistantOptions),
-            _ if f.studio.terminal_open => None,
             _ if self.route == Route::Test && self.reviewing_request() => Some(Review),
             _ if self.route == Route::Test && f.api.tab == 1 => f.api.workbench.dialog.map(Api),
             _ if self.route == Route::Ops => match f.ops.tab {

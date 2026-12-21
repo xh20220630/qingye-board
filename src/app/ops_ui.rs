@@ -114,7 +114,7 @@ impl GxboardApp {
     ) -> AnyElement {
         let tab = self.features.ops.tab.min(5);
         let detail = &self.features.ops.detail;
-        // 保留拖动偏好，窄窗仅收紧本次绘制宽度，避免文件与终端控件被挤出。
+        // 保留拖动偏好，窄窗仅收紧本次绘制宽度，避免文件控件被挤出。
         let space = window.viewport_size().width.as_f32()
             - self.rail_width(window)
             - self.dock_width(window);
@@ -138,8 +138,12 @@ impl GxboardApp {
                 return;
             }
             ops.tab = i;
+            ops.detail.files = i == 0
+                && ops
+                    .selected_ssh
+                    .as_ref()
+                    .is_some_and(|id| ops.detail.sessions.contains(id));
             if i == 1 {
-                ops.detail.files = false;
                 app.docker_refresh(cx);
             }
             app.features.active_input = None;
@@ -226,11 +230,17 @@ impl GxboardApp {
 
     fn server_commands(m: PopupMenu, owner: &WeakEntity<Self>, id: &str, cx: &App) -> PopupMenu {
         use super::menus::command;
-        let active = owner
+        let (active, local_config) = owner
             .read_with(cx, |app, _| {
-                app.features.ops.detail.sessions.iter().any(|s| s == id)
+                (
+                    app.features.ops.detail.sessions.iter().any(|s| s == id),
+                    app.state
+                        .ssh_profiles
+                        .iter()
+                        .any(|p| p.id == id && p.is_local_config()),
+                )
             })
-            .unwrap_or(false);
+            .unwrap_or_default();
         let connect_id = id.to_string();
         let edit_id = id.to_string();
         let remove_id = id.to_string();
@@ -239,8 +249,11 @@ impl GxboardApp {
         } else {
             ("plug", "连接")
         };
-        m.accessibility_label("服务器操作")
-            .item(command(owner, glyph, title, move |app, cx| {
+        let m = m.accessibility_label("服务器操作").item(command(
+            owner,
+            glyph,
+            title,
+            move |app, cx| {
                 if app.features.ops.selected_ssh.as_deref() != Some(&connect_id) {
                     app.ssh_select(&connect_id, cx);
                 }
@@ -251,14 +264,18 @@ impl GxboardApp {
                         app.connect_selected(cx)
                     }
                 }
-            }))
-            .item(command(owner, "pencil", "编辑连接", move |app, cx| {
-                app.edit_server(&edit_id, cx)
-            }))
-            .separator()
-            .item(command(owner, "trash", "删除连接", move |app, _| {
-                app.features.home.connection_info = Some((remove_id.clone(), true));
-            }))
+            },
+        ));
+        if local_config {
+            return m;
+        }
+        m.item(command(owner, "pencil", "编辑连接", move |app, cx| {
+            app.edit_server(&edit_id, cx)
+        }))
+        .separator()
+        .item(command(owner, "trash", "删除连接", move |app, _| {
+            app.features.home.connection_info = Some((remove_id.clone(), true));
+        }))
     }
 
     fn server_sidebar(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -296,10 +313,10 @@ impl GxboardApp {
                     .and_then(|c| c.parse::<usize>().ok())
                     .and_then(|i| servers::COLORS.get(i))
                     .map_or(fg_muted(), |v| rgb(*v));
-                let addr = if p.kind == "serial" {
-                    p.host.clone()
+                let addr = if p.is_local_config() {
+                    "本机 SSH 配置".into()
                 } else {
-                    format!("{}:{}", p.host, p.port)
+                    p.address()
                 };
                 div().flex_none().flex().flex_col().gap(px(4.)).child(
                     ws::item(format!("server-{id}"), selected)
@@ -471,39 +488,6 @@ impl GxboardApp {
             .into_any_element()
     }
 
-    fn server_modes(&self, show_files: bool, cx: &mut Context<Self>) -> Div {
-        use gpui_component::button::ButtonVariants;
-        let modes = [(false, "terminal", "终端"), (true, "folder-open", "文件")];
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(3.))
-            .children(modes.into_iter().map(|(files, icon, title)| {
-                let active = files == show_files;
-                let color = if active { fg_color() } else { fg_secondary() };
-                super::command_button(("server-mode", usize::from(files)), false)
-                    .ghost()
-                    .aria_selected(active)
-                    .accessibility_label(title)
-                    .rounded(px(5.))
-                    .gap(px(6.))
-                    .text_color(color)
-                    .when(active, |b| b.bg(picked_color()).font_weight(WEIGHT_MEDIUM))
-                    .child(super::kit_icon(icon, 15., color))
-                    .child(title)
-                    .on_click(cx.listener(move |a, _, _, cx| {
-                        a.features.ops.detail.files = files;
-                        if files {
-                            a.show_files(cx);
-                        } else {
-                            a.features.studio.refocus = true;
-                        }
-                        cx.notify();
-                    }))
-            }))
-    }
-
     fn remote_workspace(&self, tab: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let ops = &self.features.ops;
         let selected = ops
@@ -512,38 +496,29 @@ impl GxboardApp {
             .and_then(|id| self.state.ssh_profiles.iter().find(|p| p.id == *id));
         let connected = selected.is_some_and(|p| ops.detail.sessions.contains(&p.id));
         let tunnel = selected.is_some_and(|p| p.kind == "ssh-tunnel");
-        let show_files = ops.detail.files && !tunnel;
+        let sftp_enabled = selected.is_some_and(|p| {
+            p.kind != "ssh-tunnel" && !p.options.get("sftp").is_some_and(|v| v == "0")
+        });
         let content = match (tab, connected) {
             (0, false) => empty(
                 0,
-                "远程终端",
+                "远程文件",
                 if selected.is_some() {
                     "双击左侧连接，或连接当前选中的主机"
+                } else if !self.state.ssh_profiles.is_empty() {
+                    "从左侧选择连接，连接后浏览远程文件"
                 } else {
-                    "从左侧新建连接，打开终端或浏览远程文件"
+                    "从左侧新建连接，连接后浏览远程文件"
                 },
             )
             .when(selected.is_none(), |s| {
-                s.child(
-                    div()
-                        .mt(px(12.))
-                        .flex()
-                        .gap(px(9.))
-                        .child(self.action(
-                            "ops-new-ssh",
-                            "新建 SSH 连接",
-                            true,
-                            cx,
-                            |a, cx| a.new_server_wizard("ssh", cx),
-                        ))
-                        .child(self.action(
-                            "ops-open-terminal",
-                            "本地终端",
-                            false,
-                            cx,
-                            Self::show_terminal,
-                        )),
-                )
+                s.child(div().mt(px(12.)).flex().gap(px(9.)).child(self.action(
+                    "ops-new-ssh",
+                    "新建 SSH 连接",
+                    true,
+                    cx,
+                    |a, cx| a.new_server_wizard("ssh", cx),
+                )))
             })
             .when_some(selected, |s, p| {
                 s.child(self.action(
@@ -594,9 +569,12 @@ impl GxboardApp {
             (1, true) => self.render_ops_docker(window, cx),
             (2, true) => self.render_ops_sites(cx),
             (3, true) => self.render_ops_ssl(cx),
-            (_, true) if show_files => self.render_ops_sftp(window, cx),
-            _ if tunnel => empty(0, "SSH 隧道", "端口转发进程运行中").into_any_element(),
-            _ => self.server_terminal_view(window, cx),
+            (0, true) if tunnel => empty(0, "SSH 隧道", "端口转发进程运行中").into_any_element(),
+            (0, true) if !sftp_enabled => {
+                empty(0, "远程文件", "该连接已关闭 SFTP 文件浏览").into_any_element()
+            }
+            (0, true) => self.render_ops_sftp(window, cx),
+            _ => empty(0, "远程文件", "请先连接服务器").into_any_element(),
         };
         ws::document()
             .when(!ops.detail.sessions.is_empty(), |s| {
@@ -632,13 +610,6 @@ impl GxboardApp {
                             }),
                             |s, p| {
                                 s.child(self.server_database_button(p, cx))
-                                    .child(div().flex_none().h(px(16.)).w(px(1.)).bg(border()))
-                            },
-                        )
-                        .when(
-                            tab == 0 && connected && !tunnel && ops.detail.sftp_enabled,
-                            |s| {
-                                s.child(self.server_modes(show_files, cx))
                                     .child(div().flex_none().h(px(16.)).w(px(1.)).bg(border()))
                             },
                         )
@@ -727,6 +698,8 @@ impl GxboardApp {
                     if ok {
                         if !this.features.ops.detail.sessions.contains(&id) {
                             this.features.ops.detail.sessions.push(id);
+                            this.features.ops.detail.files = true;
+                            this.preload_files(cx);
                         }
                         if this.features.ops.tab == 1 {
                             this.docker_refresh(cx);

@@ -44,7 +44,6 @@ mod software_runtime;
 mod state;
 mod storage;
 mod studio;
-mod terminal;
 mod toolbox_ui;
 
 // 自绘标题栏不会显示系统标题，额外标记开发版，避免在错误的工作区录入数据。
@@ -255,7 +254,7 @@ impl Route {
             Self::Ops => &[
                 "连接服务器后可部署网站、管理 Docker、申请 SSL 证书",
                 "网页监控从本机定时检查站点，异常时发飞书或 Webhook",
-                "终端和文件可以并排使用，支持上传下载",
+                "连接服务器后可以浏览远程文件，支持上传下载与在线编辑",
             ],
             Self::Test => &[
                 "点右上角「开始抓包」，搜索框可筛选请求",
@@ -346,6 +345,17 @@ impl GxboardApp {
         features.api.tab = 1;
         features.notes.load_drafts();
         Self::start_background_checks(cx);
+        let local_ssh = cx.background_spawn(async { crate::remote::local_profiles() });
+        cx.spawn(async move |this, cx| {
+            let profiles = local_ssh.await;
+            if !profiles.is_empty() {
+                let _ = this.update(cx, |app, cx| {
+                    app.state.ssh_profiles.extend(profiles);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -400,6 +410,7 @@ impl GxboardApp {
 
     fn persist(&mut self) {
         let mut snapshot = self.state.clone();
+        snapshot.ssh_profiles.retain(|p| !p.is_local_config());
         snapshot.software = Some(self.catalog.clone());
         self.save_error = snapshot.save().err();
     }
@@ -465,7 +476,6 @@ impl GxboardApp {
         self.features.studio.refocus = true;
         self.features.studio.palette = false;
         self.features.assistant.follow = false;
-        self.features.studio.terminal_open = false;
         self.features.studio.tools_editor = false;
         self.route = route;
         self.hint = 0;
@@ -530,7 +540,6 @@ impl GxboardApp {
             && self.route == Route::Database
             && !self.nav_locked()
             && !self.features.studio.palette
-            && !self.features.studio.terminal_open
             && !self.composer_focused(_window, cx)
             && self.features.db.panel.view < 3
             && self.features.db.wizard.confirm.is_none()
@@ -1725,16 +1734,12 @@ impl Render for GxboardApp {
                 });
             self.visibility_subscription = Some(subscription);
         }
-        self.prepare_server_terminal(cx);
         if self.dialog.is_none()
             && (std::mem::take(&mut self.features.studio.refocus) || window.focused(cx).is_none())
         {
             window.focus(&self.focus_handle, cx);
         }
-        if self.route == Route::Tools
-            && self.features.toolbox.category == 1
-            && !self.features.studio.terminal_open
-        {
+        if self.route == Route::Tools && self.features.toolbox.category == 1 {
             self.prepare_notebook(window, cx)
         }
         let page = self.update_motion(window, cx);
@@ -1743,11 +1748,7 @@ impl Render for GxboardApp {
         let frame = self.frame(window);
         let bar = self.studio_bar(window, cx);
 
-        let workspace = if self.features.studio.terminal_open {
-            self.terminal_view(window, cx)
-        } else {
-            self.render_route(window, cx)
-        };
+        let workspace = self.render_route(window, cx);
         let ai = self
             .features
             .home
@@ -1762,11 +1763,7 @@ impl Render for GxboardApp {
             .save_error
             .as_ref()
             .map(|e| format!("本地状态未保存 · {e}"))
-            .or_else(|| {
-                self.toast
-                    .clone()
-                    .filter(|_| self.route == Route::Home || self.features.studio.terminal_open)
-            });
+            .or_else(|| self.toast.clone().filter(|_| self.route == Route::Home));
 
         let motion = !self.state.settings.reduced_motion && crate::ui::motion::enabled(window, cx);
         // 工具页、助手和状态条始终在同一个面板里。三种位置共享子树，切换只改变外侧占位。
@@ -1799,10 +1796,9 @@ impl Render for GxboardApp {
                         |el, v| el.opacity(0.65 + v * 0.35),
                     ),
             )
-            .when(
-                self.route != Route::Home && !self.features.studio.terminal_open,
-                |s| s.child(self.render_footer(cx)),
-            )
+            .when(self.route != Route::Home, |s| {
+                s.child(self.render_footer(cx))
+            })
             .when_some(self.drag_surface(cx), |s, overlay| s.child(overlay))
             .when_some(ai, |s, pane| s.child(pane))
             .when_some(self.assistant_drag(cx), |s, drag| s.child(drag))

@@ -19,19 +19,18 @@ pub struct Tool {
     pub risk: Risk,
     pub sensitive: bool,
 }
-pub const PAGES: [&str; 9] = [
+pub const PAGES: [&str; 8] = [
     "首页",
     "数据库",
     "服务器",
-    "终端",
     "接口测试",
     "软件",
     "工具箱",
     "笔记",
     "设置",
 ];
-pub const KEYS: [&str; 9] = [
-    "home", "database", "server", "terminal", "api", "software", "tools", "notes", "settings",
+pub const KEYS: [&str; 8] = [
+    "home", "database", "server", "api", "software", "tools", "notes", "settings",
 ];
 
 macro_rules! register {
@@ -55,6 +54,7 @@ register! {
     navigate "执行工作台命令" "" "palette 返回的命令 ID" Interactive false,
     page_actions "查看当前页面操作" "" "" Read true,
     page_action "调用页面操作" "" "page_actions 的操作 ID" Interactive false,
+    shell "独立 PowerShell" "" "命令，在独立进程运行" Critical true,
  ],
  1=>[
     new_database "新建数据库连接" "" "" Interactive false,
@@ -93,17 +93,8 @@ register! {
     remove_site "删除站点" "site" "" Critical false,
     check_monitor "立即检测" "monitor" "" Critical false,
     edit_monitor "编辑监控" "monitor" "" Interactive false,
-    server_terminal "打开远程终端" "server" "" Interactive false,
  ],
  3=>[
-    shell "独立 PowerShell" "" "命令，在独立进程运行" Critical true,
-    terminal "写入已有终端" "terminal" "单行命令，必须先用 @ 选择会话" Critical false,
-    focus_terminal "切换到终端" "terminal" "" Interactive false,
-    close_terminal "关闭指定终端" "terminal" "" Critical false,
-    screen "读取终端选区或屏幕" "terminal" "" Read true,
-    new_terminal "新建终端" "" "powershell 或 cmd" Interactive false,
- ],
- 4=>[
     request "运行已保存的接口" "request" "" Critical true,
     suite "运行测试套件" "suite" "" Critical true,
     response "读取当前接口响应" "" "" Read true,
@@ -115,7 +106,7 @@ register! {
     new_suite "创建测试套件" "" "名称" Write false,
     remove_case "删除用例" "request" "" Critical false,
  ],
- 5=>[
+ 4=>[
     services "查看软件与服务" "" "" Read false,
     versions "查看可用版本" "software" "" Read false,
     use_version "选择版本" "software" "已安装版本号" Critical false,
@@ -127,14 +118,14 @@ register! {
     service_config "查看软件配置" "software" "" Read true,
     refresh "刷新软件状态" "" "" Read false,
  ],
- 6=>[
+ 5=>[
     tools "搜索工具目录" "" "关键词或 *" Read false,
     favorite "收藏或取消收藏" "tool" "on 或 off" Write false,
     upload_image "上传图片至 WebDAV" "" "本地图片完整路径" Critical true,
     open_tool "打开外部工具" "tool" "" Interactive false,
     image_link "生成本地图片链接" "" "本地图片路径，生成 Markdown" Read true,
  ],
- 7=>[
+ 6=>[
     import_note "导入 Markdown 笔记" "" "本地 .md 文件绝对路径" Critical false,
     export_note "导出笔记" "notes" "本地新 .md 文件绝对路径" Critical false,
     note "读取笔记" "notes" "" Read true,
@@ -143,7 +134,7 @@ register! {
     replace_note "覆盖笔记" "notes" "完整正文" Critical false,
     delete_note "删除笔记" "notes" "" Critical false,
  ],
- 8=>[
+ 7=>[
     layout "设置导航布局" "" "top、bottom 或 side" Write false,
     preference "修改偏好" "" "tray、close_to_tray、startup、table_comments、field_types、collapsed 后加空格和 on/off" Critical false,
     account "打开账号与同步" "" "" Interactive false,
@@ -305,10 +296,7 @@ impl Action {
             return true;
         }
         if self.call.is_empty() {
-            return matches!(
-                self.spec.name,
-                "shell" | "ssh" | "terminal" | "sftp" | "preference"
-            );
+            return matches!(self.spec.name, "shell" | "ssh" | "sftp" | "preference");
         }
         if !self.explicit(request) {
             return true;
@@ -353,11 +341,6 @@ impl GxboardApp {
                 }
             }
             3 => {
-                for (id, n) in self.features.studio.terminal.live() {
-                    add("terminal", &id, &n)
-                }
-            }
-            4 => {
                 for s in &self.state.api_suites {
                     add("suite", &s.id, &s.name);
                     for step in &s.steps {
@@ -369,22 +352,22 @@ impl GxboardApp {
                     }
                 }
             }
-            5 => {
+            4 => {
                 for sw in &self.catalog {
                     add("software", &sw.id, &sw.name)
                 }
             }
-            6 => {
+            5 => {
                 for (n, url) in super::super::ai_catalog_ui::tool_links() {
                     add("tool", url, n)
                 }
             }
-            7 => {
+            6 => {
                 for n in &self.state.notes {
                     add("notes", &n.id, &n.title)
                 }
             }
-            8 => {
+            7 => {
                 for (i, n) in SECTIONS.iter().enumerate() {
                     add("section", &i.to_string(), n)
                 }
@@ -399,16 +382,15 @@ impl GxboardApp {
             0 => self.state.home_selected.as_deref(),
             1 => self.features.db.selected.as_deref(),
             2 => self.features.ops.selected_ssh.as_deref(),
-            3 => self.features.studio.terminal.current_id(),
-            4 => self.features.api.suite_selected.as_deref(),
-            5 => match &self.overlay {
+            3 => self.features.api.suite_selected.as_deref(),
+            4 => match &self.overlay {
                 Some(Overlay::Details { id, .. }) => Some(id.as_str()),
                 _ => None,
             },
-            7 => self.features.notes.selected.as_deref(),
-            8 => {
+            6 => self.features.notes.selected.as_deref(),
+            7 => {
                 return Resource::new(
-                    8,
+                    7,
                     "section",
                     &self.features.settings.section.to_string(),
                     SECTIONS
@@ -466,9 +448,6 @@ impl GxboardApp {
                 && !refs.iter().any(|item| item.id == r.id)
             {
                 return Err(format!("{} 有同名资源，请使用 @ 指定具体的目标", r.label));
-            }
-            if t.name == "terminal" && !refs.iter().any(|v| v.id == r.id && v.kind == "terminal") {
-                return Err("请使用 @ 明确选择已有终端".into());
             }
             r
         };

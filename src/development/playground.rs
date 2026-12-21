@@ -28,14 +28,13 @@ const BAR: f32 = 60.;
 const EDGE: f32 = 14.;
 
 /// 按正式页的资源种类顺序提供示例。地址只用于演示排版，点击不会联网。
-const EXAMPLES: [(usize, &str, &str, &str); 7] = [
-    (3, "青也工作室", "SSH · studio.local", "刚刚"),
-    (4, "发布清单", "笔记 · Markdown", "12 分钟前"),
-    (2, "用户详情", "GET · 工作台", "35 分钟前"),
+const EXAMPLES: [(usize, &str, &str, &str); 6] = [
+    (2, "青也工作室", "SSH · studio.local", "刚刚"),
+    (3, "发布清单", "笔记 · Markdown", "12 分钟前"),
+    (1, "用户详情", "GET · 工作台", "35 分钟前"),
     (0, "本地开发库", "SQLite · demo.db", "1 小时前"),
-    (1, "本地终端", "PowerShell · CMD", "昨天"),
-    (5, "图床", "工具箱", "昨天"),
-    (2, "订单列表", "GET · 订单服务", "已保存"),
+    (4, "图床", "工具箱", "昨天"),
+    (1, "订单列表", "GET · 订单服务", "已保存"),
 ];
 
 pub(super) fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
@@ -65,7 +64,7 @@ pub(super) fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
             starred: false,
             searching: false,
             filter: 0,
-            pinned: [true, false, true, false, false, false, false],
+            pinned: [true, false, true, false, false, false],
             hover: None,
             lifts: Default::default(),
         }
@@ -89,7 +88,7 @@ struct Playground {
     filter: usize,
     pinned: [bool; EXAMPLES.len()],
     hover: Option<usize>,
-    lifts: [ui::Slide; 4],
+    lifts: [ui::Slide; 3],
 }
 
 // 使用 Kit 的虚拟表格和真实列配置，列拖动、选择与主题刷新均可直接检验。
@@ -329,8 +328,7 @@ impl Playground {
             lift.hover(self.hover == Some(i), motion, window, cx);
         }
         let new = home::new_button().dropdown_menu(|mut m, _, _| {
-            for label in ["数据库连接", "服务器连接", "终端会话", "接口请求", "笔记"]
-            {
+            for label in ["数据库连接", "服务器连接", "接口请求", "笔记"] {
                 m = m.item(PopupMenuItem::new(label).on_click(announce(label)));
             }
             m.separator()

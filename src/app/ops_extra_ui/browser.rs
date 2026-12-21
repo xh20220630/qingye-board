@@ -3,14 +3,31 @@ use super::*;
 use crate::app::menus::command;
 use crate::app::{kit_icon, studio::mini};
 use gpui_component::{Disableable, ElementExt, menu::ContextMenuExt, tooltip::Tooltip};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
+use std::time::Instant;
+
+const CACHE_LIMIT: usize = 32;
+const FRESH_FOR: Duration = Duration::from_secs(10);
+
+struct CachedDirectory {
+    path: String,
+    entries: Arc<[Entry]>,
+    updated: Instant,
+}
 
 #[derive(Default)]
 pub(in crate::app) struct Browser {
     pending_path: Option<String>,
     failed_path: Option<String>,
     path: String,
-    entries: Vec<Entry>,
+    home: Option<String>,
+    entries: Arc<[Entry]>,
+    cache: VecDeque<CachedDirectory>,
+    session: Option<crate::remote::DirectorySession>,
+    request: Option<Arc<str>>,
+    filter: String,
+    auto_refresh: Option<gpui::Task<()>>,
     folders: BTreeMap<String, Vec<String>>,
     expanded: BTreeSet<String>,
     selected: Option<usize>,
@@ -67,7 +84,57 @@ impl Browser {
         safe(name).then(|| join(&self.path, name))
     }
 
-    fn load(&mut self, path: String, entries: Vec<Entry>) {
+    fn remember(&mut self, path: String, entries: Arc<[Entry]>) {
+        self.cache.retain(|item| item.path != path);
+        self.cache.push_front(CachedDirectory {
+            path,
+            entries,
+            updated: Instant::now(),
+        });
+        if self.cache.len() > CACHE_LIMIT
+            && let Some(old) = self.cache.pop_back()
+        {
+            self.folders.remove(&old.path);
+            self.expanded.remove(&old.path);
+        }
+    }
+
+    fn invalidate(&mut self, path: &str, subtree: &str) {
+        let subtree = subtree.trim_end_matches('/');
+        let affected = |p: &str| {
+            p == subtree
+                || p.strip_prefix(subtree)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        };
+        self.cache
+            .retain(|item| item.path != path && !affected(&item.path));
+        self.folders.retain(|p, _| !affected(p));
+        self.expanded.retain(|p| !affected(p));
+        if self.path == path || affected(&self.path) {
+            self.pause_refresh();
+        }
+    }
+
+    pub(super) fn pause_refresh(&mut self) {
+        if self.pending_path.is_none() {
+            self.request = None;
+        }
+    }
+
+    fn display_cached(&mut self, path: &str) -> bool {
+        let Some(index) = self.cache.iter().position(|item| item.path == path) else {
+            return false;
+        };
+        let item = self.cache.remove(index).unwrap();
+        let fresh = item.updated.elapsed() < FRESH_FOR;
+        if self.path != path {
+            self.load(item.path.clone(), item.entries.clone());
+        }
+        self.cache.push_front(item);
+        fresh
+    }
+
+    fn load(&mut self, path: String, entries: Arc<[Entry]>) {
         self.folders.insert(
             path.clone(),
             entries
@@ -77,14 +144,27 @@ impl Browser {
                 .collect(),
         );
         let mut cursor = "/".to_string();
-        self.expanded.insert(cursor.clone());
+        if self.path != path {
+            self.expanded.insert(cursor.clone());
+        }
         for segment in path.split('/').filter(|s| !s.is_empty()) {
             let children = self.folders.entry(cursor.clone()).or_default();
             if !children.iter().any(|n| n == segment) {
                 children.push(segment.into())
             }
             cursor = join(&cursor, segment);
-            self.expanded.insert(cursor.clone());
+            if self.path != path {
+                self.expanded.insert(cursor.clone());
+            }
+        }
+        if self.path == path {
+            self.selected = self.selected().and_then(|old| {
+                entries
+                    .iter()
+                    .position(|e| e.name == old.name && e.dir() == old.dir())
+            });
+            self.entries = entries;
+            return;
         }
         self.entries = entries;
         self.path = path;
@@ -114,7 +194,38 @@ impl Browser {
     }
 }
 
+impl crate::app::state::OpsUi {
+    pub(super) fn invalidate_files(&mut self, id: &str, path: &str, subtree: &str) {
+        if self.selected_ssh.as_deref() == Some(id) {
+            self.browser.invalidate(path, subtree);
+        } else if let Some(browser) = self.parked_browsers.get_mut(id) {
+            browser.invalidate(path, subtree);
+        }
+    }
+}
+
 impl GxboardApp {
+    pub(in crate::app) fn switch_file_browser(&mut self, id: &str) {
+        let ops = &mut self.features.ops;
+        if let Some(current) = &ops.selected_ssh
+            && ops.detail.sessions.contains(current)
+        {
+            let mut browser = std::mem::take(&mut ops.browser);
+            browser.task = None;
+            browser.editing_path = false;
+            browser.resizing = None;
+            browser.filter = std::mem::take(&mut self.features.forms.sftp_filter);
+            ops.parked_browsers.insert(current.clone(), browser);
+        }
+        self.reset_file_browser();
+        let ops = &mut self.features.ops;
+        if let Some(mut browser) = ops.parked_browsers.remove(id) {
+            self.features.forms.sftp_remote = browser.path.clone();
+            self.features.forms.sftp_filter = std::mem::take(&mut browser.filter);
+            ops.browser = browser;
+        }
+    }
+
     pub(in crate::app) fn reset_file_browser(&mut self) {
         let ops = &mut self.features.ops;
         let forms = &mut self.features.forms;
@@ -142,10 +253,33 @@ impl GxboardApp {
         forms.sftp_local.clear();
     }
 
+    pub(in crate::app) fn preload_files(&mut self, cx: &mut Context<Self>) {
+        let Some(profile) = self
+            .state
+            .ssh_profiles
+            .iter()
+            .find(|p| Some(&p.id) == self.features.ops.selected_ssh.as_ref())
+        else {
+            return;
+        };
+        if profile.kind != "ssh-tunnel" && !profile.options.get("sftp").is_some_and(|v| v == "0") {
+            let path = profile
+                .options
+                .get("sftp_path")
+                .cloned()
+                .unwrap_or_default();
+            self.read_directory(path.trim().into(), false, cx);
+        }
+    }
+
     pub(in crate::app) fn show_files(&mut self, cx: &mut Context<Self>) {
         let b = &self.features.ops.browser;
-        if b.path.is_empty() {
-            self.browse(self.features.forms.ssh_path.trim().into(), cx)
+        if b.request.is_none() && b.task.is_none() && self.features.ops.editing_file.is_none() {
+            if b.path.is_empty() {
+                self.preload_files(cx);
+            } else if b.failed_path.is_none() {
+                self.browse(b.path.clone(), cx);
+            }
         }
         cx.notify();
     }
@@ -165,76 +299,166 @@ impl GxboardApp {
         if self.features.ops.sftp_running || self.features.ops.editing_file.is_some() {
             return;
         }
-        let path = if path.is_empty() {
-            ".".to_string()
-        } else {
-            path
-        };
+        self.read_directory(path, false, cx);
+    }
+
+    fn read_directory(&mut self, mut path: String, force: bool, cx: &mut Context<Self>) {
+        if path.is_empty() {
+            path.push('.');
+        }
         if !safe(&path) {
-            self.set_toast("路径含有不支持的字符", cx);
+            self.features.ops.browser.request = None;
+            self.features.ops.browser.pending_path = None;
+            self.features.ops.browser.failed_path = Some(path);
+            self.features.ops.browser.error = Some("路径含有不支持的字符".into());
+            cx.notify();
             return;
         }
-        let Some(profile) = self
-            .state
-            .ssh_profiles
-            .iter()
-            .find(|p| Some(&p.id) == self.features.ops.selected_ssh.as_ref())
-            .cloned()
+        let ops = &mut self.features.ops;
+        let Some(id) = ops
+            .selected_ssh
+            .clone()
+            .filter(|id| ops.detail.sessions.contains(id))
         else {
             return;
         };
-        let id = profile.id.clone();
-        let ops = &mut self.features.ops;
-        ops.sftp_running = true;
-        ops.browser.error = None;
-        let generation = ops.file_generation;
-        ops.browser.selected = None;
-        ops.browser.pending_path = Some(path.clone());
-        ops.browser.failed_path = None;
-        ops.sftp_status = format!("正在读取 {path} …");
-        ops.transfer_confirmation = None;
-        cx.notify();
-        let job = cx.background_spawn(async move {
-            let result =
-                crate::remote::sftp(&profile, &format!("cd \"{path}\"\npwd\nls -lan\n"), 45);
-            if result.code == Some(0) {
-                listing::parse(&result.stdout)
-            } else {
-                Err(sftp_result_text(result))
+        let b = &mut ops.browser;
+        if b.request.as_deref() == Some(&path) {
+            return;
+        }
+        if b.session.is_none() {
+            let Some(profile) = self.state.ssh_profiles.iter().find(|p| p.id == id) else {
+                return;
+            };
+            match crate::remote::DirectorySession::new(profile.clone()) {
+                Ok(session) => b.session = Some(session),
+                Err(e) => {
+                    b.failed_path = Some(path);
+                    b.error = Some(e);
+                    cx.notify();
+                    return;
+                }
             }
+        }
+        let previous = b.path.clone();
+        if previous != path {
+            b.task = None;
+            ops.transfer_confirmation = None;
+        }
+        b.request = None;
+        b.pending_path = None;
+        b.failed_path = None;
+        b.error = None;
+        ops.sftp_status.clear();
+        let fresh = b.display_cached(&path);
+        if b.path != previous {
+            self.features.forms.sftp_filter.clear();
+            ops.transfer_confirmation = None;
+        }
+        if b.path == path {
+            if !b.editing_path || previous != path {
+                self.features.forms.sftp_remote = path.clone();
+            }
+        } else {
+            b.pending_path = Some(path.clone());
+        }
+        cx.notify();
+        if fresh && !force {
+            return;
+        }
+        let initial =
+            b.path.is_empty() && (path == "." || path == self.features.forms.ssh_path.trim());
+        let request: Arc<str> = Arc::from(path.as_str());
+        b.request = Some(request.clone());
+        let read = b.session.as_ref().unwrap().read(path);
+        let job = cx.background_spawn(async move {
+            let (path, files) = read.await?;
+            listing::entries(&path, files).map(|entries| (path, Arc::<[Entry]>::from(entries)))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |a, cx| {
                 let ops = &mut a.features.ops;
-                ops.sftp_running = false;
-                if ops.file_generation == generation
-                    && ops.selected_ssh.as_ref() == Some(&id)
-                    && ops.detail.sessions.contains(&id)
-                {
-                    let requested = ops.browser.pending_path.take();
-                    match result {
-                        Ok((path, entries)) => {
-                            if ops.browser.path != path {
-                                a.features.forms.sftp_filter.clear();
-                            }
-                            a.features.forms.sftp_remote = path.clone();
-                            ops.browser.load(path, entries);
-                            ops.sftp_status.clear();
-                        }
-                        Err(e) => {
-                            ops.browser.error = Some(e);
-                            ops.browser.failed_path = requested;
-                            ops.sftp_status = "读取目录失败".into();
-                        }
-                    }
-                } else if ops.detail.files {
-                    a.show_files(cx)
+                let active = ops.selected_ssh.as_ref() == Some(&id);
+                let b = if active {
+                    &mut ops.browser
+                } else if let Some(b) = ops.parked_browsers.get_mut(&id) {
+                    b
+                } else {
+                    return;
+                };
+                // A newer navigation or a reconnected server owns a different request.
+                if !b.request.as_ref().is_some_and(|r| Arc::ptr_eq(r, &request)) {
+                    return;
                 }
-                cx.notify();
+                b.request = None;
+                let pending = b.pending_path.take();
+                match result {
+                    Ok((path, entries)) => {
+                        if initial {
+                            b.home = Some(path.clone());
+                        }
+                        b.remember(path.clone(), entries.clone());
+                        if b.path != path {
+                            b.filter.clear();
+                            if active {
+                                a.features.forms.sftp_filter.clear();
+                                a.features.forms.sftp_remote = path.clone();
+                                ops.transfer_confirmation = None;
+                            }
+                        }
+                        b.load(path, entries);
+                    }
+                    Err(e) => {
+                        b.error = Some(if pending.is_none() {
+                            format!("刷新失败，正在显示缓存 · {e}")
+                        } else {
+                            e
+                        });
+                        b.failed_path = pending;
+                    }
+                }
+                if active {
+                    cx.notify();
+                }
             });
         })
         .detach()
+    }
+
+    fn toggle_directory_refresh(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let id = self.features.ops.selected_ssh.clone();
+        self.features.ops.browser.auto_refresh = enabled.then(|| {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(FRESH_FOR).await;
+                    if this
+                        .update(cx, |app, cx| {
+                            let ops = &app.features.ops;
+                            let b = &ops.browser;
+                            if app.route == crate::app::Route::Ops
+                                && ops.tab == 0
+                                && ops.detail.files
+                                && ops.selected_ssh == id
+                                && ops.editing_file.is_none()
+                                && !ops.sftp_running
+                                && b.request.is_none()
+                                && b.failed_path.is_none()
+                                && b.task.is_none()
+                                && !b.editing_path
+                                && !b.path.is_empty()
+                            {
+                                app.read_directory(b.path.clone(), true, cx);
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+        });
+        cx.notify();
     }
 
     fn begin_task(&mut self, task: Task, cx: &mut Context<Self>) {
@@ -242,6 +466,7 @@ impl GxboardApp {
         if ops.sftp_running || ops.browser.path.is_empty() {
             return;
         }
+        ops.browser.pause_refresh();
         ops.browser.task = Some(task);
         ops.browser.error = None;
         ops.transfer_confirmation = None;
@@ -428,6 +653,9 @@ impl GxboardApp {
             let _ = this.update(cx, |a, cx| {
                 let ops = &mut a.features.ops;
                 ops.sftp_running = false;
+                if task != Task::Download {
+                    ops.invalidate_files(&id, &path, &subject);
+                }
                 if ops.selected_ssh.as_ref() == Some(&id)
                     && ops.detail.sessions.contains(&id)
                     && ops.file_generation == generation
@@ -438,7 +666,7 @@ impl GxboardApp {
                         ops.sftp_status = format!("{label}完成 · {} ms", result.elapsed_ms);
                         a.set_toast(format!("{label}完成 · {subject}"), cx);
                         if task != Task::Download {
-                            a.browse(path, cx)
+                            a.read_directory(path, true, cx)
                         }
                     } else {
                         ops.sftp_status = format!("{label}失败");
@@ -823,9 +1051,18 @@ impl GxboardApp {
                     )),
                 )
             })
-            .child(mini("home-dir", "house", "起始目录").on_click(
-                cx.listener(|a, _, _, cx| a.browse(a.features.forms.ssh_path.clone(), cx)),
-            ))
+            .child(
+                mini("home-dir", "house", "起始目录").on_click(cx.listener(|a, _, _, cx| {
+                    let home = a
+                        .features
+                        .ops
+                        .browser
+                        .home
+                        .clone()
+                        .unwrap_or_else(|| a.features.forms.ssh_path.clone());
+                    a.browse(home, cx)
+                })),
+            )
             .child(mini("up", "arrow-up", "上一级").on_click(
                 cx.listener(|a, _, _, cx| a.browse(parent(&a.features.ops.browser.path), cx)),
             ));
@@ -894,11 +1131,14 @@ impl GxboardApp {
         )
         .child(
             mini("refresh-files", "refresh-cw", "刷新目录").on_click(cx.listener(|a, _, _, cx| {
+                if a.features.ops.sftp_running || a.features.ops.browser.task.is_some() {
+                    return;
+                }
                 let path = a.features.ops.browser.path.clone();
                 if path.is_empty() {
                     a.show_files(cx)
                 } else {
-                    a.browse(path, cx)
+                    a.read_directory(path, true, cx)
                 }
             })),
         )
@@ -983,7 +1223,7 @@ impl GxboardApp {
                                     }
                                     a.features.ops.editing_file = None;
                                     a.features.forms.sftp_text.clear();
-                                    a.browse(a.features.ops.browser.path.clone(), cx)
+                                    a.read_directory(a.features.ops.browser.path.clone(), true, cx)
                                 })),
                         )
                         .child(div().w(px(1.)).h(px(16.)).bg(border()).flex_none())
@@ -1334,7 +1574,19 @@ impl GxboardApp {
                         .map(|e| format!("{}    {}", e.name, e.mode))
                         .unwrap_or_default()
                 }))
-                .child("SFTP"),
+                .child(
+                    crate::ui::form::checkbox("auto-refresh-files")
+                        .label(format!("每 {} 秒刷新", FRESH_FOR.as_secs()))
+                        .checked(b.auto_refresh.is_some())
+                        .on_click(cx.listener(|a, enabled: &bool, _, cx| {
+                            a.toggle_directory_refresh(*enabled, cx)
+                        })),
+                )
+                .child(if b.request.is_some() {
+                    "刷新中 · SFTP"
+                } else {
+                    "SFTP"
+                }),
         )
         .into_any_element()
     }
@@ -1377,4 +1629,68 @@ fn label(value: String) -> Div {
         .overflow_hidden()
         .text_ellipsis()
         .child(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, Browser, CACHE_LIMIT, Entry, FRESH_FOR};
+
+    fn files(names: &[&str]) -> Arc<[Entry]> {
+        names
+            .iter()
+            .map(|name| Entry {
+                name: name.to_string(),
+                mode: "-rw-r-----".into(),
+                size: 0,
+                modified: String::new(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stale_directory_is_visible_before_refresh_and_selection_follows_name() {
+        let mut browser = Browser::default();
+        browser.remember("/home".into(), files(&["b"]));
+        assert!(browser.display_cached("/home"));
+        browser.load("/".into(), files(&[]));
+        browser.cache[0].updated -= FRESH_FOR;
+        assert!(!browser.display_cached("/home"));
+        assert_eq!(browser.entries[0].name, "b");
+        browser.selected = Some(0);
+        browser.load("/home".into(), files(&["a", "b"]));
+        assert_eq!(browser.selected_path().as_deref(), Some("/home/b"));
+        browser.load("/home".into(), files(&["a"]));
+        assert!(browser.selected.is_none());
+    }
+
+    #[test]
+    fn a_write_on_a_parked_server_leaves_the_active_cache_intact() {
+        let mut ops = crate::app::state::OpsUi::default();
+        ops.selected_ssh = Some("active".into());
+        ops.browser.remember("/".into(), files(&["a"]));
+        ops.parked_browsers
+            .entry("parked".into())
+            .or_default()
+            .remember("/".into(), files(&["b"]));
+        ops.invalidate_files("parked", "/", "/b");
+        assert!(ops.browser.display_cached("/"));
+        assert_eq!(ops.browser.entries[0].name, "a");
+        assert!(ops.parked_browsers["parked"].cache.is_empty());
+    }
+
+    #[test]
+    fn cache_is_bounded_and_mutations_invalidate_only_the_affected_tree() {
+        let mut browser = Browser::default();
+        for i in 0..CACHE_LIMIT {
+            browser.remember(format!("/{i}"), files(&[]));
+        }
+        assert!(browser.display_cached("/0"));
+        browser.remember("/0/sub".into(), files(&[]));
+        assert!(!browser.display_cached("/1"));
+        assert_eq!(browser.cache.len(), CACHE_LIMIT);
+        browser.invalidate("/", "/0");
+        assert!(!browser.display_cached("/0/sub"));
+        assert!(!browser.display_cached("/0"));
+        assert!(browser.display_cached("/2"));
+    }
 }

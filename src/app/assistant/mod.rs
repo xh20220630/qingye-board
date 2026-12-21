@@ -179,7 +179,48 @@ fn redact(text: &str) -> String {
 fn tool_response(id: &str, data: &str) -> Value {
     json!({"role":"tool","tool_call_id":id,"content":data})
 }
+fn migrate_resource_page(r: &mut Resource) -> bool {
+    let page = match (r.kind.as_str(), r.page) {
+        ("terminal", 3) => 0,
+        ("suite" | "request", 4) => 3,
+        ("software", 5) => 4,
+        ("tool", 6) => 5,
+        ("notes", 7) => 6,
+        ("section", 8) => 7,
+        ("page", 3) if r.label == "终端" => 0,
+        ("page", 4) if r.label == "接口测试" => 3,
+        ("page", 5) if r.label == "软件" => 4,
+        ("page", 6) if r.label == "工具箱" => 5,
+        ("page", 7) if r.label == "笔记" => 6,
+        ("page", 8) if r.label == "设置" => 7,
+        _ => return false,
+    };
+    r.page = page;
+    true
+}
+fn migrate_trace_pages(state: &mut PersistentState) {
+    for message in state
+        .messages
+        .iter_mut()
+        .chain(state.conversations.iter_mut().flatten())
+    {
+        if message.trace.is_empty() {
+            continue;
+        }
+        let Ok(mut steps) = serde_json::from_str::<Vec<Step>>(&message.trace) else {
+            continue;
+        };
+        let mut changed = false;
+        for step in &mut steps {
+            changed |= migrate_resource_page(&mut step.target);
+        }
+        if changed && let Ok(trace) = serde_json::to_string(&steps) {
+            message.trace = trace;
+        }
+    }
+}
 pub(super) fn recover(state: &mut PersistentState) {
+    migrate_trace_pages(state);
     let pending = std::mem::take(&mut state.assistant.pending);
     if !pending.is_empty() {
         state.messages.push(ChatMessage{from_user:false,content:format!("上次任务中断，以下操作缺少完成回执，请检查目标状态。系统不会自动重试。\n\n{pending}"),trace:String::new(),endpoint:String::new()})
@@ -232,9 +273,6 @@ impl GxboardApp {
         if self.nav_locked() {
             return;
         }
-        if r.page == 3 && self.features.studio.terminal.live().is_empty() {
-            return;
-        }
         let follow = self.features.assistant.follow;
         self.visit_page(r.page, cx);
         if !r.id.is_empty() {
@@ -243,7 +281,6 @@ impl GxboardApp {
                     self.open_database(&r.id, false, cx)
                 }
                 "server" => self.ssh_select(&r.id, cx),
-                "terminal" => self.features.studio.terminal.focus_id(&r.id),
                 "notes" => self.note_select(&r.id, cx),
                 "suite" => {
                     self.features.api.tab = 3;

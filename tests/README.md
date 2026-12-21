@@ -35,7 +35,7 @@ for ($i = 0; $i -lt 100; $i++) {
 }
 if ($i -eq 100) { throw "SSH 测试服务未就绪" }
 $env:GX_TEST_SSH_PASSWORD = [IO.File]::ReadAllText((Join-Path $work 'ssh-secret'))
-cargo test --locked remote::tests -- --ignored --nocapture
+cargo test --locked remote:: -- --ignored --nocapture --test-threads=1
 ```
 
 服务只监听回环地址。测试操作使用指定目录中的随机密钥、独立主机指纹文件和 SFTP 根目录。测试命令只允许返回固定的连接标记，Docker 和交互式 Shell 需要单独的 Linux 环境。

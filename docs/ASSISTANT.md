@@ -31,7 +31,6 @@
 | 查询练习库 | 打开 SQL 练习场并选中连接，输入 `/query SELECT service, latency_ms FROM samples ORDER BY latency_ms DESC`。 |
 | 检查接口 | `/resources api` 列出套件与请求。用 `/request` 加 `@` 指定已保存的请求。执行会使用本机配置的环境和脚本。 |
 | 检查 PowerShell 版本 | `/shell $PSVersionTable.PSVersion.ToString()` 使用独立进程，不继承其他标签的工作目录和变量。 |
-| 操作已有终端 | 选择 `/terminal`，用 `@` 指定已打开的会话，填入单行命令。回执只说明输入已送达，应根据实际输出复核。 |
 | 新建笔记 | `/create_note` 后首行填标题，换行后填正文。 |
 | 查找当前页的操作 | `/page_actions` 返回该页登记的操作。将对应名称放在 `/page_action` 后发送。依赖选区、向导或表单的功能需要先准备页面状态。 |
 
@@ -41,11 +40,11 @@
 | --- | --- |
 | 只读 | 允许标为只读的操作。包含写入的整批请求不会执行。 |
 | 确认执行 | 普通变更和高风险操作先列出本批清单。 |
-| 自动执行 | 常规变更可以直接执行。永久授权按功能、实际目标与参数绑定，额外的高风险步骤仍需确认。任意脚本、写入已有终端和工作区交互保留人工检查。 |
+| 自动执行 | 常规变更可以直接执行。永久授权按功能、实际目标与参数绑定，额外的高风险步骤仍需确认。任意脚本、远程执行和工作区交互保留人工检查。 |
 
 权限模式由本机控件选择并持续保存。勾选「记住」仅保存界面列出的可授权项。容器和服务等操作还需要用户明确说出动作和目标。一个任务最多打开一个确认框，临时增加的操作在原对话中等待。拒绝后保留已经取得的结果。
 
-提问、匹配的工作区摘要、相关指令和同一接收方最近的有限对话会发给已保存的模型。数据库结果、日志、笔记、终端选区等明细先在本机预览，可单独勾选。选择「仅本地」不会将这次明细发给模型。可记住的数据授权限定于资源、操作和接收方。更换服务地址后须重新填写密钥并保存，旧接收方的对话历史不会自动转发。授权可在设置中撤销。
+提问、匹配的工作区摘要、相关指令和同一接收方最近的有限对话会发给已保存的模型。数据库结果、日志、笔记等明细先在本机预览，可单独勾选。选择「仅本地」不会将这次明细发给模型。可记住的数据授权限定于资源、操作和接收方。更换服务地址后须重新填写密钥并保存，旧接收方的对话历史不会自动转发。授权可在设置中撤销。
 
 **执行环境。** 独立 PowerShell 使用当前 Windows 用户身份。SSH、数据库、接口和 WebDAV 复用相应连接的权限。进程隔离不提供操作系统沙箱。应使用符合任务需要的低权限账号，并在授权前检查完整命令、参数和预览。常见密钥字段会被遮盖，业务数据和非标准凭据仍需人工核查。
 
@@ -70,14 +69,13 @@
 
 | 模块 | 代表性命令 |
 | --- | --- |
-| 工作台 | `/connections`、`/pin`、`/recent`、`/palette`、`/navigate` |
+| 工作台 | `/connections`、`/pin`、`/recent`、`/palette`、`/navigate`、`/shell` |
 | 数据库 | `/tables`、`/schema`、`/query`、`/draft_sql`、`/sql`、`/redis_get`、`/export_csv` |
 | 服务器 | `/status`、`/docker`、`/inventory`、`/logs`、`/container`、`/files`、`/sftp`、`/ssh`、`/deploy` |
-| 终端 | `/shell`、`/new_terminal`、`/terminal`、`/screen`、`/focus_terminal` |
 | 接口测试 | `/request`、`/suite`、`/response`、`/http`、`/save_request`、`/import_suite` |
 | 软件 | `/services`、`/versions`、`/use_version`、`/install`、`/service`、`/service_logs`、`/uninstall` |
 | 工具箱 | `/tools`、`/favorite`、`/open_tool`、`/image_link`、`/upload_image` |
 | 笔记 | `/note`、`/create_note`、`/append_note`、`/replace_note`、`/import_note`、`/export_note` |
 | 设置 | `/preferences`、`/theme`、`/motion`、`/layout`、`/settings`、`/account` |
 
-登录、密钥录入、长期授权、服务商切换、系统文件选择器和部分向导由用户在原生界面完成。只读查询支持受限的 SQLite、MySQL、MariaDB、PostgreSQL SELECT。其他语句和引擎通过相应工具进入确认流程。手动触发的终端、文件和数据库操作都应在测试资源上先验证。
+登录、密钥录入、长期授权、服务商切换、系统文件选择器和部分向导由用户在原生界面完成。只读查询支持受限的 SQLite、MySQL、MariaDB、PostgreSQL SELECT。其他语句和引擎通过相应工具进入确认流程。手动触发的文件、服务器和数据库操作都应在测试资源上先验证。

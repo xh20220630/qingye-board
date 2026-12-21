@@ -6,10 +6,9 @@ const BRIEF: &str = "你是 qingye_board Windows 工作台助手。使用用户�
 pub(super) fn routes(s: &str) -> Vec<usize> {
     let text = s.to_lowercase();
     [
-        "首页|工作台|快捷工具",
+        "首页|工作台|快捷工具|powershell|命令行",
         "数据库|sql|表结构|redis|查询结果|mongodb",
         "服务器|主机|docker|容器|ssh|sftp|站点|证书|穿透",
-        "终端|powershell|命令行",
         "接口|测试套件|api|抓包|压测",
         "软件|安装|卸载|本机服务",
         "工具箱|图床|工具目录",

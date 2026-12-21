@@ -19,11 +19,11 @@ pub fn preview_root(window: &mut Window, cx: &mut App) -> Entity<Root> {
 pub fn last_page() -> Option<usize> {
     // 索引与 studio::page_index 对应，损坏或不认识的值回到工作台。
     let raw = fs::read_to_string(PersistentState::store_dir().join("dev-page")).ok()?;
-    raw.trim().parse().ok().filter(|&page| page <= 8)
+    raw.trim().parse().ok().filter(|&page| page <= 7)
 }
 
 pub fn remember_page(page: usize) {
-    // 页面索引来自最终导航状态，包含快捷键、笔记和终端等非 go() 入口。
+    // 页面索引来自最终导航状态，包含快捷键和笔记等非 go() 入口。
     // 每次实际切页只写一个数字，不在动画帧上重复访问磁盘。
     static LAST: AtomicUsize = AtomicUsize::new(usize::MAX);
     if LAST.swap(page, Ordering::Relaxed) != page {

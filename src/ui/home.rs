@@ -10,27 +10,14 @@ use gpui_component::{
     tooltip::Tooltip,
 };
 
-pub(crate) const TYPES: &[&str] = &[
-    "全部类型",
-    "数据库",
-    "终端",
-    "接口请求",
-    "服务器",
-    "笔记",
-    "工具",
-];
-const ICONS: [&str; 6] = [
-    "database",
-    "square-terminal",
-    "send",
-    "server",
-    "notebook-pen",
-    "braces",
-];
-// 入口和最近使用列表共用数据库蓝、终端绿、请求橙和服务器黄。
-pub(crate) const LAUNCHERS: [(&art::Illustration, &str, &str); 4] = [
+pub(crate) const TYPES: &[&str] = &["全部类型", "数据库", "接口请求", "服务器", "笔记", "工具"];
+const ICONS: [&str; 5] = ["database", "send", "server", "notebook-pen", "braces"];
+// 资源类型保留各自的识别色。
+const RESOURCE_TONES: [usize; 5] = [0, 2, 3, 4, 5];
+const LAUNCHER_TONES: [usize; 3] = [0, 2, 3];
+// 快捷入口和最近使用列表共用数据库蓝、请求橙和服务器黄。
+pub(crate) const LAUNCHERS: [(&art::Illustration, &str, &str); 3] = [
     (&art::DATABASE, "连接数据库", "浏览表与执行 SQL"),
-    (&art::TERMINAL, "打开终端", "本地与 SSH 会话"),
     (&art::REQUEST, "新建请求", "调试 HTTP 接口"),
     (&art::SERVER, "管理服务器", "连接与管理主机"),
 ];
@@ -147,7 +134,7 @@ pub(crate) struct HomeLayout {
 
 impl HomeLayout {
     pub(crate) fn new(width: f32, height: f32) -> Self {
-        // 宽屏固定列表与标题，紧凑窗口先合并快捷入口，再将四个入口拆成两行。
+        // 宽屏固定列表与标题，紧凑窗口先合并三个快捷入口。
         // 极矮窗口允许外层滚动，避免在缩小窗口或展开助手时裁掉主操作。
         let width = width.clamp(280., 1480.);
         let compact = width < 868. || height < 527.;
@@ -172,13 +159,7 @@ impl HomeLayout {
             (height * 0.29).clamp(168., 244.)
         };
         // 入口条本身和列表之间的间距只计算一次，避免整页与列表各自产生一段多余的滚动。
-        let strip = if !compact {
-            0.
-        } else if wrap {
-            100.
-        } else {
-            56.
-        };
+        let strip = if compact { 56. } else { 0. };
         let min_deck = if compact {
             strip + gap + if list_width < 420. { 292. } else { 244. }
         } else {
@@ -302,7 +283,7 @@ impl HomeLayout {
     /// 左侧只保留一张折页。图标和箭头响应悬停，按钮本身不位移，连续操作时命中区不漂移。
     pub(crate) fn shortcuts(
         self,
-        lifts: [f32; 4],
+        lifts: [f32; 3],
         motion: bool,
         bind: impl Fn(usize, Stateful<Div>) -> Stateful<Div>,
         palette: Button,
@@ -312,7 +293,7 @@ impl HomeLayout {
             // 悬停只在底色和图标上反馈。减少动效时保留色差，文字、点击区和箭头都留在原位。
             let strength = lifts[i].clamp(0., 1.);
             let lift = if motion { strength } else { 0. };
-            let tint = tone(i);
+            let tint = tone(LAUNCHER_TONES[i]);
             let art_width = if self.compact {
                 27.
             } else if self.rail < 248. {
@@ -385,25 +366,20 @@ impl HomeLayout {
             bind(i, button)
         };
         if self.compact {
-            let strip = |ids: std::ops::Range<usize>| {
-                let start = ids.start;
-                let mut part = row().flex_1().w_full().min_h_0();
-                for i in ids {
-                    if i != start {
-                        part = part.child(div().w(px(1.)).h(px(21.)).bg(border()));
-                    }
-                    part = part.child(control(i));
+            let mut part = row().flex_1().w_full().min_h_0();
+            for i in 0..LAUNCHERS.len() {
+                if i != 0 {
+                    part = part.child(div().w(px(1.)).h(px(21.)).bg(border()));
                 }
-                part
-            };
+                part = part.child(control(i));
+            }
             return column()
                 .h(px(self.strip))
                 .flex_none()
                 .border_y_1()
                 .border_color(border_soft())
                 .py(px(3.))
-                .child(strip(0..if self.wrap { 2 } else { 4 }))
-                .when(self.wrap, |v| v.child(strip(2..4)));
+                .child(part);
         }
         column()
             .relative()
@@ -433,7 +409,7 @@ impl HomeLayout {
                     .flex_1()
                     .py(px(6.))
                     .gap(px(2.))
-                    .children((0..4).map(control)),
+                    .children((0..LAUNCHERS.len()).map(control)),
             )
             .child(palette)
     }
@@ -551,7 +527,7 @@ impl ResourceLayout {
         time: String,
     ) -> Stateful<Div> {
         let narrow = self.width < 560.;
-        let color = tone(kind);
+        let color = tone(RESOURCE_TONES[kind]);
         let mut label = column().flex_1().gap(px(2.)).child(
             div()
                 .truncate()

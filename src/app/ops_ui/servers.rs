@@ -44,7 +44,13 @@ impl GxboardApp {
     }
 
     pub(in crate::app) fn edit_server(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(profile) = self.state.ssh_profiles.iter().find(|p| p.id == id).cloned() {
+        if let Some(profile) = self
+            .state
+            .ssh_profiles
+            .iter()
+            .find(|p| p.id == id && !p.is_local_config())
+            .cloned()
+        {
             self.show_server_form(protocol(&profile), Some(&profile), false, cx);
         }
     }
@@ -465,7 +471,7 @@ impl GxboardApp {
                 )
                 .child(
                     grid()
-                        .child(field(InputId::SshKeepalive, "终端心跳时间(秒)", "0", cx))
+                        .child(field(InputId::SshKeepalive, "连接心跳时间(秒)", "0", cx))
                         .child(field(InputId::SshTimeout, "连接超时(秒)", "15", cx)),
                 )
                 .child(self.ops_field("SFTP 默认路径", InputId::SshPath, "/", cx))
@@ -659,8 +665,8 @@ impl GxboardApp {
         }
         self.features.ops.detail.docker = Default::default();
         self.features.forms.docker_search.clear();
-        self.features.studio.terminal.detach_ssh(&id);
         self.features.ops.detail.forwards.remove(&id);
+        self.features.ops.parked_browsers.remove(&id);
         self.features.ops.detail.sessions.retain(|p| p != &id);
         self.close_server_wizard(cx);
         self.ssh_select(&id, cx);
@@ -672,10 +678,12 @@ impl GxboardApp {
         let Some(profile) = self.state.ssh_profiles.iter().find(|p| p.id == id).cloned() else {
             return;
         };
+        let connected = self.features.ops.detail.sessions.contains(&id.to_string());
+        let tunnel = profile.kind == "ssh-tunnel";
         self.remember(id.to_string());
         let changed = self.features.ops.selected_ssh.as_deref() != Some(id);
         if changed {
-            self.reset_file_browser();
+            self.switch_file_browser(id);
         }
         self.apply_server(protocol(&profile), Some(&profile));
         self.features.ops.selected_ssh = Some(id.into());
@@ -689,6 +697,10 @@ impl GxboardApp {
                 self.docker_refresh(cx)
             }
         }
+        self.features.ops.detail.files = connected && !tunnel;
+        if connected && !tunnel {
+            self.show_files(cx);
+        }
         self.features.active_input = None;
         cx.notify();
     }
@@ -698,7 +710,6 @@ impl GxboardApp {
         let ops = &mut self.features.ops;
         if let Some(id) = &ops.selected_ssh {
             ops.detail.forwards.remove(id);
-            self.features.studio.terminal.disconnect_ssh(id);
         }
         ops.detail
             .sessions
@@ -711,6 +722,14 @@ impl GxboardApp {
     }
 
     pub(in crate::app) fn ssh_delete(&mut self, cx: &mut Context<Self>) {
+        if self
+            .state
+            .ssh_profiles
+            .iter()
+            .any(|p| Some(&p.id) == self.features.ops.selected_ssh.as_ref() && p.is_local_config())
+        {
+            return;
+        }
         self.disconnect_selected(cx);
         if let Some(id) = self.features.ops.selected_ssh.take() {
             self.state.ssh_profiles.retain(|p| p.id != id);
@@ -822,7 +841,7 @@ impl GxboardApp {
                 cmd
             }
             "ssh-tunnel" => {
-                self.remote_console(true, cx);
+                self.toggle_ssh_tunnel(cx);
                 return;
             }
             _ => {
@@ -830,14 +849,23 @@ impl GxboardApp {
                     self.set_toast("请检查主机和账号", cx);
                     return;
                 }
-                if self.route == crate::app::Route::Ops
-                    && self.features.ops.tab == 0
-                    && self.features.ops.detail.sessions.contains(&id)
-                {
-                    self.remote_console(false, cx);
-                } else {
-                    self.probe_ssh(Some(id), cx);
-                };
+                if self.route == crate::app::Route::Ops && self.features.ops.tab == 0 {
+                    let sessions = &mut self.features.ops.detail.sessions;
+                    if sessions.contains(&id) {
+                        self.features.ops.detail.files = true;
+                        self.show_files(cx);
+                        return;
+                    }
+                    if profile.is_local_config() {
+                        // 使用本机 OpenSSH 配置时直接进入文件视图。
+                        sessions.push(id);
+                        self.features.ops.detail.files = true;
+                        self.preload_files(cx);
+                        cx.notify();
+                        return;
+                    }
+                }
+                self.probe_ssh(Some(id), cx);
                 return;
             }
         };
@@ -846,7 +874,7 @@ impl GxboardApp {
         }
     }
 
-    pub(in crate::app) fn remote_console(&mut self, tunnel: bool, cx: &mut Context<Self>) {
+    pub(in crate::app) fn toggle_ssh_tunnel(&mut self, cx: &mut Context<Self>) {
         let Some(profile) = self
             .state
             .ssh_profiles
@@ -857,34 +885,6 @@ impl GxboardApp {
             self.set_toast("请先选择服务器", cx);
             return;
         };
-        if !tunnel {
-            self.features.ops.detail.files = false;
-            self.features.active_input = None;
-            if self.focus_ssh_terminal(&profile.id, cx) {
-                return;
-            }
-            let cmd = match crate::remote::console(&profile, false) {
-                Ok(v) => v,
-                Err(e) => {
-                    self.set_toast(e, cx);
-                    return;
-                }
-            };
-            let mut shell = portable_pty::CommandBuilder::new(cmd.get_program());
-            shell.args(cmd.get_args());
-            for (k, v) in cmd.get_envs() {
-                if let Some(v) = v {
-                    shell.env(k, v);
-                }
-            }
-            self.start_pty(
-                format!("SSH · {}", profile.host),
-                shell,
-                Some(profile.id),
-                cx,
-            );
-            return;
-        }
         let id = profile.id.clone();
         if self.features.ops.detail.forwards.contains_key(&id) {
             self.disconnect_selected(cx);

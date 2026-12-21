@@ -34,7 +34,7 @@ pub(crate) fn ui_font(cx: &gpui::App) -> gpui::SharedString {
     gpui_component::Theme::global(cx).font_family.clone()
 }
 
-// 终端与代码继续使用等宽字体，保持列宽、光标和选区对齐。
+// 代码编辑器继续使用等宽字体，保持列宽、光标和选区对齐。
 pub const MONO: &str = "Consolas";
 
 pub const WEIGHT_REGULAR: FontWeight = FontWeight(400.0);
@@ -305,7 +305,7 @@ pub fn sync_components(cx: &mut gpui::App) {
     quiet_md_editor::embed::init_ui_font(family);
     Theme::update(cx, |theme| {
         theme.font_family = family.into();
-        // 代码编辑器从组件主题取等宽字体，和终端的网格度量使用同一字族。
+        // 代码编辑器从组件主题取等宽字体。
         theme.mono_font_family = MONO.into();
         apply_component_colors(theme);
     });

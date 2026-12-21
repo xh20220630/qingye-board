@@ -48,8 +48,6 @@ pub(crate) static FLIGHT: Illustration =
     Illustration::new(include_str!("../../assets/studio/art-fly.svg"));
 pub(crate) static DATABASE: Illustration =
     Illustration::new(include_str!("../../assets/studio/art-db.svg"));
-pub(crate) static TERMINAL: Illustration =
-    Illustration::new(include_str!("../../assets/studio/art-term.svg"));
 pub(crate) static REQUEST: Illustration =
     Illustration::new(include_str!("../../assets/studio/art-api.svg"));
 pub(crate) static SERVER: Illustration =
