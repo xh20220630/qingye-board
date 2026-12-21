@@ -186,11 +186,17 @@ pub(super) fn recover(state: &mut PersistentState) {
     }
 }
 impl GxboardApp {
-    pub(in crate::app) fn docked(&self) -> bool {
-        self.features.home.panel && self.state.assistant.layout == Layout::Dock
-    }
     fn endpoint(&self) -> String {
         let s = &self.state.settings;
+        if !s.ai_acp.is_empty() {
+            return digest(&format!("acp/{}", s.ai_acp));
+        }
+        if !s.ai_active.is_empty() && s.ai_active != "legacy" {
+            return digest(&format!(
+                "{}\n{}\n{}",
+                s.ai_active, s.ai_base_url, s.ai_model
+            ));
+        }
         digest(&format!(
             "{}\n{}",
             s.ai_base_url.trim().trim_end_matches('/'),
@@ -206,7 +212,7 @@ impl GxboardApp {
         }
     }
     fn granted(&self) -> bool {
-        self.state.assistant.verified == self.endpoint()
+        self.state.settings.ai_acp.is_empty() && self.state.assistant.verified == self.endpoint()
     }
     fn new_note(&mut self, text: &str) -> String {
         let (title, body) = text.split_once('\n').unwrap_or((text, ""));

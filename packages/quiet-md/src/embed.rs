@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::editor::{Editor, EditorEvent};
 use crate::model::Document;
+pub use crate::model::BlockKind;
 use crate::settings::{self, Lang};
 use crate::store::Store;
 pub use crate::store::PageWidth;

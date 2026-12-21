@@ -112,7 +112,11 @@ impl GxboardApp {
             "export_csv" => {
                 let path = file_path(s, "csv")?;
                 let db = &self.features.db;
-                if db.selected.as_ref() != Some(id) || db.busy || db.result_columns.is_empty() {
+                if self.stale_rows()
+                    || db.selected.as_ref() != Some(id)
+                    || db.busy
+                    || db.result_columns.is_empty()
+                {
                     return Err("请先在该连接上生成结果".into());
                 }
                 let cols = db.result_columns.clone();

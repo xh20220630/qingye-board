@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::Route;
 use crate::store::{ConnectionMode, DbTransport, SshProfile};
+use gpui_component::dialog::{Dialog, DialogFooter};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{
     Disableable, Sizable, button::ButtonVariants, checkbox::Checkbox, radio::Radio,
@@ -10,7 +11,7 @@ use gpui_component::{
 pub(in crate::app) struct Wizard {
     pub(super) highlight: Option<String>,
     pub(super) collapsed: bool,
-    pub(super) columns: std::collections::HashMap<String, Vec<(String, String)>>,
+    pub(in crate::app) columns: std::collections::HashMap<String, Vec<(String, String)>>,
     pub(in crate::app) ai_drafts: std::collections::HashSet<String>,
     pub(in crate::app) confirm: Option<(String, String, bool)>,
     remote_hint: Option<String>,
@@ -19,12 +20,22 @@ pub(in crate::app) struct Wizard {
     uri: bool,
     sqlite_mode: usize,
     save_password: bool,
+    pub(in crate::app) report: Option<Result<String, String>>,
+    details: bool,
     testing: bool,
     request: u64,
     tab: &'static str,
     mode: ConnectionMode,
 }
 
+impl Wizard {
+    pub(in crate::app) fn invalidate(&mut self) {
+        self.request = self.request.wrapping_add(1);
+        self.report = None;
+        self.testing = false;
+        self.details = false
+    }
+}
 fn default_profile(kind: &str) -> DbProfile {
     let user = match kind {
         "mysql" | "mariadb" => "root",
@@ -307,6 +318,8 @@ fn matches_filter(kind: &str, query: &str) -> bool {
 
 impl GxboardApp {
     pub(in crate::app) fn db_new_draft(&mut self, cx: &mut Context<Self>) {
+        self.features.issues.clear();
+        self.features.db.wizard.report = None;
         if self.hold_pending(cx) {
             return;
         }
@@ -389,6 +402,8 @@ impl GxboardApp {
     }
 
     fn load_db_draft(&mut self, p: &DbProfile, cx: &mut Context<Self>) {
+        self.features.issues.clear();
+        self.features.db.wizard.report = None;
         let f = &mut self.features.forms;
         let t = &p.transport;
         let ssh = t.mode == ConnectionMode::Ssh;
@@ -605,10 +620,15 @@ impl GxboardApp {
         .into_any_element()
     }
 
-    pub(in crate::app) fn render_db_wizard(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn render_db_wizard(
+        &self,
+        dialog: Dialog,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
         let db = &self.features.db;
         let w = &db.wizard;
         let edit = db.editing_id.is_some();
+
         let mysql = matches!(db.kind.as_str(), "mysql" | "mariadb");
         let title = if !w.step_two {
             "新建连接".to_owned()
@@ -634,7 +654,7 @@ impl GxboardApp {
             self.wizard_choices(cx)
         };
         let first = if w.step_two {
-            self.action(
+            self.dialog_action(
                 "db-test",
                 if w.testing {
                     "测试中…"
@@ -647,7 +667,7 @@ impl GxboardApp {
             )
             .disabled(w.testing)
         } else {
-            self.action("db-uri", "", false, cx, |app, cx| {
+            self.dialog_action("db-uri", "", false, cx, |app, cx| {
                 let w = &mut app.features.db.wizard;
                 w.uri = !w.uri;
                 app.features.active_input = w.uri.then_some(InputId::DbUri);
@@ -663,30 +683,23 @@ impl GxboardApp {
                     .child("通过 URI 新建"),
             )
         };
-        let footer = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .flex_none()
-            .h(px(28.))
-            .mt(px(20.))
-            .child(first.h(px(28.)))
+        let footer = DialogFooter::new()
+            .child(first)
             .child(div().flex_1())
             .when(w.step_two && !edit && w.remote_hint.is_none(), |s| {
-                s.child(self.action("db-prev", "上一步", false, cx, |app, cx| {
-                    app.features.db.wizard.step_two = false;
-                    app.features.db.wizard.request += 1;
-                    app.features.db.wizard.testing = false;
-                    app.features.forms.db_password.clear();
-                    cx.notify()
-                }))
+                s.child(
+                    self.dialog_action("db-prev", "上一步", false, cx, |app, cx| {
+                        app.features.db.wizard.step_two = false;
+                        app.features.db.wizard.request += 1;
+                        app.features.db.wizard.testing = false;
+                        app.features.forms.db_password.clear();
+                        cx.notify()
+                    }),
+                )
             })
-            .child(
-                self.action("db-cancel", "取消", false, cx, Self::db_cancel_draft)
-                    .h(px(28.)),
-            )
+            .child(self.dialog_action("db-cancel", "取消", false, cx, Self::db_cancel_draft))
             .child(if w.step_two {
-                self.action(
+                self.dialog_action(
                     "db-save",
                     if w.remote_hint.is_some() {
                         "保存并连接"
@@ -698,69 +711,57 @@ impl GxboardApp {
                     Self::db_save_draft,
                 )
             } else {
-                self.action("db-next", "下一步", true, cx, Self::db_next_kind)
-                    .h(px(28.))
+                self.dialog_action("db-next", "下一步", true, cx, Self::db_next_kind)
                     .disabled(self.wizard_kind().is_none())
             });
-        let card = div()
-            .id("db-wizard-card")
-            .occlude()
-            .flex()
-            .flex_col()
+        dialog
+            .title(title)
             .w(px(width))
-            .max_h(relative(0.95))
-            .py(px(20.))
-            .px(px(24.))
-            .rounded(px(12.))
-            .bg(surface_color())
-            .text_color(fg_color())
-            .shadow_lg()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .h(px(28.))
-                    .mb(px(20.))
-                    .items_center()
-                    .justify_between()
-                    .text_size(px(18.))
-                    .line_height(px(28.))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child(title)
+            .child(body)
+            .when_some(w.report.as_ref(), |s, r| match r {
+                Ok(v) => s.child(
+                    div()
+                        .py_2()
+                        .text_size(px(14.))
+                        .text_color(success_text_color())
+                        .child(format!("✓ {v}")),
+                ),
+                Err(e) => s
                     .child(
-                        crate::app::studio::mini("db-close", "x", "关闭连接设置")
-                            .on_click(cx.listener(|app, _, _, cx| app.db_cancel_draft(cx))),
-                    ),
-            )
-            .child(
-                div()
-                    .id("db-wizard-scroll")
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .child(body),
-            )
-            .child(footer);
-        div()
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("db-wizard-mask")
-                    .absolute()
-                    .top(px(0.))
-                    .left(px(0.))
-                    .size_full()
-                    .occlude()
-                    .bg(rgba(0x00000066))
-                    .on_click(cx.listener(|app, _, _, cx| app.db_cancel_draft(cx))),
-            )
-            .child(card)
-            .into_any_element()
+                        crate::app::feedback::notice(
+                            true,
+                            "连接失败",
+                            crate::app::feedback::connection_hint(e),
+                        )
+                        .child(self.dialog_action(
+                            "db-test-info",
+                            if w.details {
+                                "收起详情"
+                            } else {
+                                "技术详情"
+                            },
+                            false,
+                            cx,
+                            |a, cx| {
+                                a.features.db.wizard.details ^= true;
+                                cx.notify()
+                            },
+                        )),
+                    )
+                    .when(w.details, |s| {
+                        s.child(
+                            div()
+                                .id("db-error")
+                                .max_h(px(88.))
+                                .overflow_y_scroll()
+                                .p_2()
+                                .text_size(px(13.))
+                                .font_family(MONO)
+                                .child(e.clone()),
+                        )
+                    }),
+            })
+            .footer(footer)
     }
 
     fn transport_options(&self, cx: &mut Context<Self>) -> Div {
@@ -891,6 +892,8 @@ impl GxboardApp {
                                 cx,
                                 move |app, cx| {
                                     app.open_file(cx, move |app, path, _| {
+                                        app.features.db.wizard.invalidate();
+                                        app.features.issues.retain(|v| v.0 != id);
                                         *app.input_value_mut(id) = path.display().to_string();
                                     })
                                 },
@@ -915,6 +918,8 @@ impl GxboardApp {
                             .label(title)
                             .checked(enabled)
                             .on_click(cx.listener(move |app, checked: &bool, _, cx| {
+                                app.features.db.wizard.invalidate();
+                                app.features.issues.clear();
                                 app.features.db.wizard.mode = if *checked {
                                     mode
                                 } else {
@@ -1030,26 +1035,28 @@ impl GxboardApp {
                     })),
             );
         }
+        let short = self.features.panes.short;
         if mysql {
             pane = pane.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(12.))
-                    .py(px(14.))
+                    .py(px(if short { 5. } else { 14. }))
                     .px(px(16.))
                     .rounded(px(12.))
                     .bg(inset_color())
                     .border_1()
                     .border_color(border())
-                    .mb(px(14.))
-                    .child(engine_icon(&db.kind, 32.))
+                    .mb(px(if short { 6. } else { 14. }))
+                    .child(engine_icon(&db.kind, if short { 20. } else { 32. }))
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(0.))
                             .flex()
-                            .flex_col()
+                            .when(short, |s| s.items_center().gap_2())
+                            .when(!short, |s| s.flex_col())
                             .child(
                                 div()
                                     .font_weight(WEIGHT_SEMIBOLD)
@@ -1126,14 +1133,20 @@ impl GxboardApp {
         let mut form = div()
             .flex()
             .flex_col()
-            .gap(px(if sqlite { 20. } else { 14. }))
+            .gap(px(if short {
+                10.
+            } else if sqlite {
+                20.
+            } else {
+                14.
+            }))
             .pt(px(6.))
             .pb(px(8.))
             .px(px(2.))
-            .when(!sqlite, |s| s.min_h(px(264.)))
+            .when(!sqlite && !short, |s| s.min_h(px(264.)))
             .child(row(
-                if sqlite { "连接名称" } else { "名称" },
-                self.input_box(InputId::DbName, "请输入", cx),
+                "名称 *",
+                self.input_box(InputId::DbName, "本地显示名称，保存时必填", cx),
             ));
         if sqlite {
             let radios = div().flex().flex_col().gap(px(8.)).children(
@@ -1169,14 +1182,14 @@ impl GxboardApp {
                 ));
         } else {
             form = form.child(row(
-                "主机",
+                "主机 *",
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
                     .child(div().flex_1().min_w(px(0.)).child(self.input_box(
                         InputId::DbHost,
-                        "127.0.0.1",
+                        "数据库地址，例如 127.0.0.1",
                         cx,
                     )))
                     .child(div().text_color(fg_muted()).child(":"))
@@ -1338,23 +1351,122 @@ impl GxboardApp {
         Ok(p)
     }
 
-    fn db_save_draft(&mut self, cx: &mut Context<Self>) {
-        if self.features.forms.db_name.trim().is_empty() {
-            self.set_toast("请填写名称", cx);
-            return;
+    fn checked_draft(&mut self, save: bool, cx: &mut Context<Self>) -> Option<DbProfile> {
+        use crate::app::db_transport::{host, port};
+        let db = &self.features.db;
+        let f = &self.features.forms;
+        let mut issues = vec![];
+        let t = self.draft_transport();
+        if save && f.db_name.trim().is_empty() {
+            issues.push((InputId::DbName, "请输入一个便于识别的连接名称"))
         }
-        let profile = match self.draft_profile() {
-            Ok(p) => p,
-            Err(e) => {
-                self.set_toast(e, cx);
-                return;
+        if db.kind != "sqlite" {
+            if f.db_host.trim().is_empty()
+                || t.mode != ConnectionMode::Direct && host(f.db_host.trim()).is_err()
+            {
+                issues.push((InputId::DbHost, "请填写数据库主机名或 IP"))
             }
+            if !f.db_port.trim().is_empty() && port(f.db_port.trim()).is_err() {
+                issues.push((InputId::DbPort, "有效端口 1–65535"))
+            }
+            if db.kind == "redis" && f.db_database.trim().parse::<u8>().is_err() {
+                issues.push((InputId::DbDatabase, "请输入 0–255"))
+            }
+        }
+        let mut tab = "常规";
+        if issues.is_empty() {
+            let ssh = t.mode == ConnectionMode::Ssh;
+            if ssh || t.mode == ConnectionMode::Http {
+                tab = if ssh { "SSH" } else { "HTTP" };
+                if host(&t.host).is_err() {
+                    issues.push((
+                        if ssh {
+                            InputId::DbJump
+                        } else {
+                            InputId::DbProxy
+                        },
+                        "请填写跳板机或代理的主机名或 IP，不含端口",
+                    ))
+                }
+                if port(&t.port).is_err() {
+                    issues.push((
+                        if ssh {
+                            InputId::DbJumpPort
+                        } else {
+                            InputId::DbProxyPort
+                        },
+                        "有效端口 1–65535",
+                    ))
+                }
+                if ssh && t.user.is_empty() {
+                    issues.push((InputId::DbJumpUser, "请填写跳板机登录名"))
+                }
+                if ssh && !t.identity.is_empty() && !std::path::Path::new(&t.identity).is_file() {
+                    issues.push((InputId::DbJumpKey, "请重新选择有效的私钥文件"))
+                }
+            } else if t.mode == ConnectionMode::Tls {
+                tab = "SSL";
+                for (id, path) in [
+                    (InputId::DbCa, &t.ca),
+                    (InputId::DbCert, &t.certificate),
+                    (InputId::DbCertKey, &t.identity),
+                ] {
+                    if !path.is_empty() && !std::path::Path::new(path).is_file() {
+                        issues.push((id, "文件不存在，请重新选择"))
+                    }
+                }
+                if t.certificate.is_empty() != t.identity.is_empty() {
+                    issues.push((
+                        if t.certificate.is_empty() {
+                            InputId::DbCert
+                        } else {
+                            InputId::DbCertKey
+                        },
+                        "证书和私钥需要成对选择",
+                    ))
+                }
+            }
+        }
+        let result = self.draft_profile();
+        if issues.is_empty()
+            && let Err(e) = &result
+        {
+            issues.push(match tab {
+                "SSH" => (InputId::DbJumpUser, "请核对跳板机用户名"),
+                "HTTP" => (InputId::DbProxyUser, "请检查代理用户名和密码"),
+                _ => (
+                    InputId::DbPath,
+                    if e.contains("已存在") {
+                        "文件已存在，请使用已有文件模式"
+                    } else if e.contains("格式") {
+                        "请选择 SQLite 3"
+                    } else {
+                        "请选择有效文件，或切换至「新建 SQLite 3」"
+                    },
+                ),
+            })
+        }
+        let w = &mut self.features.db.wizard;
+        w.details = false;
+        w.report = None;
+        if !issues.is_empty() {
+            w.tab = tab;
+        }
+        if !self.validate_fields(issues, cx) {
+            return None;
+        }
+        result.ok()
+    }
+    fn db_save_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(profile) = self.checked_draft(true, cx) else {
+            return;
         };
         if profile.kind == "sqlite" && self.features.db.wizard.sqlite_mode == 1 {
             if let Err(e) = Connection::open(&profile.path)
                 .and_then(|db| db.execute_batch("PRAGMA user_version = 0"))
             {
-                self.set_toast(e.to_string(), cx);
+                self.features.db.wizard.report = Some(Err(e.to_string()));
+                cx.notify();
                 return;
             }
         }
@@ -1374,12 +1486,8 @@ impl GxboardApp {
         if self.features.db.wizard.testing {
             return;
         }
-        let p = match self.draft_profile() {
-            Ok(p) => p,
-            Err(e) => {
-                self.set_toast(e, cx);
-                return;
-            }
+        let Some(p) = self.checked_draft(false, cx) else {
+            return;
         };
         let wizard = &mut self.features.db.wizard;
         wizard.testing = true;
@@ -1421,7 +1529,7 @@ impl GxboardApp {
             let _ = this.update(cx, |app, cx| {
                 if app.features.db.wizard.request == token {
                     app.features.db.wizard.testing = false;
-                    app.set_toast(result.unwrap_or_else(|e| e), cx);
+                    app.features.db.wizard.report = Some(result);
                     cx.notify();
                 }
             });
@@ -1435,6 +1543,17 @@ mod tests {
     use super::{
         ConnectionMode, DbProfile, DbTransport, SshProfile, matching_databases, parse_uri,
     };
+    #[test]
+    fn changed_connection_invalidates_pending_test() {
+        let mut w = super::Wizard {
+            request: 13,
+            testing: true,
+            report: Some(Ok("prior".to_owned())),
+            ..Default::default()
+        };
+        w.invalidate();
+        assert!(!w.testing && w.report.is_none() && w.request != 13)
+    }
     #[test]
     fn remote_database_match_respects_ssh_path_and_accounts() {
         let server = SshProfile {

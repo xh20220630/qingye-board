@@ -16,7 +16,7 @@ use crate::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt, TITLE_BAR_HEIGHT, WindowExt as _,
     animation::cubic_bezier,
     button::{Button, ButtonVariant, ButtonVariants as _},
-    dialog::{DialogContent, DialogDispatchAnchor, DialogTitle},
+    dialog::{DialogContent, DialogDescription, DialogDispatchAnchor, DialogHeader, DialogTitle},
     scroll::ScrollableElement as _,
     styled::FOCUS_RING_WIDTH,
     v_flex,
@@ -339,6 +339,7 @@ pub struct Dialog {
     children: Vec<AnyElement>,
     trigger: Option<AnyElement>,
     title: Option<AnyElement>,
+    description: Option<AnyElement>,
     /// The dialog's accessible name and description, taken from a plain-text
     /// title and description.
     pub(crate) accessible_title: Option<SharedString>,
@@ -408,6 +409,7 @@ impl Dialog {
             style: StyleRefinement::default(),
             trigger: None,
             title: None,
+            description: None,
             accessible_title: None,
             accessible_description: None,
             header: None,
@@ -448,6 +450,13 @@ impl Dialog {
     pub fn title(mut self, title: impl IntoElement + 'static) -> Self {
         self.accessible_title = plain_text(&title);
         self.title = Some(title.into_any_element());
+        self
+    }
+
+    /// Supporting text below the title. Plain text also describes the dialog to screen readers.
+    pub fn description(mut self, description: impl IntoElement + 'static) -> Self {
+        self.accessible_description = plain_text(&description);
+        self.description = Some(description.into_any_element());
         self
     }
 
@@ -759,6 +768,14 @@ impl RenderOnce for Dialog {
             paddings.bottom = pb.to_pixels(base_size, rem_size);
         }
 
+        let has_footer = self.footer.is_some();
+        let has_heading = self.title.is_some() || self.description.is_some();
+        let header_end = if self.props.close_button {
+            paddings.right.max(px(44.))
+        } else {
+            paddings.right
+        };
+
         // The newest dialog still open owns Escape, the backdrop, and the
         // focus trap; a closing dialog keeps its layer only to finish leaving.
         let topmost = WindowState::read(window, cx)
@@ -847,6 +864,7 @@ impl RenderOnce for Dialog {
                                         .shadow(dialog_shadow(visibility))
                                         .refine_style(&self.style)
                                         .px_0()
+                                        .when(has_footer, |el| el.pb_0())
                                         .occlude()
                                         .w(width)
                                         .when_some(self.props.max_width, |this, w| this.max_w(w))
@@ -861,7 +879,7 @@ impl RenderOnce for Dialog {
                                                 .overflow_hidden()
                                                 .py(FOCUS_RING_WIDTH)
                                                 .my(-FOCUS_RING_WIDTH)
-                                                .gap_y_2()
+                                                .gap_y_4()
                                                 .when_some(self.header, |this, header| {
                                                     this.child(
                                                         div()
@@ -870,12 +888,29 @@ impl RenderOnce for Dialog {
                                                             .child(header),
                                                     )
                                                 })
-                                                .when_some(self.title, |this, title| {
+                                                .when(has_heading, |this| {
                                                     this.child(
-                                                        DialogTitle::new()
+                                                        DialogHeader::new()
                                                             .pl(paddings.left)
-                                                            .pr(paddings.right)
-                                                            .child(title),
+                                                            .pr(header_end)
+                                                            .when_some(
+                                                                self.title,
+                                                                |header, title| {
+                                                                    header.child(
+                                                                        DialogTitle::new()
+                                                                            .child(title),
+                                                                    )
+                                                                },
+                                                            )
+                                                            .when_some(
+                                                                self.description,
+                                                                |header, description| {
+                                                                    header.child(
+                                                                        DialogDescription::new()
+                                                                            .child(description),
+                                                                    )
+                                                                },
+                                                            ),
                                                     )
                                                 })
                                                 .when_some(self.content_builder, |this, builder| {
@@ -902,6 +937,7 @@ impl RenderOnce for Dialog {
                                                                     .py(FOCUS_RING_WIDTH)
                                                                     .pl(paddings.left)
                                                                     .pr(paddings.right)
+                                                                    .gap_3()
                                                                     .children(self.children),
                                                             ),
                                                     )
@@ -912,6 +948,15 @@ impl RenderOnce for Dialog {
                                                 div()
                                                     .pl(paddings.left)
                                                     .pr(paddings.right)
+                                                    .py(paddings.bottom)
+                                                    .flex_none()
+                                                    .bg(cx.theme().tokens.muted)
+                                                    .rounded_b(
+                                                        (cx.theme().radius_lg - px(1.)).max(px(0.)),
+                                                    )
+                                                    .debug_selector(move || {
+                                                        format!("dialog-footer-{layer_ix}")
+                                                    })
                                                     .child(footer),
                                             )
                                         })

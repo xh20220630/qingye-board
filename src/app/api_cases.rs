@@ -228,7 +228,7 @@ impl GxboardApp {
             )
             .child(self.action(
                 "add-case",
-                "添加用例",
+                "从当前请求添加",
                 false,
                 cx,
                 Self::api_suite_save_current,
@@ -338,12 +338,22 @@ impl GxboardApp {
                             ),
                         )
                         .child(
-                            column(&step.name, 0.)
-                                .id(format!("case-name-{step_id}"))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |app, _, _, cx| {
+                            column(
+                                &format!(
+                                    "{} · {} {}",
+                                    step.name,
+                                    step.method,
+                                    step.url.split(['?', '#']).next().unwrap_or("")
+                                ),
+                                0.,
+                            )
+                            .id(format!("case-name-{step_id}"))
+                            .cursor_pointer()
+                            .on_click(cx.listener(
+                                move |app, _, _, cx| {
                                     app.library_request(&draft, Some(group.clone()), cx);
-                                })),
+                                },
+                            )),
                         )
                         .child(column(&s.name, 90.))
                         .child(column(result, 160.))

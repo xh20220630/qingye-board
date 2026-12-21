@@ -156,16 +156,16 @@ impl GxboardApp {
         let api = &self.features.api;
         let running = state.active.is_some();
         let names = ["压测台".into(), format!("历史报告 {}", state.reports.len())];
-        let toolbar = div().w(px(255.)).mb(px(10.)).child(
-            crate::app::tabs(
+        let toolbar = div()
+            .w(px(255.))
+            .mb(px(10.))
+            .child(crate::app::section_tabs(
                 "bench-tabs",
                 usize::from(state.history),
                 names,
                 cx,
                 |a, i, _| a.features.api.workbench.performance.history = i == 1,
-            )
-            .segmented(),
-        );
+            ));
         let panel = div()
             .flex()
             .flex_col()
@@ -273,17 +273,23 @@ impl GxboardApp {
                         "参数 · {}   请求头 · {}",
                         api.workbench.current().pairs[0]
                             .iter()
-                            .filter(|p| p.enabled)
+                            .filter(|p| p.enabled && !p.key.trim().is_empty())
                             .count(),
                         api.workbench.current().pairs[1]
                             .iter()
-                            .filter(|p| p.enabled)
+                            .filter(|p| p.enabled && !p.key.trim().is_empty())
                             .count()
                     ))
-                    .child(self.action("edit-target", "编辑", false, cx, |app, cx| {
-                        app.features.api.tab = 1;
-                        cx.notify()
-                    })),
+                    .child(self.action("load-review", "预览请求", false, cx, |a, cx| {
+                        a.review_request(false, None, false, cx)
+                    }))
+                    .child(
+                        self.action("edit-target", "编辑请求", false, cx, |app, cx| {
+                            app.features.api.workbench.return_to_load = true;
+                            app.features.api.tab = 1;
+                            cx.notify()
+                        }),
+                    ),
             )
             .children(
                 [

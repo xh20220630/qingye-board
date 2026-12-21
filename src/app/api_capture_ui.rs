@@ -382,11 +382,16 @@ impl GxboardApp {
                     .text_size(px(12.))
                     .text_color(fg_secondary())
                     .child(
-                        super::tabs("capture-filters", wb.filter, FILTERS, cx, |a, i, _| {
-                            a.features.api.workbench.filter = i;
-                            a.features.api.workbench.flow = None;
-                        })
-                        .pill()
+                        super::section_tabs(
+                            "capture-filters",
+                            wb.filter,
+                            FILTERS,
+                            cx,
+                            |a, i, _| {
+                                a.features.api.workbench.filter = i;
+                                a.features.api.workbench.flow = None;
+                            },
+                        )
                         .menu(true),
                     ),
             )

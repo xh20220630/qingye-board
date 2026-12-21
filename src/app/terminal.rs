@@ -1199,11 +1199,34 @@ impl GxboardApp {
             Button::new(id)
                 .small()
                 .ghost()
-                .size(px(32.))
-                .p_0()
+                .h(px(36.))
+                .min_w(px(36.))
+                .px(px(6.))
+                .gap(px(5.))
                 .accessibility_label(tip)
                 .tooltip(tip)
-                .child(kit_icon(icon, 16., fg_secondary()))
+                .child(kit_icon(icon, 17., fg_secondary()))
+                .when(
+                    w >= 864. || matches!(id, "ps-add" | "cmd-add" | "ssh-pick"),
+                    |b| {
+                        b.child(match id {
+                            "ps-add" => "新建",
+                            "cmd-add" => "CMD",
+                            "ssh-pick" => "SSH",
+                            "find-output" => "查找",
+                            "split-terminal" => {
+                                if t.peer.is_none() {
+                                    "分屏"
+                                } else {
+                                    "合并"
+                                }
+                            }
+                            "copy-terminal" => "复制",
+                            "clear-terminal" => "清屏",
+                            _ => "配色",
+                        })
+                    },
+                )
         };
         let items = t
             .items
@@ -1216,7 +1239,7 @@ impl GxboardApp {
                     format!("{} {}", s.name, i + 1)
                 };
                 Tab::new()
-                    .label(label)
+                    .label(label.clone())
                     .prefix(kit_icon(
                         if s.done { "circle-stop" } else { "terminal" },
                         15.,
@@ -1224,7 +1247,8 @@ impl GxboardApp {
                     ))
                     .suffix(
                         super::studio::mini(("close-pty", i), "x", "关闭会话")
-                            .size(px(21.))
+                            .size(px(26.))
+                            .tooltip(format!("关闭 {label}"))
                             .on_click(cx.listener(move |a, _, _, cx| {
                                 cx.stop_propagation();
                                 a.close_terminal(i, cx)
@@ -1358,7 +1382,16 @@ impl GxboardApp {
                         .px(px(16.))
                         .gap(px(12.))
                         .bg(bar)
-                        .child("结束当前会话及其正在运行的程序？")
+                        .child(div().flex_1().min_w_0().truncate().child(format!(
+                                "结束「{}」及其正在运行的程序？",
+                                current
+                                    .map(|s| if active == 0 {
+                                        s.name.clone()
+                                    } else {
+                                        format!("{} {}", s.name, active + 1)
+                                    })
+                                    .unwrap_or_default()
+                            )))
                         .child(
                             self.action("stop-pty", "确认结束", false, cx, move |a, cx| {
                                 a.close_terminal(active, cx)

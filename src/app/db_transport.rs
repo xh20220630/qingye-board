@@ -7,7 +7,7 @@ use tokio::{
     task::{JoinHandle, JoinSet},
 };
 
-fn host(s: &str) -> Result<String, String> {
+pub(super) fn host(s: &str) -> Result<String, String> {
     if let Ok(ip) = s.trim_matches(['[', ']']).parse::<std::net::IpAddr>() {
         return Ok(ip.to_string());
     }
@@ -24,7 +24,7 @@ fn host(s: &str) -> Result<String, String> {
         .map_err(|_| "主机名无效".into())
 }
 
-fn port(value: &str) -> Result<u16, String> {
+pub(super) fn port(value: &str) -> Result<u16, String> {
     value
         .parse::<u16>()
         .ok()

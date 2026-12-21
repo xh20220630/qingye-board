@@ -2,22 +2,22 @@
 
 GXboard 是一款用 Rust 和 GPUI 编写的 Windows 原生开发工作台。工作台汇集最近使用的数据库、请求、服务器、终端、工具和笔记。侧栏、命令面板和收藏都能直达资源。
 
-[0.8.1 菜单与快捷操作](docs/RELEASE-0.8.1.md) · [0.8 笔记本与验证](docs/RELEASE-0.8.md) · [0.7 新功能与验证](docs/RELEASE-0.7.md) · [0.6 使用指南](docs/RELEASE-0.6.md) · [交互原型](GXboard.html) · [界面与动效](docs/DESIGN.md) · [资源来源](docs/ATTRIBUTION.md)
+[新版体验与验收](docs/UX-ACCEPTANCE.md) · [0.8.1 菜单与快捷操作](docs/RELEASE-0.8.1.md) · [0.8 笔记本与验证](docs/RELEASE-0.8.md) · [0.7 新功能与验证](docs/RELEASE-0.7.md) · [0.6 使用指南](docs/RELEASE-0.6.md) · [交互原型](GXboard.html) · [界面与动效](docs/DESIGN.md) · [资源来源](docs/ATTRIBUTION.md)
 
 ## 启动
 
-双击 `target\release\gxboard-0.8.1.exe`。使用压缩包时先解压，再运行同名文件。图标、插画和组件资源已经嵌入程序。使用 Rust stable MSVC 构建时，Cargo 默认生成 `target\release\gxboard-studio.exe`，可与旧版文件共存。
+本次体验版可运行 `target\release\gxboard-ux.exe`。原有 0.8.1 压缩包请先解压，再运行其中的 `gxboard-0.8.1.exe`。各版本共享本地配置，切换版本前请保存工作并从托盘退出原程序。图标、插画和组件资源已经嵌入程序。使用 Rust stable MSVC 构建时，Cargo 默认生成 `target\release\gxboard-studio.exe`，可与旧版文件共存。
 
 ```powershell
 cargo build --locked --release
 cargo run --locked --release
 ```
 
-点击工作台「新建 → SQL 练习场」，按 F5 就能查询本地示例库里六个服务的延迟和请求数。切换到「图表」比较指标，点「存为笔记」把当前数据写成 Markdown 表格。
+点击工作台「新建 → SQL 练习场」，按 F5 就能查询本地示例库里六个服务的延迟和请求数。切换到「图表」比较指标，编辑 SQL 后，原结果会提示过期。重新运行，再点「存为笔记」，核对标题、来源、查询语句和数据范围后保存。
 
-按 Ctrl+K 搜索操作、连接、工具和软件，用方向键选择，回车打开，Esc 返回。Ctrl+N 打开连接向导。Ctrl+1 至 Ctrl+8 依次进入工作台、数据库、服务器、终端、接口测试、软件服务、工具箱和笔记。按 Ctrl+, 打开设置。
+按 Ctrl+K 搜索操作、连接、工具、软件、笔记和草稿正文，用方向键选择，回车打开，Esc 返回。Ctrl+N 打开连接向导。Ctrl+1 至 Ctrl+8 依次进入工作台、数据库、服务器、终端、接口测试、软件服务、工具箱和笔记。按 Ctrl+, 打开设置。
 
-按 Ctrl+8 进入笔记本。在「撰写」正文输入 / 打开 Quiet.md 的块菜单，选中文字使用浮动工具栏，Ctrl+S 保存。分栏左侧可以编辑 Markdown，右侧使用 Quiet.md 阅读组件。直接修改源码会按 Markdown 重建正文，可能丢失部分格式。应用还用同一组件显示对话回答和另存的查询结果。
+按 Ctrl+8 进入笔记本。文档库的「草稿」分组可以恢复未保存的内容。草稿暂存在 `%LOCALAPPDATA%\GXboard\note-drafts.json`，受当前 Windows 账户保护，手动同步只包含已保存的文档。在「撰写」正文输入 / 打开 Quiet.md 的块菜单，选中文字使用浮动工具栏，Ctrl+S 保存。分栏左侧可以编辑 Markdown，右侧使用 Quiet.md 阅读组件。直接修改源码会按 Markdown 重建正文，可能丢失部分格式。应用还用同一组件显示对话回答和另存的查询结果。
 
 新版 [系统助手使用与接入指南](docs/ASSISTANT.md) 适用于源码构建的 `target\release\gxboard-studio.exe`。在「设置 → AI 助手」保存模型后，程序会检测 Function Calling 与流式响应。可用 `@` 引用资源、`/` 查找内置命令。外部模型会收到问题和相关上下文，敏感结果发送前可预览和授权。
 
@@ -29,7 +29,7 @@ cargo run --locked --release
 | 数据库 | 连接向导、URI 导入、表和字段浏览、查询标签、格式化、结果排序、脚本、图表、会话历史、多引擎表设计、主键批量修改、对象查询、CSV 导入、结果导出、Redis 表单 |
 | 服务器 | SSH 与跳板机、隧道、SFTP 文件编辑、Docker、网站部署、SSL 证书、网页监控、内网穿透 |
 | 终端 | 本地 CMD、PowerShell 和交互式 SSH，最多八个会话，双窗格、查找、选区复制、字号及配色 |
-| 接口测试 | HTTP 代理、请求标签、集合与历史、JavaScript 前后置脚本、用例与断言、并发测试和延迟分布 |
+| 接口测试 | HTTP 代理、请求预览和发送快照、集合与历史、JavaScript 前后置脚本、用例与断言、并发测试和延迟分布 |
 | 软件服务 | 搜索 39 项软件，管理版本、服务、配置文件、日志和安装目录 |
 | 工具箱和笔记 | AI 工具集、收藏、图床、Quiet.md 富文本编辑、Markdown 源码与分栏预览、阅读、WebDAV |
 | 设置 | 外观、常规与托盘、数据库、AI 助手、更新管理、关于我们 |

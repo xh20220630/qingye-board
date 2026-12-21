@@ -4,10 +4,11 @@ use gpui_component::{Disableable, ElementExt, button::ButtonVariants, tooltip::T
 use uuid::Uuid;
 
 mod data;
+mod relations;
 use crate::app::database_ui::{DB_KINDS, endpoint};
 pub(super) const NETWORK_SETTINGS: &str =
     "inspect --type container --format '{{json .NetworkSettings}}'";
-const ACTION_WIDTH: f32 = 154.;
+const ACTION_WIDTH: f32 = 258.;
 use Resource::Containers;
 use data::{Action, Resource, Row, TABS, brand_key, parse_rows};
 
@@ -57,6 +58,9 @@ impl GxboardApp {
 
 #[derive(Default)]
 pub(super) struct Docker {
+    sampled: String,
+    order: Option<(bool, bool)>,
+    relation: Option<(Uuid, String, String)>,
     resource: Resource,
     pending: Option<Uuid>,
     database_request: Option<Uuid>,
@@ -115,6 +119,7 @@ impl Docker {
         self.raw = None;
         match parse_rows(self.resource, &result.stdout) {
             Some(rows) => {
+                self.sampled = chrono::Local::now().format("%H:%M:%S").to_string();
                 self.rows = rows;
                 if let Some(panel) = &self.panel
                     && self.find(&panel.id).is_none()
@@ -203,6 +208,7 @@ impl GxboardApp {
         }
         let token = Uuid::new_v4();
         ui.database_request = None;
+        ui.relation = None;
         ui.pending = Some(token);
         ui.changing = operation.is_some();
         ui.confirm = None;
@@ -268,7 +274,7 @@ impl GxboardApp {
             return;
         };
         let token = Uuid::new_v4();
-        let expanded = ui.panel.as_ref().is_some_and(|p| p.expanded);
+        let expanded = logs || ui.panel.as_ref().is_some_and(|p| p.expanded);
         ui.confirm = None;
         ui.panel = Some(Panel {
             id: id.into(),
@@ -384,7 +390,7 @@ impl GxboardApp {
 
     fn docker_actions(&self, item: &Row, cx: &mut Context<Self>) -> Div {
         let ui = &self.features.ops.detail.docker;
-        let mut actions = line().w(px(ACTION_WIDTH)).justify_end().gap(px(2.));
+        let mut actions = line().w(px(ACTION_WIDTH)).justify_end().gap(px(6.));
         if let Some(kind) = endpoint::engine(&item.middle, &item.note) {
             let id = item.id.clone();
             let running = item.state == "running";
@@ -412,8 +418,8 @@ impl GxboardApp {
             );
         }
         for (symbol, label, action) in [
-            ("scroll-text", "查看日志", None),
-            ("info", "查看详情", None),
+            ("scroll-text", "日志", None),
+            ("info", "详情", None),
             ("play", "启动", Some(Action::Start)),
             ("rotate-cw", "重启", Some(Action::Restart)),
             ("square", "停止", Some(Action::Stop)),
@@ -422,10 +428,23 @@ impl GxboardApp {
                 continue;
             }
             let id = item.id.clone();
+            if matches!(action, Some(Action::Start | Action::Restart)) {
+                actions = actions.child(div().h(px(20.)).mx_1().w(px(1.)).bg(border()));
+            }
             actions = actions.child(
-                mini(format!("docker-{symbol}-{id}"), symbol, label)
-                    .size(px(28.))
-                    .rounded(px(5.))
+                crate::app::command_button(format!("docker-{symbol}-{id}"), false)
+                    .h(px(32.))
+                    .px(px(7.))
+                    .rounded_md()
+                    .label(label)
+                    .tooltip(format!("{} · {label}", item.name))
+                    .when(action.is_some(), |b| {
+                        b.text_color(if matches!(action, Some(Action::Stop)) {
+                            danger_text()
+                        } else {
+                            warning_text()
+                        })
+                    })
                     .disabled(
                         ui.changing
                             || (action.is_some() && (ui.pending.is_some() || ui.error.is_some())),
@@ -475,6 +494,20 @@ impl GxboardApp {
         };
         table_line()
             .id(("docker-row", index))
+            .when(
+                matches!(
+                    ui.resource,
+                    Resource::Compose
+                        | Resource::Disk
+                        | Resource::Volumes
+                        | Resource::Images
+                        | Resource::Networks
+                ),
+                |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(move |a, _, _, cx| a.docker_links(index, cx)))
+                },
+            )
             .h(px(56.))
             .border_b_1()
             .border_color(border_soft())
@@ -509,7 +542,10 @@ impl GxboardApp {
                                     .truncate()
                                     .font_weight(WEIGHT_MEDIUM)
                                     .text_color(fg_color())
-                                    .child(item.name.clone()),
+                                    .child(crate::app::feedback::highlight(
+                                        &item.name,
+                                        &self.features.forms.docker_search,
+                                    )),
                             )
                             .when(!sub.is_empty(), |d| {
                                 d.child(
@@ -518,13 +554,19 @@ impl GxboardApp {
                                         .font_family(MONO)
                                         .text_size(px(11.))
                                         .text_color(fg_muted())
-                                        .child(sub.clone()),
+                                        .child(crate::app::feedback::highlight(
+                                            sub,
+                                            &self.features.forms.docker_search,
+                                        )),
                                 )
                             }),
                     ),
             )
             .when(wide, |d| {
-                d.child(cell().truncate().child(item.middle.clone()))
+                d.child(cell().truncate().child(crate::app::feedback::highlight(
+                    &item.middle,
+                    &self.features.forms.docker_search,
+                )))
             })
             .child(
                 status_cell(containers, wide)
@@ -730,7 +772,7 @@ impl GxboardApp {
             .min_h_0()
             .when(expanded, |d| d.flex_1())
             .when(!expanded, |d| {
-                d.h(relative(0.45)).border_t_1().border_color(border())
+                d.h(relative(0.58)).border_t_1().border_color(border())
             })
             .child(bar)
             .child(
@@ -784,15 +826,26 @@ impl GxboardApp {
         let ui = &self.features.ops.detail.docker;
         let resource = ui.resource;
         let containers = resource == Containers;
-        let wide = width >= if containers { 645. } else { 455. };
+        let wide = width >= if containers { 780. } else { 455. };
         let search = self.features.forms.docker_search.trim().to_lowercase();
-        let indices = ui
+        let mut indices = ui
             .rows
             .iter()
             .enumerate()
             .filter(|(_, r)| ui.filter.includes(r) && r.matches(&search))
             .map(|(i, _)| i)
             .collect::<Vec<_>>();
+        if resource == Resource::Stats
+            && let Some((memory, descending)) = ui.order
+        {
+            indices.sort_by(|&a, &b| {
+                let cmp = ui.rows[a]
+                    .usage(memory)
+                    .total_cmp(&ui.rows[b].usage(memory));
+                if descending { cmp.reverse() } else { cmp }
+            })
+        }
+        let loading = ui.pending.is_some() && ui.rows.is_empty();
         let count = indices.len();
         let counts = |filter: Filter| ui.rows.iter().filter(|r| filter.includes(r)).count();
         let mut toolbar = line()
@@ -811,7 +864,9 @@ impl GxboardApp {
             .into_iter()
             .enumerate()
             {
-                let title = if width >= 490. {
+                let title = if loading {
+                    format!("{label}  …")
+                } else if width >= 490. {
                     format!("{label}  {}", counts(filter))
                 } else {
                     label.into()
@@ -835,7 +890,11 @@ impl GxboardApp {
             toolbar = toolbar.child(format!(
                 "{}  ·  {}",
                 TABS[resource.index()].1,
-                ui.rows.len()
+                if loading {
+                    "加载中…".to_owned()
+                } else {
+                    format!("匹配 {count} / 共 {}", ui.rows.len())
+                }
             ));
         }
         toolbar = toolbar.child(div().flex_1()).child(
@@ -853,36 +912,125 @@ impl GxboardApp {
                 )),
         );
         let columns = resource.columns();
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .w_full()
-            .overflow_hidden()
-            .child(toolbar)
-            .child(
-                table_line()
-                    .h(px(32.))
-                    .bg(inset_color())
-                    .border_b_1()
-                    .border_color(border())
-                    .text_color(fg_muted())
-                    .child(cell().child(columns[0]))
-                    .when(wide, |d| d.child(cell().child(columns[1])))
-                    .child(status_cell(containers, wide).child(columns[2]))
-                    .when(containers, |d| {
+        let mut list =
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .w_full()
+                .overflow_hidden()
+                .child(toolbar)
+                .when(resource == Resource::Stats, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .px_3()
+                            .py_1()
+                            .items_center()
+                            .gap_2()
+                            .child(if ui.sampled.is_empty() {
+                                "等待采样".to_owned()
+                            } else {
+                                format!("本地采样时间 {} · 手动刷新", ui.sampled)
+                            })
+                            .children([false, true].map(|mem| {
+                                let active = ui.order.is_some_and(|v| v.0 == mem);
+                                let label = format!(
+                                    "{} {}",
+                                    if mem { "内存" } else { "CPU" },
+                                    if !active {
+                                        "↕"
+                                    } else if ui.order.unwrap().1 {
+                                        "↓ 降序"
+                                    } else {
+                                        "↑ 升序"
+                                    }
+                                );
+                                self.action(
+                                    format!("docker-order-{mem}"),
+                                    label,
+                                    active,
+                                    cx,
+                                    move |a, cx| {
+                                        let ui = &mut a.features.ops.detail.docker;
+                                        ui.order = Some((mem, ui.order != Some((mem, true))));
+                                        ui.scroll = Default::default();
+                                        cx.notify()
+                                    },
+                                )
+                            })),
+                    )
+                })
+                .when(resource == Resource::Disk, |d| {
+                    d.child(div().px_3().py_2().text_color(fg_secondary()).child(
+                        "可回收是 Docker 估算的闲置空间。回收可能移除仍需保留的数据，本页仅查看。",
+                    ))
+                })
+                .when(
+                    matches!(
+                        resource,
+                        Resource::Compose
+                            | Resource::Disk
+                            | Resource::Volumes
+                            | Resource::Images
+                            | Resource::Networks
+                    ),
+                    |d| {
                         d.child(
                             div()
-                                .w(px(ACTION_WIDTH))
-                                .flex_none()
-                                .text_right()
-                                .pr_2()
-                                .child("操作"),
+                                .px_3()
+                                .py_1()
+                                .text_color(fg_secondary())
+                                .child("点击资源行查看关联容器、镜像、项目和存储卷（只读）"),
                         )
-                    }),
-            );
+                    },
+                )
+                .when_some(ui.relation.as_ref(), |d, (_, title, text)| {
+                    d.child(
+                        div()
+                            .p_2()
+                            .bg(inset_color())
+                            .child(line().justify_between().child(title.clone()).child(
+                                self.action("close-relations", "关闭", false, cx, |a, cx| {
+                                    a.features.ops.detail.docker.relation = None;
+                                    cx.notify()
+                                }),
+                            ))
+                            .child(
+                                div()
+                                    .id("docker-links")
+                                    .max_h(px(140.))
+                                    .overflow_y_scroll()
+                                    .text_size(px(13.))
+                                    .line_height(px(22.))
+                                    .child(text.clone()),
+                            ),
+                    )
+                })
+                .child(
+                    table_line()
+                        .h(px(32.))
+                        .bg(inset_color())
+                        .border_b_1()
+                        .border_color(border())
+                        .text_color(fg_muted())
+                        .child(cell().child(columns[0]))
+                        .when(wide, |d| d.child(cell().child(columns[1])))
+                        .child(status_cell(containers, wide).child(columns[2]))
+                        .when(containers, |d| {
+                            d.child(
+                                div()
+                                    .w(px(ACTION_WIDTH))
+                                    .flex_none()
+                                    .text_right()
+                                    .pr_2()
+                                    .child("操作"),
+                            )
+                        }),
+                );
         if count == 0 {
             let message = if ui.pending.is_some() {
                 "正在读取资源…".to_string()
@@ -990,7 +1138,7 @@ impl GxboardApp {
                     .disabled(ui.pending.is_some())
                     .on_click(cx.listener(|a, _, _, cx| a.docker_refresh(cx))),
             );
-        let tabs = crate::app::tabs(
+        let tabs = crate::app::section_tabs(
             "docker-presets",
             ui.resource.index(),
             TABS.iter().map(|&(resource, title, icon)| {
@@ -1015,7 +1163,6 @@ impl GxboardApp {
                 }
             },
         )
-        .pill()
         .menu(true);
         let mut body = div()
             .flex()
@@ -1162,8 +1309,8 @@ fn console(id: String, text: &str, pending: bool, failed: bool) -> AnyElement {
         .overflow_scroll()
         .p_3()
         .font_family(MONO)
-        .text_size(px(12.))
-        .line_height(px(20.))
+        .text_size(px(14.))
+        .line_height(px(23.))
         .text_color(if failed { tone(2) } else { fg_color() })
         .child(content.to_owned())
         .into_any_element()

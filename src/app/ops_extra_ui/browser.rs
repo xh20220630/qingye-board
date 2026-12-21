@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(in crate::app) struct Browser {
+    pending_path: Option<String>,
+    failed_path: Option<String>,
     path: String,
     entries: Vec<Entry>,
     folders: BTreeMap<String, Vec<String>>,
@@ -186,7 +188,10 @@ impl GxboardApp {
         ops.sftp_running = true;
         ops.browser.error = None;
         let generation = ops.file_generation;
-        ops.sftp_status = "正在读取目录…".into();
+        ops.browser.selected = None;
+        ops.browser.pending_path = Some(path.clone());
+        ops.browser.failed_path = None;
+        ops.sftp_status = format!("正在读取 {path} …");
         ops.transfer_confirmation = None;
         cx.notify();
         let job = cx.background_spawn(async move {
@@ -207,6 +212,7 @@ impl GxboardApp {
                     && ops.selected_ssh.as_ref() == Some(&id)
                     && ops.detail.sessions.contains(&id)
                 {
+                    let requested = ops.browser.pending_path.take();
                     match result {
                         Ok((path, entries)) => {
                             if ops.browser.path != path {
@@ -218,6 +224,7 @@ impl GxboardApp {
                         }
                         Err(e) => {
                             ops.browser.error = Some(e);
+                            ops.browser.failed_path = requested;
                             ops.sftp_status = "读取目录失败".into();
                         }
                     }
@@ -915,7 +922,8 @@ impl GxboardApp {
             b.width
         } else {
             window.viewport_size().width.as_f32()
-                - self.rail_width(window) - self.dock_width(window)
+                - self.rail_width(window)
+                - self.dock_width(window)
                 - ops.detail.width.max(220.)
         };
         let tree = b.tree_visible.unwrap_or(width >= 500.) && width >= 410.;
@@ -1067,6 +1075,64 @@ impl GxboardApp {
                         .child(label(ops.sftp_status.clone()))
                         .when(dirty, |d| d.child("未保存"))
                         .child("UTF-8"),
+                )
+                .into_any_element();
+        }
+        if let Some(path) = &b.pending_path {
+            return root
+                .child(self.file_nav(cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(gpui_component::spinner::Spinner::new())
+                        .child(
+                            div()
+                                .text_color(fg_color())
+                                .font_weight(WEIGHT_SEMIBOLD)
+                                .text_size(px(15.))
+                                .child("正在读取远程目录…"),
+                        )
+                        .child(
+                            div()
+                                .font_family(MONO)
+                                .text_size(px(14.))
+                                .child(path.clone()),
+                        ),
+                )
+                .into_any_element();
+        }
+        if let Some(path) = &b.failed_path {
+            let target = path.clone();
+            let previous = b.path.clone();
+            return root
+                .child(self.file_nav(cx))
+                .child(
+                    crate::app::feedback::notice(true, "目录加载失败", path.clone())
+                        .child(self.action("retry-remote", "重试", true, cx, move |a, cx| {
+                            a.browse(target.clone(), cx)
+                        }))
+                        .when(!previous.is_empty(), |d| {
+                            d.child(self.action(
+                                "back-remote",
+                                "返回原目录",
+                                false,
+                                cx,
+                                move |a, cx| a.browse(previous.clone(), cx),
+                            ))
+                        }),
+                )
+                .child(
+                    div()
+                        .id("browse-error")
+                        .overflow_y_scroll()
+                        .p_3()
+                        .text_color(danger_text())
+                        .child(b.error.clone().unwrap_or_default()),
                 )
                 .into_any_element();
         }

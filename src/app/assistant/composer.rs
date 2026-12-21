@@ -150,7 +150,7 @@ impl GxboardApp {
                 for r in self.assistant_resources(i) {
                     let mut related = vec![];
                     if r.kind == "database" && self.features.db.selected.as_ref() == Some(&r.id) {
-                        if !self.features.db.result_columns.is_empty() {
+                        if !self.stale_rows() && !self.features.db.result_columns.is_empty() {
                             related.push(r.clone().child("选取结果", "当前查询"))
                         }
                         related.push(r.clone().child("SQL 选区", "选中片段"));
@@ -368,9 +368,9 @@ impl GxboardApp {
                     .bg(inset_color())
                     .text_color(fg_secondary())
                     .text_size(px(11.))
-                    .tooltip("当前页面 · 点击取消自动引用")
+                    .tooltip(format!("{label} · 点击取消自动引用"))
                     .child(kit_icon(icon, 13., fg_secondary()))
-                    .child(clip(&label, 26))
+                    .child(div().max_w(px(205.)).truncate().child(label))
                     .child(kit_icon("x", 11., fg_muted()))
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.features.assistant.hint_off = true;
@@ -399,7 +399,7 @@ impl GxboardApp {
                     .text_size(px(11.))
                     .tooltip(r.display())
                     .child(kit_icon(ICONS[r.page], 13., accent_color()))
-                    .child(clip(&r.label, 16))
+                    .child(div().max_w(px(134.)).truncate().child(r.label.clone()))
                     .child(kit_icon("x", 11., accent_color()))
                     .on_click(cx.listener(move |a, _, _, cx| {
                         a.features.assistant.refs.remove(i);
@@ -408,8 +408,10 @@ impl GxboardApp {
             )
         }
         let configured = self.state.settings.ai_configured;
-        let model = if configured {
-            clip(&self.state.settings.ai_model, 14)
+        let model = if let Some(agent) = crate::app::acp::agent(&self.state.settings.ai_acp) {
+            format!("ACP · {}", agent.name)
+        } else if configured {
+            self.state.settings.ai_model.clone()
         } else {
             "选择模型".into()
         };
@@ -457,7 +459,8 @@ impl GxboardApp {
                     .px(px(5.))
                     .text_size(px(11.))
                     .min_w_0()
-                    .tooltip("模型设置与工具调用检测")
+                    .max_w(px(180.))
+                    .tooltip(format!("{model} · 模型设置与工具调用检测"))
                     .child(div().min_w_0().truncate().child(model))
                     .child(kit_icon("chevron-down", 12., fg_muted()))
                     .on_click(cx.listener(|app, _, _, cx| app.open_ai_settings(cx))),
@@ -470,7 +473,11 @@ impl GxboardApp {
                     .text_size(px(12.))
                     .tooltip("操作权限")
                     .child(kit_icon("shield-check", 14., fg_secondary()))
-                    .child(self.state.assistant.mode.label())
+                    .child(if self.state.settings.ai_acp.is_empty() {
+                        self.state.assistant.mode.label()
+                    } else {
+                        "本地命令权限"
+                    })
                     .on_click(cx.listener(|app, _, _, cx| app.assistant_menu("permissions", cx))),
             )
             .child(send);

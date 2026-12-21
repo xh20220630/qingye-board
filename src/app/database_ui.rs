@@ -13,8 +13,11 @@ use crate::theme::*;
 use super::state::InputId;
 use super::{GxboardApp, welcome_glow};
 
+mod completion;
 pub(super) mod endpoint;
 mod queries;
+pub(super) use completion::SqlProvider;
+use gpui_component::menu::ContextMenuExt;
 pub(super) use queries::Queries;
 pub(super) mod windows_db;
 mod wizard;
@@ -111,6 +114,21 @@ pub(super) fn engine_icon(kind: &str, size: f32) -> AnyElement {
 }
 
 fn test_profile(profile: &DbProfile) -> Result<String, String> {
+    if profile.kind == "sqlite" {
+        return Connection::open_with_flags(
+            &profile.path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .and_then(|conn| {
+            conn.query_row(
+                "SELECT sqlite_version(), count(*) FROM sqlite_schema",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+        })
+        .map(|v| format!("SQLite {v} 连接成功"))
+        .map_err(|e| format!("SQLite 打开失败：{e}"));
+    }
     if matches!(profile.kind.as_str(), "sqlserver" | "oracle") {
         let query = if profile.kind == "oracle" {
             "SELECT 1 FROM dual"
@@ -180,6 +198,9 @@ impl GxboardApp {
             } else {
                 rgb(0xd1d5db)
             };
+            let owner = cx.weak_entity();
+            let menu_id = id.clone();
+            let redis = profile.kind == "redis";
             let item = div()
                 .id(format!("db-profile-{id}"))
                 .flex()
@@ -282,7 +303,75 @@ impl GxboardApp {
                                 .child(address),
                         ),
                 );
-            rows.push(item.into_any_element());
+            rows.push(
+                item.context_menu(move |m, _, _| {
+                    use super::menus::command;
+                    let open = menu_id.clone();
+                    let edit = menu_id.clone();
+                    let test = menu_id.clone();
+                    let remove = menu_id.clone();
+                    m.min_w(px(186.))
+                        .item(command(
+                            &owner,
+                            "database",
+                            if active {
+                                "刷新对象树"
+                            } else {
+                                "打开连接"
+                            },
+                            move |a, cx| {
+                                if a.features.db.selected.as_ref() != Some(&open) {
+                                    a.db_select(&open, cx)
+                                } else if redis {
+                                    a.redis_load(cx)
+                                } else {
+                                    a.db_load_tables(cx)
+                                }
+                            },
+                        ))
+                        .when(!redis, |m| {
+                            let query = menu_id.clone();
+                            m.item(command(
+                                &owner,
+                                "file-code",
+                                "新建查询",
+                                move |a, cx| {
+                                    if a.features.db.selected.as_ref() == Some(&query) {
+                                        a.new_query_tab(cx)
+                                    } else {
+                                        a.open_database(&query, true, cx)
+                                    }
+                                },
+                            ))
+                        })
+                        .separator()
+                        .item(command(&owner, "plug", "测试连接", move |a, cx| {
+                            if let Some(p) =
+                                a.state.databases.iter().find(|p| p.id == test).cloned()
+                            {
+                                a.set_toast(format!("正在测试 {}", p.name), cx);
+                                let job = cx.background_spawn(async move { test_profile(&p) });
+                                cx.spawn(async move |this, cx| {
+                                    let msg = job.await.unwrap_or_else(|e| e);
+                                    let _ = this.update(cx, |a, cx| a.set_toast(msg, cx));
+                                })
+                                .detach()
+                            }
+                        }))
+                        .item(command(&owner, "pencil", "编辑连接", move |a, cx| {
+                            if let Some(p) =
+                                a.state.databases.iter().find(|p| p.id == edit).cloned()
+                            {
+                                a.edit_db_draft(&p, cx)
+                            }
+                        }))
+                        .separator()
+                        .item(command(&owner, "trash", "删除连接", move |a, _| {
+                            a.features.home.connection_info = Some((remove.clone(), true))
+                        }))
+                })
+                .into_any_element(),
+            );
             visible += 1;
             if active && profile.kind != "redis" && !db.wizard.collapsed {
                 rows.push(self.schema_tree(&filter, !profile_match, cx));
@@ -329,7 +418,7 @@ impl GxboardApp {
             )
         }
         div()
-            .w(px(232.))
+            .w(px(248.))
             .min_w(px(180.))
             .h_full()
             .flex_none()
@@ -570,6 +659,11 @@ impl GxboardApp {
             .filter(|table| !filter_results || self.table_matches(table, query))
             .map(|table| {
                 let table_name = table.clone();
+                let target = table.clone();
+                let owner = cx.weak_entity();
+                let relational = self
+                    .selected_db_profile()
+                    .is_some_and(|p| p.kind != "mongodb");
                 let node = div()
                     .id(format!("db-table-{table}"))
                     .w_full()
@@ -589,7 +683,7 @@ impl GxboardApp {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.db_select_table(&table_name, cx);
                     }))
-                    .child(icon("layers", 13.0, fg_muted()))
+                    .child(super::kit_icon("table-2", 14.0, fg_muted()))
                     .child(
                         div()
                             .flex_1()
@@ -618,6 +712,28 @@ impl GxboardApp {
                                 )
                             }),
                     )
+                    .context_menu(move |m, _, _| {
+                        use super::menus::command;
+                        let browse = target.clone();
+                        let copy = target.clone();
+                        let design = target.clone();
+                        m.item(command(&owner, "table-2", "浏览数据", move |a, cx| {
+                            a.db_select_table(&browse, cx)
+                        }))
+                        .when(relational, |m| {
+                            m.item(command(&owner, "pencil", "设计表", move |a, cx| {
+                                a.design_existing_table(&design, cx)
+                            }))
+                        })
+                        .item(command(
+                            &owner,
+                            "copy",
+                            "复制名称",
+                            move |_, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
+                            },
+                        ))
+                    })
                     .into_any_element();
                 let metadata = self.features.db.wizard.columns.get(table);
                 div()
@@ -682,7 +798,7 @@ impl GxboardApp {
                             .text_size(px(12.0))
                             .font_weight(WEIGHT_SEMIBOLD)
                             .text_color(fg_secondary())
-                            .child("表 / 视图"),
+                            .child(format!("表 / 视图 · {}", table_rows.len())),
                     )
                     .child(
                         crate::app::command_button("db-refresh-tables", false)
@@ -712,176 +828,255 @@ impl GxboardApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_sqlite = profile.kind == "sqlite";
-        let profile_id = profile.id.clone();
-        let result_message = if self.features.db.message.is_empty() {
-            None
-        } else {
-            Some(
+        let sql = profile.kind != "mongodb";
+        let result_message = self.result_status(cx);
+        let result_area: AnyElement =
+            if self.features.db.panel.view != 0 || self.features.db.panel.preview.is_some() {
+                div().into_any_element()
+            } else if self.features.db.result_columns.is_empty() {
                 div()
-                    .text_size(px(12.0))
-                    .text_color(if self.features.db.message_ok {
-                        success_text_color()
-                    } else {
-                        rgb(0xb91c1c)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .w_full()
+                    .items_center()
+                    .pt(px(9.))
+                    .when(self.features.db.message.is_empty(), |s| {
+                        s.child(super::studio::illustration(1).w(px(126.)).h(px(79.)))
                     })
-                    .child(self.features.db.message.clone())
-                    .into_any_element(),
-            )
-        };
-
-        let result_area: AnyElement = if self.features.db.result_columns.is_empty() {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .w_full()
-                .items_center()
-                .pt(px(9.))
-                .child(super::studio::illustration(1).w(px(126.)).h(px(79.)))
-                .when_some(result_message, |s, message| s.child(message))
-                .when(self.features.db.message.is_empty(), |s| {
-                    s.child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(fg_muted())
-                            .child("执行一条 SQL 后，结果会显示在这里。"),
-                    )
-                })
-                .into_any_element()
-        } else {
-            let columns = self
-                .features
-                .db
-                .result_columns
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
+                    .when_some(result_message, |s, message| s.child(message))
+                    .when(self.features.db.message.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(fg_muted())
+                                .child("执行一条 SQL 后，结果会显示在这里。"),
+                        )
+                    })
+                    .into_any_element()
+            } else {
+                let db = &self.features.db;
+                let widths = db
+                    .result_columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| {
+                        let size = db
+                            .result_rows
+                            .iter()
+                            .take(32)
+                            .filter_map(|row| row.get(i))
+                            .map(|v| {
+                                v.chars()
+                                    .take(32)
+                                    .map(|c| if c.is_ascii() { 8 } else { 14 })
+                                    .sum::<usize>()
+                            })
+                            .max()
+                            .unwrap_or(0);
+                        (size.max(name.chars().count() * 11 + 20) + 20).clamp(82, 280) as f32
+                    })
+                    .collect::<Vec<_>>();
+                let total = widths.iter().sum::<f32>() + 52.;
+                let gutter = |text: String| {
                     div()
-                        .min_w(px(150.))
-                        .flex_1()
-                        .px(px(7.0))
-                        .py(px(9.0))
+                        .flex_none()
+                        .w(px(52.))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .pr_2()
                         .bg(inset_color())
                         .border_b_1()
-                        .border_color(border())
-                        .text_size(px(13.0))
-                        .font_weight(WEIGHT_SEMIBOLD)
-                        .text_color(fg_secondary())
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .id(("column", i))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(picked_color()))
-                        .active(|s| s.opacity(0.72))
-                        .on_click(cx.listener(move |a, _, _, cx| a.sort_results(i, cx)))
-                        .child(format!(
-                            "{}  {}",
-                            name,
-                            match self.features.panes.sort {
-                                Some((idx, desc)) if idx == i =>
-                                    if desc {
-                                        "↓"
-                                    } else {
-                                        "↑"
-                                    },
-                                _ => "↕",
-                            }
-                        ))
-                        .into_any_element()
-                })
-                .collect::<Vec<_>>();
-            let offset = self.features.db.page * 100;
-            let editable = self.features.db.browsed
-                && matches!(
-                    profile.kind.as_str(),
-                    "sqlite" | "mysql" | "mariadb" | "postgres" | "sqlserver" | "oracle"
-                );
-            let rows = self
-                .features
-                .db
-                .result_rows
-                .iter()
-                .enumerate()
-                .skip(offset)
-                .take(100)
-                .map(|(r, row)| {
-                    let cells = row
-                        .iter()
-                        .enumerate()
-                        .map(|(col, cell)| {
-                            let staged = self.features.db.pending.get(&(r, col));
-                            let cell = staged.unwrap_or(cell);
-                            let text = if cell.chars().count() > 60 {
-                                format!("{}…", cell.chars().take(60).collect::<String>())
-                            } else {
-                                cell.clone()
-                            };
-                            div()
-                                .min_w(px(150.))
-                                .flex_1()
-                                .px(px(7.0))
-                                .py(px(7.0))
-                                .border_b_1()
-                                .border_color(border_soft())
-                                .text_size(px(13.0))
-                                .font_family(MONO)
-                                .text_color(fg_color())
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .id(format!("cell-{r}-{col}"))
-                                .when(staged.is_some(), |s| {
-                                    s.bg(primary_soft())
-                                        .text_color(accent_color())
-                                        .font_weight(WEIGHT_SEMIBOLD)
-                                })
-                                .cursor_pointer()
-                                .hover(|s| s.bg(primary_soft()))
-                                .on_click(cx.listener(move |app, _, _, cx| {
-                                    app.select_cell(r, col, editable, cx)
-                                }))
-                                .child(text)
-                                .into_any_element()
-                        })
-                        .collect::<Vec<_>>();
-                    div()
-                        .flex()
-                        .w_full()
-                        .min_w(px(self.features.db.result_columns.len() as f32 * 150.))
-                        .children(cells)
-                        .into_any_element()
-                })
-                .collect::<Vec<_>>();
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.0))
-                .w_full()
-                .when_some(result_message, |s, message| s.child(message))
-                .child(self.db_pager(editable, cx))
-                .child(
-                    div()
-                        .id("db-result-scroll-x")
-                        .w_full()
-                        .overflow_x_scroll()
-                        .flex()
-                        .flex_col()
-                        .border_1()
+                        .border_r_1()
                         .border_color(border_soft())
-                        .rounded(px(6.0))
-                        .bg(surface_color())
-                        .child(
-                            div()
-                                .flex()
-                                .min_w(px(self.features.db.result_columns.len() as f32 * 150.))
-                                .children(columns),
-                        )
-                        .children(rows),
-                )
-                .into_any_element()
-        };
-
+                        .text_size(px(11.))
+                        .font_family(MONO)
+                        .text_color(fg_muted())
+                        .child(text)
+                };
+                let columns = self
+                    .features
+                    .db
+                    .result_columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| {
+                        div()
+                            .min_w(px(widths[i]))
+                            .flex_1()
+                            .px(px(7.0))
+                            .py(px(9.0))
+                            .bg(inset_color())
+                            .border_b_1()
+                            .border_color(border())
+                            .text_size(px(13.0))
+                            .font_weight(WEIGHT_SEMIBOLD)
+                            .text_color(fg_secondary())
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .id(("column", i))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(picked_color()))
+                            .active(|s| s.opacity(0.72))
+                            .on_click(cx.listener(move |a, _, _, cx| a.sort_results(i, cx)))
+                            .child(format!(
+                                "{}  {}",
+                                name,
+                                match self.features.panes.sort {
+                                    Some((idx, desc)) if idx == i =>
+                                        if desc {
+                                            "↓"
+                                        } else {
+                                            "↑"
+                                        },
+                                    _ => "↕",
+                                }
+                            ))
+                            .into_any_element()
+                    })
+                    .collect::<Vec<_>>();
+                let offset = self.features.db.page * 100;
+                let editable = self.features.db.browsed
+                    && !self.stale_rows()
+                    && matches!(
+                        profile.kind.as_str(),
+                        "sqlite" | "mysql" | "mariadb" | "postgres" | "sqlserver" | "oracle"
+                    );
+                let rows = self
+                    .features
+                    .db
+                    .result_rows
+                    .iter()
+                    .enumerate()
+                    .skip(offset)
+                    .take(100)
+                    .map(|(r, row)| {
+                        let cells = row
+                            .iter()
+                            .enumerate()
+                            .map(|(col, cell)| {
+                                let staged = self.features.db.pending.get(&(r, col));
+                                let cell = staged.unwrap_or(cell);
+                                let text = if cell.chars().count() > 60 {
+                                    format!("{}…", cell.chars().take(60).collect::<String>())
+                                } else {
+                                    cell.clone()
+                                };
+                                div()
+                                    .min_w(px(widths[col]))
+                                    .flex_1()
+                                    .px(px(7.0))
+                                    .py(px(7.0))
+                                    .border_b_1()
+                                    .border_color(border_soft())
+                                    .text_size(px(13.0))
+                                    .font_family(MONO)
+                                    .text_color(fg_color())
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .id(format!("cell-{r}-{col}"))
+                                    .when(db.edit == Some((r, col)), |s| {
+                                        s.bg(picked_color()).border_1().border_color(accent_color())
+                                    })
+                                    .when(staged.is_some(), |s| {
+                                        s.bg(primary_soft())
+                                            .text_color(accent_color())
+                                            .font_weight(WEIGHT_SEMIBOLD)
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(primary_soft()))
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.select_cell(r, col, editable, cx)
+                                    }))
+                                    .child(text)
+                                    .into_any_element()
+                            })
+                            .collect::<Vec<_>>();
+                        div()
+                            .flex()
+                            .w_full()
+                            .flex_none()
+                            .min_w(px(total))
+                            .when(r % 2 == 1, |s| s.bg(inset_color()))
+                            .hover(|s| s.bg(primary_soft()))
+                            .child(gutter((r + 1).to_string()))
+                            .children(cells)
+                            .into_any_element()
+                    })
+                    .collect::<Vec<_>>();
+                use gpui_component::scroll::Scrollbar;
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_none()
+                            .px_2()
+                            .py_1()
+                            .when_some(result_message, |s, m| s.child(m))
+                            .child(self.db_pager(editable, cx)),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("db-result-scroll-x")
+                                    .size_full()
+                                    .overflow_x_scroll()
+                                    .restrict_scroll_to_axis()
+                                    .track_scroll(&db.grid_x)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_w(px(total))
+                                            .h_full()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_none()
+                                                    .w_full()
+                                                    .child(gutter("#".into()))
+                                                    .children(columns),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("db-grid-body")
+                                                    .flex_1()
+                                                    .min_h_0()
+                                                    .w_full()
+                                                    .overflow_y_scroll()
+                                                    .restrict_scroll_to_axis()
+                                                    .track_scroll(&db.grid_y)
+                                                    .pb_3()
+                                                    .children(rows),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top(px(38.))
+                                    .bottom(px(10.))
+                                    .left_0()
+                                    .right_0()
+                                    .child(Scrollbar::vertical(&db.grid_y)),
+                            )
+                            .child(Scrollbar::horizontal(&db.grid_x)),
+                    )
+                    .into_any_element()
+            };
         use super::studio::mini;
         let panes = &self.features.panes;
         let db = &self.features.db;
@@ -893,7 +1088,9 @@ impl GxboardApp {
             .items_center()
             .flex_none()
             .gap(px(7.))
-            .h(px(47.))
+            .h(px(42.))
+            .border_b_1()
+            .border_color(border_soft())
             .px(px(12.))
             .child(
                 self.action(
@@ -908,17 +1105,17 @@ impl GxboardApp {
                     Self::db_run_sql,
                 )
                 .h(px(31.))
-                .rounded(px(8.))
+                .rounded(px(5.))
                 .child(super::kit_icon("play", 13., on_accent())),
             )
             .when(!db.busy, |s| {
                 s.child(
-                    self.action("save-query", "保存", false, cx, Self::save_query)
-                        .h(px(30.)),
+                    mini("save-query", "save", "保存查询")
+                        .on_click(cx.listener(|a, _, _, cx| a.save_query(cx))),
                 )
                 .child(
-                    self.action("format-query", "格式化", false, cx, Self::format_query)
-                        .h(px(30.)),
+                    mini("format-query", "align-left", "格式化 SQL")
+                        .on_click(cx.listener(|a, _, _, cx| a.format_query(cx))),
                 )
                 .child(self.db_actions(profile, cx))
             })
@@ -926,24 +1123,54 @@ impl GxboardApp {
                 s.child(self.db_actions(profile, cx))
             })
             .child(div().flex_1())
-            .child(
-                mini("db-refresh", "refresh-cw", "刷新对象树")
-                    .on_click(cx.listener(|a, _, _, cx| a.db_load_tables(cx))),
-            )
-            .child(
-                mini("db-test", "plug", "测试连接")
-                    .on_click(cx.listener(|a, _, _, cx| a.db_test_selected(cx))),
-            )
-            .child(
-                mini("db-edit", "pencil", "编辑连接")
-                    .on_click(cx.listener(|a, _, _, cx| a.db_edit_selected(cx))),
-            )
-            .child(mini("db-remove", "trash", "删除连接").on_click(cx.listener(
-                move |a, _, _, cx| {
-                    a.features.home.connection_info = Some((profile_id.clone(), true));
-                    cx.notify();
-                },
-            )));
+            .when(sql, |s| {
+                s.child(
+                    self.action("ai-query", "生成 SQL", db.ai_prompt, cx, |a, cx| {
+                        a.features.db.ai_prompt = !a.features.db.ai_prompt;
+                        if a.features.db.ai_prompt {
+                            a.features.active_input = Some(InputId::DbPrompt)
+                        }
+                        cx.notify()
+                    })
+                    .child(super::kit_icon(
+                        "sparkles",
+                        14.,
+                        if db.ai_prompt {
+                            on_accent()
+                        } else {
+                            fg_secondary()
+                        },
+                    )),
+                )
+                .child(
+                    self.action(
+                        "ai-inline",
+                        if db.inline_sql {
+                            "Tab 补全已开"
+                        } else {
+                            "AI Tab"
+                        },
+                        db.inline_sql,
+                        cx,
+                        |a, cx| {
+                            if !a.state.settings.ai_acp.is_empty() {
+                                a.set_toast("Tab 补全需要 API 模式，ACP 可使用生成和修复", cx);
+                                return;
+                            }
+                            if !a.features.db.inline_sql
+                                && !a.state.settings.ai_configured
+                                && a.state.settings.ai_api_key.trim().is_empty()
+                            {
+                                a.set_toast("请先配置 AI 模型", cx);
+                                return;
+                            }
+                            a.features.db.inline_sql = !a.features.db.inline_sql;
+                            cx.notify()
+                        },
+                    )
+                    .tooltip("开启后，输入暂停时将 SQL 和表字段名发送给当前模型，按 Tab 采纳"),
+                )
+            });
         let tabs = div()
             .flex()
             .items_center()
@@ -1007,6 +1234,28 @@ impl GxboardApp {
                     .child(self.splitter(false, h, cx))
             })
             .child(tabs)
+            .when(self.stale_rows() && db.panel.view < 2, |s| {
+                s.child(
+                    super::feedback::notice(
+                        false,
+                        "结果已过期",
+                        format!(
+                            "编辑器内容已变化。下方仍是 {} 的执行结果。",
+                            db.source
+                                .as_ref()
+                                .map(|s| s.time.as_str())
+                                .unwrap_or("上一次")
+                        ),
+                    )
+                    .child(self.action(
+                        "rerun-query",
+                        "重新运行",
+                        true,
+                        cx,
+                        Self::db_run_sql,
+                    )),
+                )
+            })
             .child(
                 div()
                     .id("db-result-scroll-y")
@@ -1015,8 +1264,18 @@ impl GxboardApp {
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
-                    .p(px(12.))
-                    .overflow_y_scroll()
+                    .when(
+                        db.panel.view == 0
+                            && db.panel.preview.is_none()
+                            && !db.result_columns.is_empty(),
+                        |s| s.overflow_hidden(),
+                    )
+                    .when(
+                        db.panel.view != 0
+                            || db.panel.preview.is_some()
+                            || db.result_columns.is_empty(),
+                        |s| s.p(px(12.)).overflow_y_scroll(),
+                    )
                     .child(self.result_panel(result_area, cx))
                     .with_animation(
                         format!("results-view-{}", db.panel.view),
@@ -1056,6 +1315,10 @@ impl GxboardApp {
         db.wizard.highlight = None;
         db.wizard.collapsed = false;
         db.wizard.columns.clear();
+        db.inline_sql = false;
+        self.features.forms.db_history.clear();
+        db.ai_prompt = false;
+        self.features.forms.db_prompt.clear();
         db.wizard.confirm = None;
         db.generation += 1;
         db.busy = false;
@@ -1067,6 +1330,9 @@ impl GxboardApp {
         self.features.db.adding = false;
         self.features.db.message.clear();
         self.features.db.tables.clear();
+        self.features.db.source = None;
+        self.features.db.panel.preview = None;
+        self.features.db.panel.details = false;
         self.features.db.result_columns.clear();
         self.features.db.result_rows.clear();
         let kind = self
@@ -1124,6 +1390,9 @@ impl GxboardApp {
             self.features.db.busy = false;
             self.features.db.selected = None;
             self.features.db.tables.clear();
+            self.features.db.source = None;
+            self.features.db.panel.preview = None;
+            self.features.db.panel.details = false;
             self.features.db.result_columns.clear();
             self.features.db.result_rows.clear();
         }
@@ -1136,27 +1405,12 @@ impl GxboardApp {
         let Some(profile) = self.selected_db_profile().cloned() else {
             return;
         };
-        if profile.kind == "sqlite" {
-            let (ok, message) = match Connection::open(&profile.path) {
-                Ok(conn) => match conn
-                    .query_row("SELECT sqlite_version()", [], |row| row.get::<_, String>(0))
-                {
-                    Ok(version) => (true, format!("SQLite {version} 连接成功")),
-                    Err(error) => (false, format!("SQLite 打开失败：{error}")),
-                },
-                Err(error) => (false, format!("SQLite 打开失败：{error}")),
-            };
-            self.features.db.message = message;
-            self.features.db.message_ok = ok;
-        } else {
-            self.run_db_task(
-                "正在测试连接",
-                cx,
-                move || test_profile(&profile),
-                |app, message, _| app.features.db.message = message,
-            );
-        }
-        cx.notify();
+        self.run_db_task(
+            "正在测试连接",
+            cx,
+            move || test_profile(&profile),
+            |app, message, _| app.features.db.message = message,
+        );
     }
 
     pub(super) fn db_load_tables(&mut self, cx: &mut Context<Self>) {
@@ -1251,7 +1505,10 @@ impl GxboardApp {
     }
 
     pub(super) fn db_run_sql(&mut self, cx: &mut Context<Self>) {
-        if self.features.db.busy || self.request_sql_confirmation(false, cx) {
+        if self.features.db.busy
+            || self.prompt_if_natural(cx)
+            || self.request_sql_confirmation(false, cx)
+        {
             return;
         }
         self.execute_current_query(self.selected_query(cx), cx)
@@ -1275,6 +1532,9 @@ impl GxboardApp {
             return;
         }
         self.features.db.message.clear();
+        self.features.db.source = None;
+        self.features.db.panel.preview = None;
+        self.features.db.panel.details = false;
         self.features.db.result_columns.clear();
         self.features.db.result_rows.clear();
         self.features.db.edit = None;
@@ -1282,6 +1542,27 @@ impl GxboardApp {
         self.features.db.page = 0;
         self.features.panes.sort = None;
         self.record_query(&sql);
+        let editor = self.features.forms.db_sql.clone();
+        let start = self
+            .features
+            .db
+            .editor
+            .borrow()
+            .as_ref()
+            .and_then(|e| e.upgrade())
+            .and_then(|e| {
+                let range = e.read(cx).selected_range();
+                let raw = editor.get(range.clone())?;
+                (raw.trim() == sql).then(|| range.start + raw.len() - raw.trim_start().len())
+            })
+            .unwrap_or_else(|| editor.find(&sql).unwrap_or(0));
+        self.features.db.source = Some(super::insights::Source {
+            sql: sql.clone(),
+            editor,
+            start,
+            name: format!("{} ({})", profile.name, profile.kind),
+            time: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        });
         let started = std::time::Instant::now();
         let cancel = super::db_export::Cancel::default();
         if profile.kind == "sqlite" {

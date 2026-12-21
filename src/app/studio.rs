@@ -1,5 +1,6 @@
 use super::{state::InputId, *};
 use chrono::{Datelike, Timelike};
+use gpui_component::dialog::{Dialog, DialogFooter};
 use gpui_component::tooltip::Tooltip;
 use std::sync::{Arc, OnceLock};
 
@@ -37,28 +38,13 @@ pub(super) fn glyph(size: f32) -> impl IntoElement + use<> {
         .size(px(size))
         .flex_none()
 }
-fn section_title(s: &'static str) -> Div {
-    div()
-        .text_color(fg_color())
-        .font_weight(WEIGHT_SEMIBOLD)
-        .text_size(px(16.))
-        .child(s)
-}
 fn stack() -> Div {
     div().flex().flex_col().min_w(px(0.))
 }
 fn row() -> Div {
     div().flex().items_center().min_w(px(0.))
 }
-fn sheet() -> Div {
-    stack()
-        .bg(surface_color())
-        .rounded(px(16.))
-        .border_1()
-        .border_color(border())
-        .p(px(20.))
-        .min_h(px(0.))
-}
+
 #[derive(Default)]
 struct Slide {
     value: f32,
@@ -172,13 +158,35 @@ impl GxboardApp {
     }
     pub(super) fn update_motion(&mut self, window: &Window, cx: &App) -> usize {
         let page = self.page_index();
+        let top = self.state.settings.layout != "side";
+        self.features.panes.short =
+            window.viewport_size().height.as_f32() < if top { 742. } else { 700. };
+        let space = window.viewport_size().width.as_f32()
+            - self.rail_width(window)
+            - self.dock_width(window);
+        if let Some(previous) = self.features.panes.compact.replace(space < 790.) {
+            if previous != (space < 790.) {
+                let p = &mut self.features.panes;
+                if previous {
+                    p.api_hidden = p.saved.0;
+                    p.db_hidden = p.saved.1;
+                    self.features.notes.collapsed = p.saved.2;
+                } else {
+                    p.saved = (p.api_hidden, p.db_hidden, self.features.notes.collapsed);
+                    p.api_hidden = true;
+                    p.db_hidden = true;
+                    self.features.notes.collapsed = true;
+                }
+            }
+        } else if space < 790. {
+            self.features.panes.api_hidden = true;
+            self.features.panes.db_hidden = true;
+            self.features.notes.collapsed = true
+        }
         let motion = !self.state.settings.reduced_motion && !cx.reduce_motion();
         let width = if self.state.settings.layout != "side" {
             0.
-        } else if self.state.settings.collapsed
-            || window.viewport_size().width.as_f32() < 1160.
-            || self.docked() && window.viewport_size().width.as_f32() < 1440.
-        {
+        } else if self.state.settings.collapsed || window.viewport_size().width.as_f32() < 1000. {
             70.
         } else {
             226.
@@ -305,10 +313,10 @@ impl GxboardApp {
                     .gap(px(10.))
                     .flex_none()
                     .when(compact, |s| s.justify_center())
-                    .when(!compact, |s| s.pl(px(10.)).pr(px(12.)))
+                    .when(!compact && !top_compact, |s| s.pl(px(10.)).pr(px(12.)))
                     .window_control_area(WindowControlArea::Drag)
                     .child(glyph(31.))
-                    .when(!compact, |s| {
+                    .when(!compact && !top_compact, |s| {
                         s.child(
                             div()
                                 .text_size(px(22.))
@@ -335,18 +343,54 @@ impl GxboardApp {
                     .bg(picked_color()),
             );
         }
-        for (i, &(icon, name)) in PAGES.iter().enumerate().take(if side { 8 } else { 9 }) {
+        for (i, &(icon, name)) in PAGES.iter().enumerate().take(if side {
+            8
+        } else if top_compact {
+            5
+        } else {
+            9
+        }) {
             items = items.child(
-                rail_item(
-                    format!("workspace-{i}"),
-                    icon,
-                    name,
-                    i == active,
-                    compact || top_compact,
-                )
-                .when(!side && active == i, |s| s.bg(picked_color()))
-                .when(top_compact, |s| s.w(px(46.)))
-                .on_click(cx.listener(move |a, _, _, cx| a.visit_page(i, cx))),
+                rail_item(format!("workspace-{i}"), icon, name, i == active, compact)
+                    .when(!side && active == i, |s| {
+                        s.bg(primary_soft())
+                            .border_1()
+                            .border_color(primary_ring())
+                            .text_color(accent_color())
+                    })
+                    .when(top_compact, |s| s.px_2().gap_2())
+                    .on_click(cx.listener(move |a, _, _, cx| a.visit_page(i, cx))),
+            );
+        }
+        if top_compact {
+            use gpui_component::menu::DropdownMenu;
+            let owner = cx.weak_entity();
+            items = items.child(
+                super::command_button("workspace-more", false)
+                    .h(px(42.))
+                    .when(active >= 5, |s| {
+                        s.bg(primary_soft()).border_color(primary_ring())
+                    })
+                    .child(if active >= 5 {
+                        PAGES[active.min(8)].1
+                    } else {
+                        "更多"
+                    })
+                    .child(kit_icon("chevron-down", 14., fg_secondary()))
+                    .dropdown_menu(move |mut m, _, _| {
+                        for (i, &(icon, title)) in PAGES.iter().enumerate().skip(5) {
+                            if i == 8 {
+                                m = m.separator()
+                            }
+                            m = m.item(
+                                super::menus::command(&owner, icon, title, move |a, cx| {
+                                    a.visit_page(i, cx)
+                                })
+                                .checked(i == active),
+                            )
+                        }
+                        m
+                    }),
             );
         }
         nav = nav.child(items);
@@ -454,16 +498,6 @@ impl GxboardApp {
                 })
                 .on_click(cx.listener(|a, _, _, cx| a.profile(cx))),
         )
-        .when(self.nav_locked(), |s| {
-            s.child(
-                div()
-                    .id("nav-blocker")
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(rgba(0x11111130)),
-            )
-        })
         .into_any_element()
     }
 
@@ -473,7 +507,7 @@ impl GxboardApp {
     }
     pub(super) fn studio_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let side = self.state.settings.layout == "side";
-        let narrow = window.viewport_size().width.as_f32() < 1160.;
+        let narrow = window.viewport_size().width.as_f32() < 1000.;
         let terminal = self.features.studio.terminal_open;
         let dark = is_dark();
         let route = self.route;
@@ -532,11 +566,18 @@ impl GxboardApp {
             .child(
                 super::command_button("search-everywhere", false)
                     .accessibility_label("搜索命令或资源")
+                    .when(self.features.settings.guide == Some(2), |s| {
+                        s.border_2().border_color(accent_color())
+                    })
                     .h(px(34.))
                     .w(px(222.))
                     .bg(inset_color())
                     .rounded(px(9.))
-                    .border_color(transparent())
+                    .border_color(if self.features.settings.guide == Some(2) {
+                        accent_color()
+                    } else {
+                        transparent()
+                    })
                     .gap(px(8.))
                     .child(kit_icon("search", 15., fg_muted()))
                     .child(
@@ -554,7 +595,7 @@ impl GxboardApp {
                     .on_click(cx.listener(|a, _, _, cx| a.theme_toggle(cx))),
             )
             .child(
-                super::command_button("open-assistant", false)
+                super::command_button("open-assistant", self.features.settings.guide == Some(3))
                     .h(px(34.))
                     .child(kit_icon("sparkles", 16., accent_color()))
                     .child(match &self.features.assistant.task {
@@ -881,6 +922,9 @@ impl GxboardApp {
         let new = Button::new("home-new")
             .accessibility_label("新建")
             .primary()
+            .when(self.features.settings.guide == Some(0), |s| {
+                s.border_2().border_color(fg_color()).shadow_md()
+            })
             .h(px(37.))
             .rounded(px(9.))
             .px(px(13.))
@@ -944,7 +988,18 @@ impl GxboardApp {
                                 16.,
                                 tone(3),
                             ))
-                            .child(date),
+                            .child(date)
+                            .when(self.features.settings.guide.is_none(), |s| {
+                                s.child(
+                                    self.action("home-tour", "快速上手", false, cx, |a, cx| {
+                                        a.features.home.panel = false;
+                                        a.features.settings.guide = Some(0);
+                                        cx.notify()
+                                    })
+                                    .ghost()
+                                    .text_color(accent_color()),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -957,27 +1012,43 @@ impl GxboardApp {
                             .child(format!("{}，{}", greeting(hour), self.display_name())),
                     )
                     .child(
-                        row().gap(px(10.)).child(new).child(
-                            Button::new("home-open")
+                        row()
+                            .gap(px(10.))
+                            .child(new)
+                            .child(
+                                self.action(
+                                    "example-sql",
+                                    "SQL 练习场",
+                                    self.features.settings.guide == Some(1),
+                                    cx,
+                                    Self::sql_lab,
+                                )
                                 .h(px(37.))
-                                .rounded(px(9.))
-                                .px(px(14.))
-                                .child(kit_icon("folder-open", 16., fg_color()))
-                                .child("打开")
-                                .tooltip("打开本地 SQLite 文件")
-                                .on_click(cx.listener(|a, _, _, cx| a.pick_sqlite(cx))),
-                        ),
+                                .tooltip("使用本地示例库练习查询"),
+                            )
+                            .child(
+                                Button::new("home-open")
+                                    .h(px(37.))
+                                    .rounded(px(9.))
+                                    .px(px(14.))
+                                    .child(kit_icon("folder-open", 16., fg_color()))
+                                    .child("打开")
+                                    .tooltip("打开本地 SQLite 文件")
+                                    .on_click(cx.listener(|a, _, _, cx| a.pick_sqlite(cx))),
+                            ),
                     ),
             )
-            .child(
-                illustration(3)
-                    .w(relative(0.46))
-                    .max_w(px(454.))
-                    .h(px((hero * 0.9).min(228.)))
-                    .self_end()
-                    .mr(px(14.))
-                    .mb(px(5.)),
-            );
+            .when(!tiny, |s| {
+                s.child(
+                    illustration(3)
+                        .w(relative(0.46))
+                        .max_w(px(454.))
+                        .h(px((hero * 0.9).min(228.)))
+                        .self_end()
+                        .mr(px(14.))
+                        .mb(px(5.)),
+                )
+            });
         let tiles = row()
             .flex_none()
             .gap(px(if dense { 9. } else { 16. }))
@@ -1214,28 +1285,25 @@ impl GxboardApp {
         let header = row()
             .flex_none()
             .h(px(50.))
-            .gap(px(26.))
+            .gap(px(9.))
             .relative()
             .border_b_1()
             .border_color(border())
-            .child(
-                div().w(px(222.)).child(
-                    gpui_component::tab::TabBar::new("recent-tabs")
-                        .underline()
-                        .children(["最近使用", "我的收藏"])
-                        .selected_index(usize::from(studio.starred))
-                        .on_click(cx.listener(|a, i: &usize, _, cx| {
-                            a.features.studio.starred = *i == 1;
-                            cx.notify()
-                        })),
-                ),
-            )
+            .child(div().w(px(222.)).child(super::section_tabs(
+                "recent-tabs",
+                usize::from(studio.starred),
+                ["最近使用", "我的收藏"],
+                cx,
+                |a, i, _| {
+                    a.features.studio.starred = i == 1;
+                },
+            )))
             .child(div().flex_1())
             .child(
                 row()
                     .gap(px(5.))
                     .when(studio.searching, |s| {
-                        s.child(div().w(px(200.)).child(self.input_box(
+                        s.child(div().w(px(150.)).child(self.input_box(
                             InputId::HomeSearch,
                             "按名称或地址查找",
                             cx,
@@ -1259,7 +1327,14 @@ impl GxboardApp {
                         Button::new("resource-filter")
                             .ghost()
                             .child(kit_icon("list-filter", 17., fg_secondary()))
-                            .when(filter != 0, |b| b.child(types[filter]))
+                            .child(if filter == 0 {
+                                "全部类型"
+                            } else {
+                                types[filter]
+                            })
+                            .when(filter != 0, |b| {
+                                b.bg(primary_soft()).text_color(accent_color())
+                            })
                             .tooltip("按类型筛选")
                             .dropdown_menu_with_anchor(Anchor::TopRight, move |m, _, _| {
                                 super::menus::choices(
@@ -1533,7 +1608,18 @@ struct Entry {
 }
 impl GxboardApp {
     fn entries(&self) -> Vec<Entry> {
-        self.catalog_entries(&self.features.forms.palette)
+        let q = &self.features.forms.palette;
+        let mut items = self.catalog_entries(q);
+        items.retain(|e| !matches!(e.dest, Destination::Note(_)));
+        for d in self.documents(q) {
+            items.push(Entry {
+                label: format!("{}   ·   {}", d.title, d.snippet),
+                category: if d.draft { "笔记草稿" } else { "笔记" },
+                symbol: "notebook-pen",
+                dest: Destination::Note(d.id),
+            })
+        }
+        items
     }
     pub(super) fn command_catalog(&self, q: &str) -> Vec<(String, String)> {
         self.catalog_entries(q)
@@ -1679,7 +1765,7 @@ impl GxboardApp {
         }
         items
     }
-    fn open_palette(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_palette(&mut self, cx: &mut Context<Self>) {
         if self.nav_locked() {
             return;
         }
@@ -1731,7 +1817,7 @@ impl GxboardApp {
             }
             D::Software(id) => {
                 self.go(Route::Software, cx);
-                self.open_drawer(&id, DetailTab::Versions, cx)
+                self.open_software_details(&id, DetailTab::Versions, cx)
             }
             D::New => self.db_new_draft(cx),
             D::Lab => self.sql_lab(cx),
@@ -1765,28 +1851,21 @@ impl GxboardApp {
             let n = items.len();
             let cursor = self.features.studio.cursor;
             match key.key.as_str() {
-                "escape" => {
-                    self.features.studio.palette = false;
-                    window.focus(&self.focus_handle, cx)
-                }
                 "down" if n > 0 => self.features.studio.cursor = (cursor + 1) % n,
                 "up" if n > 0 => self.features.studio.cursor = (cursor + n - 1) % n,
                 "enter" => {
                     if let Some(entry) = items.into_iter().nth(cursor) {
-                        window.focus(&self.focus_handle, cx);
                         self.run_entry(entry.dest, cx)
                     }
                 }
                 _ => return,
             }
-        } else if self.features.studio.tools_editor && key.key == "escape" {
-            self.features.studio.tools_editor = false;
         } else if self.nav_locked() {
             return;
         } else if (self.terminal_visible() && self.terminal_keys(event, window, cx))
             || (!self.features.studio.terminal_open
                 && self.route == Route::Test
-                && self.features.api.tab == 1
+                && (self.features.api.tab == 1 || self.reviewing_request())
                 && self.http_shortcut(ctrl, &key.key, cx))
         {
         } else if ctrl
@@ -1831,36 +1910,25 @@ impl GxboardApp {
         cx.stop_propagation();
         cx.notify()
     }
-    pub(super) fn palette_view(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn palette_view(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
         let items = self.entries();
         let n = items.len();
         let cursor = self.features.studio.cursor;
         let start = cursor.saturating_sub(6);
-        div()
-            .id("palette-shade")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .justify_center()
-            .pt(px(47.))
-            .bg(rgba(0x11111152))
-            .on_click(cx.listener(|a, _, w, cx| {
-                a.features.studio.palette = false;
-                w.focus(&a.focus_handle, cx);
-                cx.notify()
-            }))
+        dialog
+            .title("命令面板")
+            .w(px(568.))
             .child(
-                sheet()
-                    .p(px(12.))
-                    .id("commands")
-                    .occlude()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .w(px(568.))
-                    .h_auto()
-                    .self_start()
-                    .shadow_lg()
-                    .child(self.input_box(InputId::Palette, "搜索连接、页面、工具或软件…", cx))
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .capture_key_down(cx.listener(Self::studio_keys))
+                    .child(self.input_box(
+                        InputId::Palette,
+                        "搜索命令、连接、工具、笔记正文与草稿…",
+                        cx,
+                    ))
                     .child(
                         row()
                             .px(px(8.))
@@ -1907,67 +1975,36 @@ impl GxboardApp {
                                             .text_size(px(12.))
                                             .child(e.category),
                                     )
-                                    .on_click(cx.listener(move |a, _, w, cx| {
+                                    .on_click(cx.listener(move |a, _, _, cx| {
                                         cx.stop_propagation();
-                                        w.focus(&a.focus_handle, cx);
                                         a.run_entry(e.dest.clone(), cx)
                                     }))
                             }),
-                    )
-                    .child(
-                        row()
-                            .mt(px(9.))
-                            .border_t_1()
-                            .border_color(border())
-                            .pt(px(10.))
-                            .gap(px(7.))
-                            .text_color(fg_muted())
-                            .text_size(px(12.))
-                            .child(shortcut("↑ ↓"))
-                            .child("选择")
-                            .child(shortcut("Enter"))
-                            .child("打开")
-                            .child(div().flex_1())
-                            .child(shortcut("Esc"))
-                            .child("关闭"),
                     ),
             )
-            .into_any_element()
+            .footer(
+                DialogFooter::new()
+                    .text_color(fg_muted())
+                    .text_size(px(12.))
+                    .child(shortcut("↑ ↓"))
+                    .child("选择")
+                    .child(shortcut("Enter"))
+                    .child("打开")
+                    .child(div().flex_1())
+                    .child(shortcut("Esc"))
+                    .child("关闭"),
+            )
     }
-    pub(super) fn tool_picker(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn tool_picker(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
         let draft = &self.features.studio.pins;
-        div()
-            .id("picker-shade")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x11111152))
-            .on_click(cx.listener(|a, _, _, cx| {
-                a.features.studio.tools_editor = false;
-                cx.notify()
-            }))
+        dialog
+            .title(format!("自定义快捷访问  ·  {} / 8", draft.len()))
+            .w(px(610.))
             .child(
-                sheet()
-                    .id("favorites-editor")
-                    .occlude()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .w(px(610.))
-                    .max_h(relative(0.9))
-                    .gap(px(14.))
-                    .shadow_lg()
-                    .child(
-                        row()
-                            .child(section_title("自定义快捷访问"))
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .text_color(fg_muted())
-                                    .child(format!("{} / 8", draft.len())),
-                            ),
-                    )
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
                     .child(
                         div()
                             .text_color(fg_secondary())
@@ -2019,40 +2056,42 @@ impl GxboardApp {
                                     },
                                 ))
                             })),
-                    )
-                    .child(
-                        row()
-                            .gap(px(10.))
-                            .child(self.action("defaults", "恢复默认", false, cx, |a, cx| {
-                                a.features.studio.pins =
-                                    DEFAULT_TOOLS.iter().map(|k| k.to_string()).collect();
-                                a.features.studio.picker_error.clear();
-                                cx.notify()
-                            }))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xea704e))
-                                    .child(self.features.studio.picker_error.clone()),
-                            )
-                            .child(div().flex_1())
-                            .child(self.action("cancel-pins", "取消", false, cx, |a, cx| {
-                                a.features.studio.tools_editor = false;
-                                cx.notify()
-                            }))
-                            .child(self.action("save-pins", "保存", true, cx, |a, cx| {
-                                if a.features.studio.pins.is_empty() {
-                                    a.features.studio.picker_error = "请至少选择 1 项".into();
-                                    cx.notify();
-                                    return;
-                                }
-                                a.state.quick_tools = a.features.studio.pins.clone();
-                                a.features.studio.tools_editor = false;
-                                a.persist();
-                                cx.notify()
-                            })),
                     ),
             )
-            .into_any_element()
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        self.dialog_action("defaults", "恢复默认", false, cx, |a, cx| {
+                            a.features.studio.pins =
+                                DEFAULT_TOOLS.iter().map(|k| k.to_string()).collect();
+                            a.features.studio.picker_error.clear();
+                            cx.notify()
+                        }),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(0xea704e))
+                            .child(self.features.studio.picker_error.clone()),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        self.dialog_action("cancel-pins", "取消", false, cx, |a, cx| {
+                            a.features.studio.tools_editor = false;
+                            cx.notify()
+                        }),
+                    )
+                    .child(self.dialog_action("save-pins", "保存", true, cx, |a, cx| {
+                        if a.features.studio.pins.is_empty() {
+                            a.features.studio.picker_error = "请至少选择 1 项".into();
+                            cx.notify();
+                            return;
+                        }
+                        a.state.quick_tools = a.features.studio.pins.clone();
+                        a.features.studio.tools_editor = false;
+                        a.persist();
+                        cx.notify()
+                    })),
+            )
     }
 }
 

@@ -69,7 +69,7 @@ impl GxboardApp {
                                 .text_size(px(14.))
                                 .font_weight(WEIGHT_BOLD)
                                 .text_color(if api.error.is_some() {
-                                    rgb(0xdc2626)
+                                    danger_text()
                                 } else {
                                     fg_color()
                                 })
@@ -117,6 +117,14 @@ impl GxboardApp {
         let count = head.lines().skip(1).count();
         let version = head.split_whitespace().next().unwrap_or("").to_string();
         let json = serde_json::from_str::<serde_json::Value>(&api.response_body).ok();
+        let media = head
+            .lines()
+            .filter_map(|v| v.split_once(':'))
+            .find(|v| v.0.eq_ignore_ascii_case("content-type"))
+            .map(|v| v.1.split(';').next().unwrap_or("").trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("未声明类型");
+        let fallback = wb.response_tab == 1 && wb.view == 0 && json.is_none();
         let text = match wb.response_tab {
             0 => head.to_string(),
             4 => {
@@ -188,13 +196,34 @@ impl GxboardApp {
                         div()
                             .px(px(7.))
                             .rounded(px(5.))
-                            .bg(match status {
-                                200..=299 => rgb(0x16a34a),
-                                400.. => rgb(0xdc2626),
-                                _ => rgb(0xd97706),
+                            .py(px(2.))
+                            .font_weight(WEIGHT_SEMIBOLD)
+                            .text_size(px(14.))
+                            .bg(if status >= 400 {
+                                danger_text()
+                            } else if status >= 300 {
+                                warning_text()
+                            } else {
+                                success_text_color()
+                            }
+                            .opacity(0.13))
+                            .text_color(if status >= 400 {
+                                danger_text()
+                            } else if status >= 300 {
+                                warning_text()
+                            } else {
+                                success_text_color()
                             })
-                            .text_color(rgb(0xffffff))
-                            .child(status.to_string()),
+                            .child(format!(
+                                "{} {status}",
+                                match status {
+                                    200..=299 => "成功",
+                                    300..=399 => "重定向",
+                                    400..=499 => "请求错误",
+                                    500.. => "服务异常",
+                                    _ => "响应",
+                                }
+                            )),
                     )
                     .child(format!("{} ms", api.elapsed_ms.unwrap_or_default()))
                     .child(format!("{} B", api.response_body.len())),
@@ -210,20 +239,24 @@ impl GxboardApp {
                     .items_center()
                     .px(px(12.))
                     .when(wb.response_tab == 1, |s| {
-                        s.child(
-                            div().w(px(181.)).child(
-                                crate::app::tabs(
-                                    "response-format",
-                                    wb.view,
-                                    ["JSON", "原始", "Hex"],
-                                    cx,
-                                    |a, i, _| a.features.api.workbench.view = i,
-                                )
-                                .segmented(),
-                            ),
-                        )
+                        s.child(div().w(px(202.)).child(crate::app::section_tabs(
+                            "response-format",
+                            wb.view,
+                            [if fallback { "自动" } else { "JSON" }, "原始", "Hex"],
+                            cx,
+                            |a, i, _| a.features.api.workbench.view = i,
+                        )))
                     })
                     .child(div().flex_1())
+                    .when(wb.current().sent.is_some(), |s| {
+                        s.child(self.action(
+                            "sent-review",
+                            "已发送请求",
+                            false,
+                            cx,
+                            |a, cx| a.review_request(false, None, true, cx),
+                        ))
+                    })
                     .child(self.action(
                         "search-response",
                         "搜索",
@@ -245,6 +278,38 @@ impl GxboardApp {
                         },
                     )),
             )
+            .when(wb.response_tab == 1, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .px_3()
+                        .py_1()
+                        .bg(inset_color())
+                        .text_color(if fallback {
+                            warning_text()
+                        } else {
+                            fg_secondary()
+                        })
+                        .text_size(px(13.))
+                        .child(format!(
+                            "{} · {}",
+                            media,
+                            if fallback {
+                                if api.response_body.is_empty() {
+                                    "响应体为空"
+                                } else {
+                                    "内容无法解析为 JSON，已回退到原始文本"
+                                }
+                            } else if wb.view == 0 {
+                                "JSON 格式化"
+                            } else if wb.view == 1 {
+                                "原始文本"
+                            } else {
+                                "十六进制"
+                            }
+                        )),
+                )
+            })
             .when(wb.show_search, |s| {
                 s.child(self.api_field(Cell::Search, "搜索响应内容", cx))
             })

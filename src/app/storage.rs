@@ -54,12 +54,7 @@ fn request(
 }
 
 pub(super) fn upload_image(cfg: &WebDav, path: &str) -> Result<String, String> {
-    let path = std::path::Path::new(path.trim());
-    if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > 32 * 1024 * 1024 {
-        return Err("请选择 32 MiB 以内的图片".into());
-    }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let format = image::guess_format(&bytes).map_err(|e| e.to_string())?;
+    let (bytes, format) = crate::image_import::read(path)?;
     let ext = format.extensions_str().first().ok_or("不支持的图片格式")?;
     let name = format!("{}.{}", uuid::Uuid::new_v4(), ext);
     request(
@@ -188,6 +183,7 @@ impl GxboardApp {
                     }
                     Err(e) => e,
                 };
+                app.features.notes.sync_status = message.clone();
                 app.set_toast(message, cx)
             });
         })
@@ -198,6 +194,43 @@ impl GxboardApp {
 #[cfg(test)]
 mod tests {
     use super::{Note, WebDav, endpoint, etag, merge};
+    #[test]
+    fn image_links_and_webdav_use_the_original_bytes() {
+        use crate::app::toolbox_ui::image_link;
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("服务图 1.png");
+        image::RgbImage::new(2, 3).save(&file).unwrap();
+        let raw = std::fs::read(&file).unwrap();
+        let path = file.to_str().unwrap();
+        let data = image_link(path, false).unwrap();
+        assert_eq!(
+            data,
+            format!("data:image/png;base64,{}", STANDARD.encode(&raw))
+        );
+        assert_eq!(image_link(path, true).unwrap(), format!("![图片]({data})"));
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let cfg = WebDav {
+            folder: format!("http://{}/files", server.server_addr()),
+            ..Default::default()
+        };
+        let worker = std::thread::spawn(move || {
+            let mut req = server
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+                .unwrap();
+            assert_eq!(req.method(), &tiny_http::Method::Put);
+            assert!(req.url().starts_with("/files/") && req.url().ends_with(".png"));
+            let mut body = vec![];
+            req.as_reader().read_to_end(&mut body).unwrap();
+            assert_eq!(raw, body);
+            let name = req.url().to_owned();
+            req.respond(tiny_http::Response::empty(201)).unwrap();
+            name
+        });
+        let url = super::upload_image(&cfg, path).unwrap();
+        assert!(url.ends_with(&worker.join().unwrap()));
+    }
     #[test]
     fn old_notes_and_quiet_styles_merge_without_overwriting_each_other() {
         let old: Note = serde_json::from_str(r#"{"id":"note","title":"笔记","body":"A"}"#).unwrap();

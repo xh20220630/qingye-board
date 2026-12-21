@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::*;
 use gpui_component::button::ButtonVariants;
 
-use crate::store::{ApiStep, ApiSuite};
+use crate::store::ApiSuite;
 use crate::theme::*;
 
 use super::GxboardApp;
@@ -552,111 +552,11 @@ impl GxboardApp {
     }
 
     pub(super) fn api_suite_save_current(&mut self, cx: &mut Context<Self>) {
-        self.save_case(cx);
+        self.review_request(true, None, false, cx);
     }
-
-    pub(super) fn save_case(&mut self, cx: &mut Context<Self>) -> bool {
-        let step = match self.api_request_step_from_forms() {
-            Ok(step) => step,
-            Err(message) => {
-                self.set_toast(message, cx);
-                return false;
-            }
-        };
-        let name = step.name.clone();
-        if let Some((sid, id)) = self.features.api.editing_case.take() {
-            if let Some(suite) = self.state.api_suites.iter_mut().find(|s| s.id == sid)
-                && let Some(previous) = suite.steps.iter_mut().find(|s| s.id == id)
-            {
-                *previous = ApiStep {
-                    id: id.clone(),
-                    ..step
-                };
-                suite.last_ok = None;
-                suite.last_log.clear();
-                self.features.api.editing_case = Some((sid, id.clone()));
-                self.remember(format!("api:{id}"));
-                self.persist();
-                self.features.api.workbench.set_name(name);
-                self.set_toast("已更新测试用例", cx);
-                return true;
-            } else {
-                self.set_toast("原用例已删除，重新保存可添加为新用例", cx);
-            }
-            return false;
-        }
-        let suite_id = if let Some(id) = self
-            .features
-            .api
-            .suite_selected
-            .clone()
-            .filter(|id| self.state.api_suites.iter().any(|s| &s.id == id))
-        {
-            id
-        } else if let Some(suite) = self.state.api_suites.first() {
-            suite.id.clone()
-        } else {
-            let id = new_id("suite");
-            let name = {
-                let input = self.features.forms.api_suite_name.trim();
-                if input.is_empty() {
-                    "默认测试集".to_string()
-                } else {
-                    input.to_string()
-                }
-            };
-            self.state.api_suites.push(ApiSuite {
-                id: id.clone(),
-                name,
-                steps: Vec::new(),
-                last_ok: None,
-                last_log: String::new(),
-            });
-            id
-        };
-        let step_id = step.id.clone();
-        if let Some(suite) = self
-            .state
-            .api_suites
-            .iter_mut()
-            .find(|suite| suite.id == suite_id)
-        {
-            suite.steps.push(step);
-            suite.last_log.clear();
-            suite.last_ok = None;
-        }
-        self.features.api.workbench.set_name(name);
-        self.features.api.editing_case = Some((suite_id.clone(), step_id.clone()));
-        self.features.api.suite_selected = Some(suite_id);
-        self.remember(format!("api:{step_id}"));
-        self.features.api.workbench.cases_tab = 0;
-        self.features.active_input = None;
-        self.persist();
-        self.set_toast("已保存到接口测试集", cx);
-        cx.notify();
-        true
-    }
-
     fn api_suite_add_current(&mut self, suite_id: String, cx: &mut Context<Self>) {
-        let mut step = match self.api_request_step_from_forms() {
-            Ok(step) => step,
-            Err(message) => {
-                self.set_toast(message, cx);
-                return;
-            }
-        };
-        step.expect_status = self.features.forms.api_expect_status.trim().to_string();
-        step.expect_body = self.features.forms.api_expect_body.clone();
-        if let Some(suite) = self.state.api_suites.iter_mut().find(|s| s.id == suite_id) {
-            suite.steps.push(step);
-            suite.last_ok = None;
-            suite.last_log.clear();
-        }
-        self.features.active_input = None;
-        self.persist();
-        cx.notify();
+        self.review_request(true, Some(suite_id), false, cx)
     }
-
     pub(super) fn api_suite_remove_step(
         &mut self,
         suite_id: String,

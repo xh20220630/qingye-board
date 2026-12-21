@@ -3,6 +3,7 @@ use super::{
 };
 use crate::{model::SoftwareVersion, store::PersistentState, theme::*};
 use gpui::{prelude::*, *};
+use gpui_component::dialog::{Dialog, DialogFooter};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -33,6 +34,76 @@ pub fn root(path: &str) -> PathBuf {
     }
 }
 
+fn binary_version(bin: &Path, source: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+    };
+    if let Some(package) = source.strip_prefix("npm:")
+        && let Some(base) = bin.parent()
+    {
+        let file = base.join("node_modules").join(package).join("package.json");
+        if fs::metadata(&file).is_ok_and(|v| v.len() < 1024 * 1024)
+            && let Ok(bytes) = fs::read(file)
+            && let Ok(info) = serde_json::from_slice::<serde_json::Value>(&bytes)
+            && let Some(v) = info["version"]
+                .as_str()
+                .filter(|v| v.len() <= 64 && !v.is_empty() && !v.contains(char::is_whitespace))
+        {
+            return Some(v.to_owned());
+        }
+    }
+    let wide = bin
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect::<Vec<u16>>();
+    // Read version resources without launching an executable discovered on PATH.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(wide.as_ptr(), std::ptr::null_mut());
+        if size == 0 || size > 4 * 1024 * 1024 {
+            return None;
+        }
+        let mut data = vec![0u32; (size as usize).div_ceil(4)];
+        if GetFileVersionInfoW(wide.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let mut raw = std::ptr::null_mut();
+        let mut len = 0;
+        if VerQueryValueW(
+            data.as_ptr().cast(),
+            [92u16, 0].as_ptr(),
+            &mut raw,
+            &mut len,
+        ) == 0
+            || raw.is_null()
+            || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>()
+        {
+            return None;
+        }
+        let info = raw.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+        let (hi, lo) = (info.dwProductVersionMS, info.dwProductVersionLS);
+        let (hi, lo) = if hi == 0 && lo == 0 {
+            (info.dwFileVersionMS, info.dwFileVersionLS)
+        } else {
+            (hi, lo)
+        };
+        if hi == 0 && lo == 0 {
+            return None;
+        }
+        Some(format!(
+            "{}.{}.{}{}",
+            hi >> 16,
+            hi & 65535,
+            lo >> 16,
+            if lo & 65535 != 0 {
+                format!(".{}", lo & 65535)
+            } else {
+                String::new()
+            }
+        ))
+    }
+}
 fn system_binary(id: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|dir| dir.is_absolute())
@@ -114,9 +185,8 @@ fn scan_catalog(
             {
                 bin = Some(p.clone());
                 v.install_dir = p.parent().unwrap_or(p).display().to_string();
-                if system {
-                    v.label = "系统版本".into();
-                }
+                v.detected_version = Some(binary_version(p, &v.url).unwrap_or("版本未声明".into()));
+                v.label = "系统 PATH".into();
             }
             v.installed = bin.is_some();
             v.bin_path = bin.map(|p| p.display().to_string()).unwrap_or_default();
@@ -137,7 +207,8 @@ fn scan_catalog(
         {
             sw.versions.push(SoftwareVersion {
                 version: "system".into(),
-                label: "系统版本".into(),
+                label: "系统 PATH".into(),
+                detected_version: Some(binary_version(&bin, "").unwrap_or("版本未声明".into())),
                 installed: true,
                 install_dir: bin.parent().unwrap_or(&bin).display().to_string(),
                 bin_path: bin.display().to_string(),
@@ -232,75 +303,140 @@ impl GxboardApp {
         cx.notify();
     }
 
-    pub(super) fn install_settings(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .absolute()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("install-settings")
-                    .occlude()
-                    .w(px(540.))
-                    .rounded(px(12.))
-                    .bg(surface_color())
-                    .shadow_lg()
-                    .p(px(22.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(14.))
-                    .child("安装目录")
-                    .child(self.input_box(InputId::InstallRoot, "请输入绝对路径", cx))
-                    .child(div().text_sm().text_color(fg_secondary()).child(
-                        "新版本将安装到此目录的 apps 子目录，已安装的版本和服务数据保留在原处。",
+    pub(in crate::app) fn install_settings(
+        &self,
+        dialog: Dialog,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        dialog
+            .title("安装目录")
+            .description("新版本将安装到此目录的 apps 子目录，已安装的版本和服务数据保留在原处。")
+            .child(self.input_box(InputId::InstallRoot, "请输入绝对路径", cx))
+            .footer(
+                DialogFooter::new()
+                    .child(self.dialog_action(
+                        "default-path",
+                        "恢复默认",
+                        false,
+                        cx,
+                        |app, cx| {
+                            app.features.forms.install_root = root("").display().to_string();
+                            cx.notify()
+                        },
                     ))
+                    .child(div().flex_1())
                     .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .child(self.action(
-                                "default-path",
-                                "恢复默认",
-                                false,
-                                cx,
-                                |app, cx| {
-                                    app.features.forms.install_root =
-                                        root("").display().to_string();
-                                    cx.notify()
-                                },
-                            ))
-                            .child(div().flex_1())
-                            .child(self.action("cancel-path", "取消", false, cx, |app, cx| {
-                                app.close_overlay(cx)
-                            }))
-                            .child(self.action("save-path", "保存", true, cx, |app, cx| {
-                                let path = PathBuf::from(app.features.forms.install_root.trim());
-                                if !app.services.installs.is_empty() {
-                                    app.set_toast("请等待安装结束", cx);
-                                    return;
-                                }
-                                if !path.is_absolute() {
-                                    app.set_toast("请输入绝对路径", cx);
-                                    return;
-                                }
-                                if let Err(e) = fs::create_dir_all(path.join("apps")) {
-                                    app.set_toast(e.to_string(), cx);
-                                    return;
-                                }
-                                app.state.install_root = path.display().to_string();
-                                app.close_overlay(cx);
-                                app.refresh_software(cx);
-                            })),
+                        self.dialog_action("cancel-path", "取消", false, cx, |app, cx| {
+                            app.close_overlay(cx)
+                        }),
+                    )
+                    .child(
+                        self.dialog_action("save-path", "保存", true, cx, |app, cx| {
+                            let path = PathBuf::from(app.features.forms.install_root.trim());
+                            if !app.services.installs.is_empty() {
+                                app.set_toast("请等待安装结束", cx);
+                                return;
+                            }
+                            if !path.is_absolute() {
+                                app.set_toast("请输入绝对路径", cx);
+                                return;
+                            }
+                            if let Err(e) = fs::create_dir_all(path.join("apps")) {
+                                app.set_toast(e.to_string(), cx);
+                                return;
+                            }
+                            app.state.install_root = path.display().to_string();
+                            app.close_overlay(cx);
+                            app.refresh_software(cx);
+                        }),
                     ),
             )
-            .into_any_element()
     }
 
+    pub(super) fn confirm_install(&mut self, id: String, version: String, cx: &mut Context<Self>) {
+        self.overlay = Some(super::Overlay::Install { id, version });
+        cx.notify()
+    }
+    pub(in crate::app) fn install_review(
+        &self,
+        dialog: Dialog,
+        id: &str,
+        version: &str,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let Some((sw, v)) = self.catalog.iter().find(|s| s.id == id).and_then(|s| {
+            s.versions
+                .iter()
+                .find(|v| v.version == version)
+                .map(|v| (s, v))
+        }) else {
+            return dialog.title("安装包已不可用");
+        };
+        let script = v.url.starts_with("ps:");
+        let source = if let Some(package) = v.url.strip_prefix("npm:") {
+            format!("npm · {package}")
+        } else if script {
+            v.url.clone()
+        } else {
+            url::Url::parse(&v.url)
+                .map(|u| u.origin().ascii_serialization())
+                .unwrap_or_default()
+        };
+        let hint = if script {
+            "将执行外部 PowerShell 脚本。安装位置由脚本决定，可能更改用户目录和环境变量。"
+        } else if v.url.starts_with("npm:") {
+            "将通过 npm 安装包和依赖，可能运行包的安装脚本。"
+        } else if v.url.ends_with(".exe") {
+            "将运行下载的安装程序，可能需要额外权限或更改系统配置。"
+        } else {
+            "将下载并解压到以下目录，安装后可在版本列表中切换。"
+        };
+        let id = id.to_owned();
+        let version = version.to_owned();
+        dialog
+            .title(format!("安装 {} · {}", sw.name, version))
+            .description(hint)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(format!("来源  {source}"))
+                    .when(!script, |s| {
+                        s.child(
+                            div()
+                                .p_2()
+                                .rounded_md()
+                                .font_family(MONO)
+                                .bg(inset_color())
+                                .child(v.install_dir.clone()),
+                        )
+                    }),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(self.dialog_action(
+                        "cancel-install",
+                        "取消",
+                        false,
+                        cx,
+                        Self::close_overlay,
+                    ))
+                    .child(self.dialog_action(
+                        "confirm-install",
+                        "确认安装",
+                        true,
+                        cx,
+                        move |a, cx| {
+                            a.close_overlay(cx);
+                            a.start_install(id.clone(), version.clone(), cx)
+                        },
+                    )),
+            )
+    }
     pub(super) fn start_install(&mut self, id: String, version: String, cx: &mut Context<Self>) {
         if self.services.installs.contains_key(&id) {
-            self.open_drawer(&id, DetailTab::Versions, cx);
+            self.open_software_details(&id, DetailTab::Versions, cx);
             return;
         }
         let Some(v) = self
@@ -318,7 +454,7 @@ impl GxboardApp {
         }
         let job = Arc::new(rt::Download::default());
         self.services.installs.insert(id.clone(), job.clone());
-        self.open_drawer(&id, DetailTab::Versions, cx);
+        self.open_software_details(&id, DetailTab::Versions, cx);
         let key = id.clone();
         let task = cx.background_spawn(async move { install(&key, &v, &job) });
         cx.spawn(async move |this, cx| {
@@ -1004,6 +1140,9 @@ mod tests {
         let cli = temp.path().join("codex.cmd");
         let compiler = temp.path().join("rustc.exe");
         fs::write(&cli, []).unwrap();
+        let pkg = temp.path().join("node_modules/@openai/codex");
+        fs::create_dir_all(&pkg).unwrap();
+        fs::write(pkg.join("package.json"), r#"{"version":"1.2.3"}"#).unwrap();
         fs::write(&compiler, []).unwrap();
         let system = |id: &str| match id {
             "codex" => Some(cli.clone()),
@@ -1014,6 +1153,7 @@ mod tests {
         let codex = list.iter().find(|s| s.id == "codex").unwrap();
         assert_eq!(codex.active_version.as_deref(), Some("latest"));
         assert_eq!(codex.versions.len(), 1);
+        assert!(codex.version_label().contains("1.2.3 · 系统 PATH"));
         assert!(!managed("codex", &codex.versions[0]));
         assert!(!list.iter().find(|s| s.id == "rust").unwrap().installed());
 
@@ -1066,6 +1206,7 @@ mod tests {
 
 impl Drop for GxboardApp {
     fn drop(&mut self) {
+        self.flush_drafts();
         for job in self.services.installs.values() {
             job.cancelled.store(true, Relaxed);
         }

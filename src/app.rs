@@ -23,12 +23,15 @@ mod db_export;
 mod db_grid;
 mod db_transport;
 mod designer;
+mod dialogs;
+mod feedback;
 mod files;
 mod home_ui;
 mod insights;
 mod ops_extra_ui;
 #[cfg(test)]
 pub(crate) use ops_extra_ui::{deployment_batch, remote_text};
+mod acp;
 mod menus;
 mod notebook;
 mod ops_ui;
@@ -135,6 +138,19 @@ fn tabs(
             choose(app, *i, cx);
             cx.notify()
         }))
+}
+
+fn section_tabs(
+    id: &'static str,
+    index: usize,
+    items: impl IntoIterator<Item = impl Into<gpui_component::tab::Tab>>,
+    cx: &mut Context<GxboardApp>,
+    choose: impl Fn(&mut GxboardApp, usize, &mut Context<GxboardApp>) + 'static,
+) -> gpui_component::tab::TabBar {
+    use gpui_component::{Sizable, Size};
+    tabs(id, index, items, cx, choose)
+        .pill()
+        .with_size(Size::Medium)
 }
 
 fn welcome_glow() -> impl IntoElement + use<> {
@@ -287,7 +303,8 @@ enum DetailTab {
 
 enum Overlay {
     Root,
-    Drawer { id: String, tab: DetailTab },
+    Install { id: String, version: String },
+    Details { id: String, tab: DetailTab },
 }
 
 pub struct GxboardApp {
@@ -297,8 +314,9 @@ pub struct GxboardApp {
     category: String,
     focus_handle: FocusHandle,
     software_scroll: ScrollHandle,
-    drawer_scroll: ScrollHandle,
+    detail_scroll: ScrollHandle,
     overlay: Option<Overlay>,
+    dialog: Option<(dialogs::Kind, gpui_component::dialog::DialogId)>,
     toast: Option<String>,
     save_error: Option<String>,
     toast_sequence: u64,
@@ -329,6 +347,7 @@ impl GxboardApp {
             false,
         );
         let mut features = state::FeatureState::default();
+        settings_ui::init_providers(&mut state.settings, &mut features);
         features.forms.ai_base = state.settings.ai_base_url.clone();
         features.forms.ai_model = state.settings.ai_model.clone();
         features.forms.ai_key = state.settings.ai_api_key.clone();
@@ -336,6 +355,7 @@ impl GxboardApp {
         features.forms.dav_user = state.webdav.username.clone();
         features.forms.dav_password = state.webdav.password.clone();
         features.api.tab = 1;
+        features.notes.load_drafts();
         Self::start_background_checks(cx);
         cx.spawn(async move |this, cx| {
             loop {
@@ -363,8 +383,9 @@ impl GxboardApp {
             category: "all".to_string(),
             focus_handle: cx.focus_handle(),
             software_scroll: ScrollHandle::new(),
-            drawer_scroll: ScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
             overlay: None,
+            dialog: None,
             toast: None,
             save_error: state.load_error.clone(),
             toast_sequence: 0,
@@ -392,7 +413,28 @@ impl GxboardApp {
         cx: &mut Context<Self>,
         run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> gpui_component::button::Button {
-        command_button(id, primary)
+        Self::bind_action(command_button(id, primary), label, cx, run)
+    }
+
+    fn dialog_action(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        primary: bool,
+        cx: &mut Context<Self>,
+        run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> gpui_component::button::Button {
+        let button = gpui_component::button::Button::new(id).when(primary, |b| b.primary());
+        Self::bind_action(button, label, cx, run)
+    }
+
+    fn bind_action(
+        button: gpui_component::button::Button,
+        label: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> gpui_component::button::Button {
+        button
             .label(label.into())
             .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();
@@ -433,13 +475,13 @@ impl GxboardApp {
         cx.notify();
     }
 
-    fn open_drawer(&mut self, id: &str, tab: DetailTab, cx: &mut Context<Self>) {
+    fn open_software_details(&mut self, id: &str, tab: DetailTab, cx: &mut Context<Self>) {
         self.prepare_detail(id, tab, cx);
-        self.overlay = Some(Overlay::Drawer {
+        self.overlay = Some(Overlay::Details {
             id: id.to_string(),
             tab,
         });
-        self.drawer_scroll.set_offset(point(px(0.0), px(0.0)));
+        self.detail_scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
 
@@ -498,37 +540,7 @@ impl GxboardApp {
         {
             self.db_run_sql(cx);
             cx.stop_propagation();
-            return;
         }
-        if event.keystroke.key != "escape" {
-            return;
-        }
-        if self.features.home.account {
-            self.close_profile(cx);
-        } else if self.features.home.connection_info.take().is_some()
-            || self.features.settings.guide.take().is_some()
-        {
-            cx.notify();
-        } else if self.features.db.adding {
-            self.db_cancel_draft(cx);
-        } else if !self.features.ops.detail.wizard_kind.is_empty() {
-            self.close_server_wizard(cx);
-        } else if self.overlay.is_some() {
-            self.close_overlay(cx);
-        } else if self.features.home.panel {
-            self.features.home.panel = false;
-            cx.notify()
-        }
-    }
-
-    fn switch_detail_tab(&mut self, id: &str, tab: DetailTab, cx: &mut Context<Self>) {
-        self.prepare_detail(id, tab, cx);
-        self.overlay = Some(Overlay::Drawer {
-            id: id.to_string(),
-            tab,
-        });
-        self.drawer_scroll.set_offset(point(px(0.0), px(0.0)));
-        cx.notify();
     }
 
     fn use_version(&mut self, id: &str, version: &str, cx: &mut Context<Self>) {
@@ -549,9 +561,16 @@ impl GxboardApp {
         cx.notify();
     }
 
-    fn render_drawer(&self, id: &str, tab: DetailTab, cx: &mut Context<Self>) -> AnyElement {
+    fn software_details(
+        &self,
+        dialog: gpui_component::dialog::Dialog,
+        id: &str,
+        tab: DetailTab,
+        height: Pixels,
+        cx: &mut Context<Self>,
+    ) -> gpui_component::dialog::Dialog {
         let Some(sw) = self.catalog.iter().find(|s| s.id == id) else {
-            return div().into_any_element();
+            return dialog.title("软件已移除");
         };
         let asset = brand(&sw.id);
         let icon_bg = asset.map(|a| a.bg).unwrap_or(0xf1f1f1);
@@ -621,11 +640,7 @@ impl GxboardApp {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .h(px(67.0))
-            .flex_none()
-            .px(px(24.0))
-            .border_b_1()
-            .border_color(border())
+            .pr_6()
             .child(
                 div()
                     .size(px(34.0))
@@ -653,10 +668,6 @@ impl GxboardApp {
                             .text_ellipsis()
                             .child(sw.description.clone()),
                     ),
-            )
-            .child(
-                studio::mini("drawer-close", "x", "关闭详情")
-                    .on_click(cx.listener(|this, _, _, cx| this.close_overlay(cx))),
             );
 
         let mut tabs: Vec<(DetailTab, &'static str)> = vec![
@@ -676,10 +687,9 @@ impl GxboardApp {
         let current = tabs.iter().position(|(v, _)| *v == tab).unwrap_or(0);
         let software_id = sw.id.clone();
         let labels = tabs.iter().map(|(_, t)| *t).collect::<Vec<_>>();
-        let tab_buttons = self::tabs("software-details", current, labels, cx, move |a, i, cx| {
-            a.switch_detail_tab(&software_id, tabs[i].0, cx)
-        })
-        .segmented();
+        let tab_buttons = section_tabs("software-details", current, labels, cx, move |a, i, cx| {
+            a.open_software_details(&software_id, tabs[i].0, cx)
+        });
         let website = sw.website.clone();
         let tabs_row = div()
             .flex()
@@ -711,12 +721,8 @@ impl GxboardApp {
         let body = div()
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h(px(0.0))
             .w_full()
-            .px(px(24.0))
-            .pt(px(16.0))
-            .pb(px(16.0))
+            .h(height)
             .child(tabs_row)
             .when(self.services.installs.contains_key(id), |s| {
                 s.child(self.install_status(id, cx))
@@ -731,31 +737,11 @@ impl GxboardApp {
                     .w_full()
                     .pt(px(14.0))
                     .overflow_y_scroll()
-                    .track_scroll(&self.drawer_scroll)
+                    .track_scroll(&self.detail_scroll)
                     .child(content),
             );
 
-        div()
-            .absolute()
-            .top(px(0.0))
-            .left(px(0.0))
-            .size_full()
-            .flex()
-            .justify_end()
-            .child(
-                div()
-                    .id("drawer-panel")
-                    .occlude()
-                    .w(px(680.0))
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .bg(surface_color())
-                    .shadow_lg()
-                    .child(header)
-                    .child(body),
-            )
-            .into_any_element()
+        dialog.title(header).w(px(720.)).child(body)
     }
 
     fn render_detail_versions(&self, sw: &Software, cx: &mut Context<Self>) -> AnyElement {
@@ -795,7 +781,10 @@ impl GxboardApp {
                 let software_id = sw.id.clone();
                 let version_id = version.version.clone();
                 let label = version.label.clone();
-                let version_number = version.version.clone();
+                let version_number = version
+                    .detected_version
+                    .clone()
+                    .unwrap_or_else(|| version.version.clone());
 
                 let action: AnyElement = if is_installed {
                     if is_active {
@@ -822,7 +811,7 @@ impl GxboardApp {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.start_install(install_id.clone(), install_version.clone(), cx);
+                        this.confirm_install(install_id.clone(), install_version.clone(), cx);
                     }))
                     .child("安装")
                     .into_any_element()
@@ -871,7 +860,13 @@ impl GxboardApp {
                             } else {
                                 fg_muted()
                             })
-                            .child(if is_installed { "已安装" } else { "—" }),
+                            .child(if is_active {
+                                "现用"
+                            } else if is_installed {
+                                "已安装"
+                            } else {
+                                "可安装"
+                            }),
                     )
                     .child(div().w(px(58.0)).flex().justify_end().child(action))
                     .into_any_element()
@@ -1015,9 +1010,9 @@ impl GxboardApp {
                         el.child(
                             crate::app::command_button(format!("drawer-install-{}", id), true)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.start_install(id.clone(), version.clone(), cx);
+                                    this.confirm_install(id.clone(), version.clone(), cx);
                                 }))
-                                .child("一键安装"),
+                                .child("安装…"),
                         )
                     }),
             );
@@ -1210,59 +1205,33 @@ impl GxboardApp {
     }
 
     fn render_software(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        use gpui_component::Sizable;
         let viewport = window.viewport_size();
-        let width = viewport.width.as_f32() - self.rail_width(window);
+        let width = viewport.width.as_f32() - self.rail_width(window) - self.dock_width(window);
         let (total, installed, running) = self.counts();
         let counts = [total, installed, running];
-        let status_tabs = StatusFilter::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(i, filter)| {
-                let active = self.status_filter == filter;
-                let count = counts[i];
-                let color = if active { fg_color() } else { fg_secondary() };
-                let icon = match filter {
-                    StatusFilter::All => svg()
-                        .size(px(15.0))
-                        .data(ui_icon("layers").as_bytes())
-                        .text_color(color)
-                        .into_any_element(),
-                    StatusFilter::Installed => svg()
-                        .size(px(15.0))
-                        .data(ui_icon("check").as_bytes())
-                        .text_color(color)
-                        .into_any_element(),
-                    StatusFilter::Running => div()
-                        .size(px(15.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(5.0)).rounded_full().bg(rgb(0xbdbdbd)))
-                        .into_any_element(),
-                };
-
-                gpui_component::tab::Tab::new()
-                    .prefix(icon)
-                    .label(filter.label())
-                    .suffix(
-                        div()
-                            .text_size(px(12.))
-                            .opacity(0.8)
-                            .child(count.to_string()),
+        let filters = div().flex().items_center().gap_2().children(
+            StatusFilter::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(i, filter)| {
+                    let active = self.status_filter == filter;
+                    self.action(
+                        ("software-filter", i),
+                        format!("{}  {}", filter.label(), counts[i]),
+                        active,
+                        cx,
+                        move |a, cx| {
+                            a.status_filter = filter;
+                            a.software_scroll.set_offset(Default::default());
+                            cx.notify()
+                        },
                     )
-            })
-            .collect::<Vec<_>>();
-        let selected = StatusFilter::ALL
-            .iter()
-            .position(|f| *f == self.status_filter)
-            .unwrap_or_default();
-        let filters = tabs("software-status", selected, status_tabs, cx, |a, i, _| {
-            a.status_filter = StatusFilter::ALL[i];
-            a.software_scroll.set_offset(point(px(0.), px(0.)));
-        })
-        .segmented()
-        .with_size(gpui_component::Size::Medium);
+                    .h(px(34.))
+                    .px_3()
+                    .when(active, |s| s.font_weight(WEIGHT_SEMIBOLD))
+                    .aria_selected(active)
+                }),
+        );
         let search_width = (width * 0.21).clamp(155.0, 300.0);
         let header_right = div()
             .flex()
@@ -1299,7 +1268,7 @@ impl GxboardApp {
             .iter()
             .position(|(k, _)| *k == self.category)
             .unwrap_or_default();
-        let categories = tabs(
+        let categories = section_tabs(
             "software-categories",
             category,
             CATEGORIES.iter().map(|(_, label)| *label),
@@ -1309,7 +1278,7 @@ impl GxboardApp {
                 a.software_scroll.set_offset(point(px(0.), px(0.)));
             },
         )
-        .with_size(gpui_component::Size::Medium)
+        .gap_1()
         .menu(true);
 
         let visible = self.visible_indices();
@@ -1569,7 +1538,7 @@ impl GxboardApp {
                 true,
                 cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.open_drawer(&manage_id, DetailTab::Service, cx);
+                    this.open_software_details(&manage_id, DetailTab::Service, cx);
                 }),
             ));
             let versions_id = sw.id.clone();
@@ -1579,7 +1548,7 @@ impl GxboardApp {
                 false,
                 cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.open_drawer(&versions_id, DetailTab::Versions, cx);
+                    this.open_software_details(&versions_id, DetailTab::Versions, cx);
                 }),
             ));
             if sw.has_config {
@@ -1590,7 +1559,7 @@ impl GxboardApp {
                     false,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.open_drawer(&config_id, DetailTab::Config, cx);
+                        this.open_software_details(&config_id, DetailTab::Config, cx);
                     }),
                 ));
             }
@@ -1602,7 +1571,7 @@ impl GxboardApp {
                     false,
                     cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.open_drawer(&logs_id, DetailTab::Logs, cx);
+                        this.open_software_details(&logs_id, DetailTab::Logs, cx);
                     }),
                 ));
             }
@@ -1636,7 +1605,7 @@ impl GxboardApp {
                     crate::app::command_button(format!("install-{}", sw.id), true)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.start_install(install_id.clone(), version.clone(), cx);
+                            this.confirm_install(install_id.clone(), version.clone(), cx);
                         }))
                         .child(
                             svg()
@@ -1644,14 +1613,14 @@ impl GxboardApp {
                                 .data(ui_icon("cloud-download").as_bytes())
                                 .text_color(accent_color()),
                         )
-                        .child("一键安装"),
+                        .child("安装…"),
                 )
                 .child(
                     crate::app::command_button(format!("choose-version-{}", sw.id), false)
                         .ghost()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.open_drawer(&versions_id, DetailTab::Versions, cx);
+                            this.open_software_details(&versions_id, DetailTab::Versions, cx);
                         }))
                         .child("选择版本")
                         .child(
@@ -1692,7 +1661,7 @@ impl GxboardApp {
                 ])
             })
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_drawer(
+                this.open_software_details(
                     &card_click_id,
                     if installed {
                         DetailTab::Service
@@ -1798,7 +1767,9 @@ impl Render for GxboardApp {
             self.visibility_subscription = Some(subscription);
         }
         self.prepare_server_terminal(cx);
-        if std::mem::take(&mut self.features.studio.refocus) || window.focused(cx).is_none() {
+        if self.dialog.is_none()
+            && (std::mem::take(&mut self.features.studio.refocus) || window.focused(cx).is_none())
+        {
             window.focus(&self.focus_handle, cx);
         }
         if self.route == Route::Tools
@@ -1816,34 +1787,21 @@ impl Render for GxboardApp {
         } else {
             self.render_route(window, cx)
         };
-        let palette = self.features.studio.palette.then(|| self.palette_view(cx));
-        let tools_editor = self
-            .features
-            .studio
-            .tools_editor
-            .then(|| self.tool_picker(cx));
-        let account = self.features.home.account.then(|| self.account_dialog(cx));
         let ai = self
             .features
             .home
             .panel
             .then(|| self.render_assistant(window, cx));
         let dock = self.dock_width(window);
-        let wizard = self.features.db.adding.then(|| self.render_db_wizard(cx));
-        let server = (!self.features.ops.detail.wizard_kind.is_empty())
-            .then(|| self.render_server_wizard(&self.features.ops.detail.wizard_kind, cx));
-        self.features.active_input = None;
+        self.sync_dialog(window, cx);
+        if self.dialog.is_none() {
+            self.features.active_input = None;
+        }
         let toast = self
             .save_error
             .as_ref()
             .map(|e| format!("本地状态未保存 · {e}"))
             .or_else(|| self.toast.clone());
-
-        let overlay_view = match self.overlay.as_ref() {
-            Some(Overlay::Root) => Some(self.install_settings(cx)),
-            Some(Overlay::Drawer { id, tab }) => Some(self.render_drawer(id, *tab, cx)),
-            None => None,
-        };
 
         let motion = !self.state.settings.reduced_motion;
         let content = div()
@@ -1880,35 +1838,6 @@ impl Render for GxboardApp {
             .when_some(self.drag_surface(cx), |s, overlay| s.child(overlay))
             .when_some(ai, |s, pane| s.child(pane))
             .when_some(self.assistant_drag(cx), |s, drag| s.child(drag))
-            .when_some(overlay_view, |el, view| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top(px(0.))
-                        .left(px(0.))
-                        .size_full()
-                        .bg(rgba(0x00000026))
-                        .id("overlay-backdrop")
-                        .occlude()
-                        .on_click(cx.listener(|this, _, _, cx| this.close_overlay(cx))),
-                )
-                .child(view)
-            })
-            .when_some(self.home_info(cx), |el, v| el.child(v))
-            .when_some(wizard, |el, w| {
-                el.child(div().absolute().inset_0().child(w).with_animation(
-                    "wizard-in",
-                    studio::ease(180, motion),
-                    |el, v| el.opacity(0.58 + v * 0.42).top(px((1. - v) * 5.)),
-                ))
-            })
-            .when_some(server, |el, w| el.child(w))
-            .when_some(account, |s, a| s.child(a))
-            .when_some(tools_editor, |s, p| s.child(p))
-            .when_some(palette, |s, p| s.child(p))
-            .when_some(self.features.settings.guide, |s, i| {
-                s.child(self.guide(i, cx))
-            })
             .when_some(toast, |el, text| {
                 el.child(
                     div()

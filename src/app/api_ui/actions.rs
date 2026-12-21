@@ -1,5 +1,6 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use gpui_component::dialog::{Dialog, DialogFooter};
 
 pub(super) fn replace_vars(text: &str, env: &str) -> String {
     if env.is_empty() || !text.contains("{{") {
@@ -129,6 +130,7 @@ impl GxboardApp {
                 url.query_pairs_mut().append_pair(&k, &v);
             }
         }
+        url.set_fragment(None);
         let mut headers = d.headers();
         let credential = match d.auth {
             1 => format!(
@@ -205,7 +207,13 @@ impl GxboardApp {
             id: uuid::Uuid::new_v4().to_string(),
             name,
             url: if f.api_url.contains("{{") {
-                let mut raw = f.api_url.trim().to_string();
+                let mut raw = f
+                    .api_url
+                    .trim()
+                    .split('#')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
                 if let Some(query) = url.query() {
                     let skip = url::Url::parse(&expand(f.api_url.trim()))
                         .ok()
@@ -268,6 +276,7 @@ impl GxboardApp {
                 api.history.remove(0);
             }
         }
+        api.workbench.current_mut().sent = None;
         api.workbench.current_mut().script_log.clear();
         api.workbench.dialog = None;
         api.workbench.collapsed = false;
@@ -298,6 +307,7 @@ impl GxboardApp {
                 if ok {
                     api.workbench.env = vars;
                 }
+                api.workbench.current_mut().sent = run.sent;
                 api.workbench.current_mut().script_log = run.log;
                 if cookies
                     && result
@@ -429,9 +439,7 @@ impl GxboardApp {
                 return;
             }
             "保存" | "生成测试用例" => {
-                if self.save_case(cx) && item == "生成测试用例" {
-                    self.features.api.tab = 3;
-                }
+                self.review_request(true, None, false, cx);
                 return;
             }
             "导出 cURL" | "生成代码" => match self.api_request_step_from_forms() {
@@ -484,151 +492,99 @@ impl GxboardApp {
         self.features.api.workbench.dialog = Some(item);
     }
 
-    pub(super) fn api_dialog(&self, label: &'static str, cx: &mut Context<Self>) -> AnyElement {
-        let popup = div()
-            .id("api-popup")
-            .absolute()
-            .occlude()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .p(px(5.))
-            .rounded(px(8.))
-            .bg(surface_color())
-            .border_1()
-            .border_color(border())
-            .shadow_md()
-            .text_size(px(13.))
-            .text_color(fg_color());
-        let inner = {
-            let history = label == "请求历史";
-            popup
-                .w(px(560.))
-                .p(px(16.))
-                .gap(px(10.))
-                .top(px(55.))
-                .left(relative(0.05))
-                .max_w(relative(0.9))
-                .child(
+    pub(in crate::app) fn api_dialog(
+        &self,
+        dialog: Dialog,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let history = label == "请求历史";
+        dialog
+            .title(label)
+            .w(px(580.))
+            .when(history, |s| {
+                s.child(
                     div()
+                        .id("api-history-items")
                         .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().font_weight(WEIGHT_SEMIBOLD).child(label))
-                        .child(
-                            self.action("api-close-dialog", "关闭", false, cx, |app, cx| {
-                                app.features.api.workbench.dialog = None;
-                                cx.notify()
-                            }),
-                        ),
+                        .flex_col()
+                        .h(px(290.))
+                        .overflow_y_scroll()
+                        .when(self.features.api.history.is_empty(), |s| {
+                            s.items_center()
+                                .child(crate::app::studio::illustration(2).w(px(128.)).h(px(80.)))
+                                .child("暂无请求历史")
+                        })
+                        .children(self.features.api.history.iter().enumerate().rev().map(
+                            |(i, step)| {
+                                let step = step.clone();
+                                self.action(
+                                    format!("open-request-{i}"),
+                                    format!("{}  {}", step.method, step.url),
+                                    false,
+                                    cx,
+                                    move |app, cx| app.library_request(&step, None, cx),
+                                )
+                            },
+                        )),
                 )
-                .when(history, |s| {
-                    s.child(
-                        div()
-                            .id("api-history-items")
-                            .flex()
-                            .flex_col()
-                            .h(px(290.))
-                            .overflow_y_scroll()
-                            .when(self.features.api.history.is_empty(), |s| {
-                                s.items_center()
-                                    .child(
-                                        crate::app::studio::illustration(2).w(px(128.)).h(px(80.)),
-                                    )
-                                    .child("暂无请求历史")
-                            })
-                            .children(self.features.api.history.iter().enumerate().rev().map(
-                                |(i, step)| {
-                                    let step = step.clone();
-                                    self.action(
-                                        format!("open-request-{i}"),
-                                        format!("{}  {}", step.method, step.url),
-                                        false,
-                                        cx,
-                                        move |app, cx| app.library_request(&step, None, cx),
-                                    )
-                                },
-                            )),
-                    )
-                })
-                .when(!history, |s| {
-                    s.child(self.api_field(
-                        Cell::Data,
+            })
+            .when(!history, |s| {
+                s.child(self.api_field(
+                    Cell::Data,
+                    match label {
+                        "导入报文" => "粘贴 HTTP 请求报文",
+                        "导入 cURL" => "粘贴 cURL 命令",
+                        "环境变量" => "每行一项，格式 name=value，在请求中使用 {{name}}",
+                        "管理 Cookie" => "来源与 Cookie 之间使用制表符分隔",
+                        _ => "请求内容",
+                    },
+                    cx,
+                ))
+                .footer(DialogFooter::new().child(self.dialog_action(
+                    "api-modal-confirm",
+                    if matches!(label, "导出 cURL" | "生成代码") {
+                        "复制"
+                    } else {
+                        "确定"
+                    },
+                    true,
+                    cx,
+                    move |app, cx| {
+                        let wb = &mut app.features.api.workbench;
+                        let data = wb.data.clone();
+                        wb.dialog = None;
                         match label {
-                            "导入报文" => "粘贴 HTTP 请求报文",
-                            "导入 cURL" => "粘贴 cURL 命令",
-                            "环境变量" => "每行一项，格式 name=value，在请求中使用 {{name}}",
-                            "管理 Cookie" => "来源与 Cookie 之间使用制表符分隔",
-                            _ => "请求内容",
-                        },
-                        cx,
-                    ))
-                    .child(self.action(
-                        "api-modal-confirm",
-                        if matches!(label, "导出 cURL" | "生成代码") {
-                            "复制"
-                        } else {
-                            "确定"
-                        },
-                        true,
-                        cx,
-                        move |app, cx| {
-                            let wb = &mut app.features.api.workbench;
-                            let data = wb.data.clone();
-                            wb.dialog = None;
-                            match label {
-                                "导入报文" | "导入 cURL" => {
-                                    let step = if label == "导入报文" {
-                                        parse_message(&data)
-                                    } else {
-                                        parse_curl(&data)
-                                    };
-                                    match step {
-                                        Ok(s) => app.load_request(&s, cx),
-                                        Err(e) => {
-                                            app.features.api.workbench.dialog = Some(label);
-                                            app.set_toast(e, cx)
-                                        }
+                            "导入报文" | "导入 cURL" => {
+                                let step = if label == "导入报文" {
+                                    parse_message(&data)
+                                } else {
+                                    parse_curl(&data)
+                                };
+                                match step {
+                                    Ok(s) => app.load_request(&s, cx),
+                                    Err(e) => {
+                                        app.features.api.workbench.dialog = Some(label);
+                                        app.set_toast(e, cx)
                                     }
                                 }
-                                "环境变量" => wb.env = data,
-                                "管理 Cookie" => {
-                                    wb.cookies = data
-                                        .lines()
-                                        .filter_map(|l| {
-                                            l.split_once('\t')
-                                                .map(|(k, v)| (k.to_string(), v.to_string()))
-                                        })
-                                        .collect()
-                                }
-                                _ => cx.write_to_clipboard(ClipboardItem::new_string(data)),
                             }
-                            cx.notify()
-                        },
-                    ))
-                })
-        };
-        div()
-            .absolute()
-            .size_full()
-            .child(
-                div()
-                    .id("dismiss-api-menu")
-                    .absolute()
-                    .size_full()
-                    .occlude()
-                    .bg(rgba(0x00000044))
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.features.api.workbench.dialog = None;
+                            "环境变量" => wb.env = data,
+                            "管理 Cookie" => {
+                                wb.cookies = data
+                                    .lines()
+                                    .filter_map(|l| {
+                                        l.split_once('\t')
+                                            .map(|(k, v)| (k.to_string(), v.to_string()))
+                                    })
+                                    .collect()
+                            }
+                            _ => cx.write_to_clipboard(ClipboardItem::new_string(data)),
+                        }
                         cx.notify()
-                    })),
-            )
-            .child(inner.with_animation(
-                "http-menu",
-                crate::app::studio::ease(140, !self.state.settings.reduced_motion),
-                |s, t| s.opacity(t),
-            ))
-            .into_any_element()
+                    },
+                )))
+            })
     }
 }
 

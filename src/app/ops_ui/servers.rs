@@ -1,4 +1,5 @@
 use super::*;
+use gpui_component::dialog::{Dialog, DialogFooter};
 use std::{os::windows::process::CommandExt, process::Command};
 
 pub(super) const COLORS: [u32; 8] = [
@@ -49,6 +50,7 @@ impl GxboardApp {
     }
 
     fn apply_server(&mut self, kind: &str, profile: Option<&SshProfile>) {
+        self.features.issues.clear();
         let f = &mut self.features.forms;
         let ui = &mut self.features.ops.detail;
         let option = |key: &str, default: &str| {
@@ -140,9 +142,10 @@ impl GxboardApp {
 
     pub(in crate::app) fn render_server_wizard(
         &self,
+        dialog: Dialog,
         kind: &str,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Dialog {
         let ui = &self.features.ops.detail;
         let ssh = matches!(kind, "ssh" | "ssh-tunnel");
         let title = if ssh {
@@ -170,9 +173,9 @@ impl GxboardApp {
                 .flex()
                 .flex_col()
                 .gap(px(14.))
-                .child(self.ops_field("名称", InputId::SshName, "连接名称", cx))
+                .child(self.ops_field("名称 *", InputId::SshName, "连接名称", cx))
                 .child(self.ops_field(
-                    if serial { "串口" } else { "Host" },
+                    if serial { "串口 *" } else { "主机 *" },
                     InputId::SshHost,
                     if serial { "COM1" } else { "192.168.1.1" },
                     cx,
@@ -184,118 +187,76 @@ impl GxboardApp {
                     cx,
                 ))
                 .when(!serial, |s| {
-                    s.child(self.ops_field("User", InputId::SshUser, "可选", cx))
+                    s.child(self.ops_field("用户名", InputId::SshUser, "可选", cx))
                         .child(self.ops_field("密码", InputId::SshPassword, "可选", cx))
                 })
                 .into_any_element()
         };
         let back_kind = kind.to_owned();
-        div()
-            .id("server-modal")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(0x00000066))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_click(cx.listener(|app, _, _, cx| app.close_server_wizard(cx)))
-            .child(
-                div()
-                    .id("server-card")
-                    .occlude()
-                    .w(px(if ssh { 840. } else { 460. }))
-                    .bg(surface_color())
-                    .text_color(fg_color())
-                    .shadow_lg()
-                    .rounded(px(12.))
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .flex()
-                    .flex_col()
-                    .gap(px(15.))
-                    .p(px(24.))
+        dialog
+            .title(title)
+            .when(ssh, |d| {
+                d.w(px(680.))
+                    .description("填写主机和登录信息，保存前可先测试连接。")
+            })
+            .child(inner)
+            .footer(
+                DialogFooter::new()
+                    .child(self.dialog_action(
+                        "server-test",
+                        if self.features.ops.ssh_running {
+                            "测试中…"
+                        } else {
+                            "测试连接"
+                        },
+                        false,
+                        cx,
+                        Self::test_server,
+                    ))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(18.))
-                                    .font_weight(WEIGHT_SEMIBOLD)
-                                    .child(title),
-                            )
-                            .child(
-                                crate::app::studio::mini("server-close", "x", "关闭服务器设置")
-                                    .on_click(
-                                        cx.listener(|app, _, _, cx| app.close_server_wizard(cx)),
-                                    ),
-                            ),
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_size(px(12.))
+                            .text_color(fg_secondary())
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(self.features.ops.ssh_status.clone()),
                     )
-                    .child(inner)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(self.action(
-                                "server-test",
-                                if self.features.ops.ssh_running {
-                                    "测试中…"
-                                } else {
-                                    "测试连接"
-                                },
-                                false,
-                                cx,
-                                Self::test_server,
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .text_size(px(12.))
-                                    .text_color(fg_secondary())
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(self.features.ops.ssh_status.clone()),
-                            )
-                            .when(ui.from_selector, |s| {
-                                s.child(self.action(
-                                    "server-back",
-                                    "上一步",
-                                    false,
-                                    cx,
-                                    move |app, cx| {
-                                        app.close_server_wizard(cx);
-                                        app.db_new_draft(cx);
-                                        app.features.db.kind = back_kind.clone()
-                                    },
-                                ))
-                            })
-                            .child(self.action(
-                                "server-cancel",
-                                "取消",
-                                false,
-                                cx,
-                                Self::close_server_wizard,
-                            ))
-                            .child(self.action("server-save", "保存", true, cx, Self::save_server)),
-                    ),
+                    .when(ui.from_selector, |s| {
+                        s.child(self.dialog_action(
+                            "server-back",
+                            "上一步",
+                            false,
+                            cx,
+                            move |app, cx| {
+                                app.close_server_wizard(cx);
+                                app.db_new_draft(cx);
+                                app.features.db.kind = back_kind.clone()
+                            },
+                        ))
+                    })
+                    .child(self.dialog_action(
+                        "server-cancel",
+                        "取消",
+                        false,
+                        cx,
+                        Self::close_server_wizard,
+                    ))
+                    .child(self.dialog_action("server-save", "保存", true, cx, Self::save_server)),
             )
-            .into_any_element()
     }
 
     fn ssh_form(&self, cx: &mut Context<Self>) -> AnyElement {
         let ui = &self.features.ops.detail;
-        let tabs = crate::app::tabs(
+        let tabs = crate::app::section_tabs(
             "ssh-settings",
             ui.wizard_tab,
             ["标准", "隧道", "代理", "环境变量", "高级"],
             cx,
             |a, i, _| a.features.ops.detail.wizard_tab = i,
-        )
-        .segmented();
+        );
         let grid = || div().flex().gap(px(16.)).items_center().w_full();
         let field = |id, label, placeholder, cx: &mut Context<Self>| {
             div()
@@ -305,7 +266,11 @@ impl GxboardApp {
         };
         let hidden_hint =
             |text: &'static str| div().text_size(px(12.)).text_color(fg_muted()).child(text);
-        let body = div().flex().flex_col().gap(px(14.));
+        let short = self.features.panes.short;
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(if short { 8. } else { 12. }));
         let body = match ui.wizard_tab {
             0 => {
                 let colors = (0..=COLORS.len())
@@ -343,7 +308,7 @@ impl GxboardApp {
                             }))
                     })
                     .collect::<Vec<_>>();
-                let auth = crate::app::tabs(
+                let auth = crate::app::section_tabs(
                     "ssh-auth",
                     ui.auth,
                     ["密码", "私钥", "SSH Agent", "不验证"],
@@ -354,55 +319,48 @@ impl GxboardApp {
                         }
                         a.features.ops.detail.auth = i;
                     },
-                )
-                .pill();
+                );
                 body.child(
                     grid()
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .gap(px(8.))
-                                .text_size(px(13.))
-                                .child("颜色标签")
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .h(px(32.))
-                                        .gap(px(4.))
-                                        .children(colors),
-                                ),
-                        )
-                        .child(field(InputId::SshRemark, "备注", "可选", cx)),
+                        .child(field(
+                            InputId::SshName,
+                            "名称 *",
+                            "便于识别，如测试服务器",
+                            cx,
+                        ))
+                        .child(field(
+                            InputId::SshHost,
+                            "主机 *",
+                            "IP 或域名，不含协议和端口",
+                            cx,
+                        )),
                 )
                 .child(
                     grid()
-                        .child(field(InputId::SshName, "名称 *", "", cx))
-                        .child(field(InputId::SshHost, "Host *", "192.168.1.1", cx)),
-                )
-                .child(
-                    grid()
-                        .child(field(InputId::SshUser, "User", "root", cx))
+                        .child(field(InputId::SshUser, "用户名", "root", cx))
                         .child(field(InputId::SshPort, "端口", "22", cx)),
                 )
                 .child(auth)
                 .child(match ui.auth {
                     1 => grid()
+                        .items_end()
                         .child(field(
                             InputId::SshIdentity,
                             "私钥",
                             "选择或填写私钥路径",
                             cx,
                         ))
-                        .child(
-                            self.action("identity-browse", "浏览", false, cx, |app, cx| {
+                        .child(self.dialog_action(
+                            "identity-browse",
+                            "浏览",
+                            false,
+                            cx,
+                            |app, cx| {
                                 app.open_file(cx, |app, path, _| {
                                     app.features.forms.ssh_identity = path.display().to_string()
                                 })
-                            }),
-                        )
+                            },
+                        ))
                         .child(field(InputId::SshPassword, "私钥口令", "可选", cx))
                         .into_any_element(),
                     2 => {
@@ -419,6 +377,28 @@ impl GxboardApp {
                             "使用已保存的密码或私钥口令前，请先在系统 SSH 中核对主机指纹。",
                         ))
                     },
+                )
+                .child(
+                    grid()
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.))
+                                .text_sm()
+                                .font_weight(WEIGHT_MEDIUM)
+                                .child("颜色标签")
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .h(px(32.))
+                                        .gap(px(4.))
+                                        .children(colors),
+                                ),
+                        )
+                        .child(field(InputId::SshRemark, "备注", "可选", cx)),
                 )
             }
             1 => body
@@ -500,63 +480,118 @@ impl GxboardApp {
         div()
             .flex()
             .flex_col()
-            .gap(px(18.))
-            .min_h(px(360.))
+            .gap(px(if short { 12. } else { 16. }))
             .child(tabs)
             .child(body)
             .into_any_element()
     }
 
+    fn server_issues(&self, test: bool) -> Vec<(InputId, &'static str)> {
+        let f = &self.features.forms;
+        let ui = &self.features.ops.detail;
+        let serial = ui.wizard_kind == "serial";
+        let host = f.ssh_host.trim();
+        let user = f.ssh_user.trim();
+        let mut issues = vec![];
+        let mut check = |ok: bool, id, hint| {
+            if !ok {
+                issues.push((id, hint))
+            }
+        };
+        check(
+            test || !f.ssh_name.trim().is_empty(),
+            InputId::SshName,
+            "保存前请填写连接名称",
+        );
+        if serial {
+            check(
+                host.to_ascii_uppercase()
+                    .strip_prefix("COM")
+                    .is_some_and(positive_port),
+                InputId::SshHost,
+                "请输入串口名称，如 COM1",
+            );
+            check(
+                f.ssh_port.trim().parse::<u32>().is_ok_and(|n| n > 0),
+                InputId::SshPort,
+                "请输入正整数波特率",
+            )
+        } else {
+            check(
+                valid_host(host),
+                InputId::SshHost,
+                "请输入主机名或 IP，请勿包含协议或路径",
+            );
+            check(
+                positive_port(f.ssh_port.trim()),
+                InputId::SshPort,
+                "请输入 1–65535",
+            );
+        }
+        check(
+            !user.starts_with('-') && !user.contains(char::is_whitespace) && !user.contains('@'),
+            InputId::SshUser,
+            "请只填用户名，去掉 @、主机和空格",
+        );
+        if ui.forwarding {
+            check(
+                positive_port(f.ssh_tunnel_port.trim()),
+                InputId::SshTunnelPort,
+                "请输入 1–65535",
+            );
+            check(
+                valid_host(f.ssh_target.trim()),
+                InputId::SshTarget,
+                "请填写隧道目标地址",
+            );
+            check(
+                positive_port(f.ssh_target_port.trim()),
+                InputId::SshTargetPort,
+                "请输入 1–65535",
+            )
+        }
+        check(
+            f.ssh_proxy
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ".-_@:[]".contains(ch)),
+            InputId::SshProxy,
+            "请填写 [用户@]主机[端口]，去掉协议和路径",
+        );
+        check(
+            f.ssh_timeout.parse::<u16>().is_ok(),
+            InputId::SshTimeout,
+            "请输入 0–65535 秒",
+        );
+        check(
+            f.ssh_keepalive.parse::<u16>().is_ok(),
+            InputId::SshKeepalive,
+            "请输入 0–65535 秒",
+        );
+        issues
+    }
+    fn check_server(&mut self, test: bool, cx: &mut Context<Self>) -> bool {
+        let issues = self.server_issues(test);
+        if let Some((id, _)) = issues.first() {
+            self.features.ops.detail.wizard_tab = match id {
+                InputId::SshTunnelPort | InputId::SshTarget | InputId::SshTargetPort => 1,
+                InputId::SshProxy => 2,
+                InputId::SshTimeout | InputId::SshKeepalive => 4,
+                _ => 0,
+            };
+            self.features.ops.ssh_status.clear();
+        }
+        self.validate_fields(issues, cx)
+    }
     pub(super) fn server_profile(&self, test: bool) -> Result<SshProfile, &'static str> {
+        if let Some((_, hint)) = self.server_issues(test).first() {
+            return Err(hint);
+        }
         let f = &self.features.forms;
         let ui = &self.features.ops.detail;
         let kind = ui.wizard_kind.as_str();
         let name = f.ssh_name.trim();
         let host = f.ssh_host.trim();
         let user = f.ssh_user.trim();
-        if !test && name.is_empty() {
-            return Err("请填写名称");
-        }
-        if !valid_host(host) {
-            return Err(if kind == "serial" {
-                "请填写串口"
-            } else {
-                "请填写主机"
-            });
-        }
-        if kind == "serial" {
-            if !host
-                .to_ascii_uppercase()
-                .strip_prefix("COM")
-                .is_some_and(positive_port)
-                || !f.ssh_port.trim().parse::<u32>().is_ok_and(|n| n > 0)
-            {
-                return Err("请检查串口和波特率");
-            }
-        } else if !positive_port(f.ssh_port.trim()) {
-            return Err("请检查端口");
-        }
-        if user.starts_with('-') || user.contains(char::is_whitespace) || user.contains('@') {
-            return Err("请检查用户名");
-        }
-        if ui.forwarding
-            && (!positive_port(f.ssh_tunnel_port.trim())
-                || !positive_port(f.ssh_target_port.trim())
-                || !valid_host(f.ssh_target.trim()))
-        {
-            return Err("请检查隧道端口和目标 IP");
-        }
-        if !f.ssh_proxy.is_empty()
-            && !f
-                .ssh_proxy
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || ".-_@:[]".contains(ch))
-        {
-            return Err("请检查代理地址");
-        }
-        if f.ssh_timeout.parse::<u16>().is_err() || f.ssh_keepalive.parse::<u16>().is_err() {
-            return Err("请检查心跳和超时秒数");
-        }
         let mut options = std::collections::BTreeMap::new();
         for (k, v) in [
             ("local_port", &f.ssh_tunnel_port),
@@ -608,6 +643,9 @@ impl GxboardApp {
     }
 
     fn save_server(&mut self, cx: &mut Context<Self>) {
+        if !self.check_server(false, cx) {
+            return;
+        }
         let profile = match self.server_profile(false) {
             Ok(p) => p,
             Err(s) => {
@@ -690,6 +728,9 @@ impl GxboardApp {
     }
 
     fn test_server(&mut self, cx: &mut Context<Self>) {
+        if !self.check_server(true, cx) {
+            return;
+        }
         let p = match self.server_profile(true) {
             Ok(p) => p,
             Err(s) => {

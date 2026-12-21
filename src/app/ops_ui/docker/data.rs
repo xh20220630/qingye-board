@@ -91,6 +91,27 @@ pub(super) struct Row {
 }
 
 impl Row {
+    pub fn usage(&self, memory: bool) -> f64 {
+        if !memory {
+            return self.detail.trim_end_matches('%').parse().unwrap_or(-1.);
+        }
+        let used = self.middle.split('/').next().unwrap_or("").trim();
+        let n = used
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(used.len());
+        let unit = used[n..].trim().to_ascii_lowercase();
+        let radix: f64 = if unit.contains('i') { 1024. } else { 1000. };
+        let power = match unit.chars().next() {
+            Some('k') => 1,
+            Some('m') => 2,
+            Some('g') => 3,
+            Some('t') => 4,
+            _ => 0,
+        };
+        used[..n]
+            .parse::<f64>()
+            .map_or(-1., |n| n * radix.powi(power))
+    }
     pub fn allows(&self, action: Action) -> bool {
         match action {
             Action::Start => matches!(self.state.as_str(), "created" | "exited"),
@@ -130,12 +151,10 @@ impl Row {
     }
 
     fn parse(resource: Resource, value: &Value) -> Option<Self> {
-        let field = |key: &str| {
-            value
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
+        let field = |key: &str| match value.get(key) {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
         };
         let (name, middle, detail) = match resource {
             Containers => (field("Names"), field("Image"), field("Status")),
@@ -143,7 +162,18 @@ impl Row {
             Compose => (field("Name"), field("ConfigFiles"), field("Status")),
             Networks | Volumes => (field("Name"), field("Driver"), field("Scope")),
             Stats => (field("Name"), field("MemUsage"), field("CPUPerc")),
-            Disk => (field("Type"), field("Size"), field("Reclaimable")),
+            Disk => (
+                match field("Type").as_str() {
+                    "Images" => "镜像",
+                    "Containers" => "容器",
+                    "Local Volumes" | "Volumes" => "存储卷",
+                    "Build Cache" => "构建缓存",
+                    other => other,
+                }
+                .to_owned(),
+                field("Size"),
+                field("Reclaimable"),
+            ),
             Version => return None,
         };
         let id = field("ID");
@@ -321,6 +351,19 @@ mod tests {
         assert!(overview("[]").is_none());
     }
 
+    #[test]
+    fn stats_sort_on_bytes_and_percentage_not_lexical_order() {
+        let rows=parse_rows(Stats,"{\"Name\":\"web\",\"MemUsage\":\"1 GiB / 2 GiB\",\"CPUPerc\":\"9.8%\"}\n{\"Name\":\"db\",\"MemUsage\":\"750MiB / 1GiB\",\"CPUPerc\":\"70%\"}").unwrap();
+        assert!(rows[0].usage(true) > rows[1].usage(true));
+        assert!(rows[0].usage(false) < rows[1].usage(false));
+        let disk = parse_rows(
+            Disk,
+            r#"{"Type":"Local Volumes","Active":4,"TotalCount":10}"#,
+        )
+        .unwrap();
+        assert_eq!(disk[0].name, "存储卷");
+        assert!(disk[0].note.contains("4 / 10"));
+    }
     #[test]
     fn resource_columns_match_the_cli_fields() {
         for (kind, text, middle, detail) in [

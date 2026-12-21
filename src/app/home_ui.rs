@@ -1,5 +1,6 @@
 use gpui::prelude::*;
 use gpui::*;
+use gpui_component::dialog::{Dialog, DialogFooter};
 
 use crate::theme::*;
 
@@ -136,109 +137,82 @@ impl GxboardApp {
         cx.notify()
     }
 
-    pub(super) fn home_info(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, remove) = self.features.home.connection_info.clone()?;
-        let card = self.connections().into_iter().find(|p| p.id == id)?;
+    pub(super) fn connection_dialog_body(&self) -> super::dialogs::DialogBody {
+        let (id, remove) = self.features.home.connection_info.clone().unwrap();
+        let card = self.connections().into_iter().find(|p| p.id == id);
+        Box::new(move |app, dialog, _, cx| match &card {
+            Some(card) => app.home_info(dialog, card.clone(), remove, cx),
+            None => dialog.title("连接已移除"),
+        })
+    }
+    fn home_info(
+        &self,
+        dialog: Dialog,
+        card: ConnectionCard,
+        remove: bool,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
+        let id = card.id.clone();
         let close = |app: &mut GxboardApp, cx: &mut Context<GxboardApp>| {
             app.features.home.connection_info = None;
             cx.notify()
         };
-        Some(
-            div()
-                .id("connection-info")
-                .absolute()
-                .inset_0()
-                .bg(rgba(0x00000066))
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .on_click(cx.listener(move |app, _, _, cx| close(app, cx)))
-                .child(
-                    div()
-                        .id("connection-info-panel")
-                        .occlude()
-                        .on_click(|_, _, cx| cx.stop_propagation())
-                        .w(px(420.))
-                        .p(px(24.))
-                        .rounded(px(12.))
-                        .shadow_lg()
-                        .bg(surface_color())
-                        .flex()
-                        .flex_col()
-                        .gap(px(14.))
-                        .child(div().text_size(px(18.)).font_weight(WEIGHT_SEMIBOLD).child(
+        dialog
+            .title(if remove {
+                "删除连接"
+            } else {
+                "连接信息"
+            })
+            .when(remove, |d| {
+                d.description("确定删除这条连接？数据库文件和服务器数据将保留。")
+            })
+            .child(
+                div().flex().flex_col().gap_3().children(
+                    [
+                        ("名称", card.name.clone()),
+                        ("类型", card.label.to_string()),
+                        ("地址", card.address.clone()),
+                    ]
+                    .into_iter()
+                    .map(|(k, v)| {
+                        div()
+                            .flex()
+                            .text_size(px(13.))
+                            .child(div().w(px(64.)).flex_none().text_color(fg_muted()).child(k))
+                            .child(div().flex_1().child(v))
+                    }),
+                ),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(self.dialog_action(
+                        "cancel-info",
+                        if remove { "取消" } else { "关闭" },
+                        false,
+                        cx,
+                        close,
+                    ))
+                    .child(self.dialog_action(
+                        "accept-info",
+                        if remove { "删除" } else { "编辑" },
+                        true,
+                        cx,
+                        move |app, cx| {
+                            close(app, cx);
                             if remove {
-                                "删除连接"
+                                app.state.home_selected = None;
+                                if card.engine.is_some() {
+                                    app.db_delete_profile(&id, cx)
+                                } else {
+                                    app.ssh_select(&id, cx);
+                                    app.ssh_delete(cx)
+                                }
                             } else {
-                                "连接信息"
-                            },
-                        ))
-                        .children(
-                            [
-                                ("名称", card.name.clone()),
-                                ("类型", card.label.to_string()),
-                                ("地址", card.address.clone()),
-                            ]
-                            .into_iter()
-                            .map(|(k, v)| {
-                                div()
-                                    .flex()
-                                    .text_size(px(13.))
-                                    .child(
-                                        div()
-                                            .w(px(64.))
-                                            .flex_none()
-                                            .text_color(fg_muted())
-                                            .child(k),
-                                    )
-                                    .child(div().flex_1().child(v))
-                            }),
-                        )
-                        .when(remove, |s| {
-                            s.child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(fg_secondary())
-                                    .child("确定删除这条连接？数据库文件和服务器数据将保留。"),
-                            )
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.))
-                                .child(self.action(
-                                    "cancel-info",
-                                    if remove { "取消" } else { "关闭" },
-                                    false,
-                                    cx,
-                                    close,
-                                ))
-                                .child(self.action(
-                                    "accept-info",
-                                    if remove { "删除" } else { "编辑" },
-                                    true,
-                                    cx,
-                                    move |app, cx| {
-                                        close(app, cx);
-                                        if remove {
-                                            app.state.home_selected = None;
-                                            if card.engine.is_some() {
-                                                app.db_delete_profile(&id, cx)
-                                            } else {
-                                                app.ssh_select(&id, cx);
-                                                app.ssh_delete(cx)
-                                            }
-                                        } else {
-                                            app.home_command(&card, "编辑", cx)
-                                        }
-                                    },
-                                )),
-                        ),
-                )
-                .into_any_element(),
-        )
+                                app.home_command(&card, "编辑", cx)
+                            }
+                        },
+                    )),
+            )
     }
 }
 

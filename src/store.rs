@@ -8,9 +8,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Software;
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiProfile {
+    pub id: String,
+    pub name: String,
+    pub base: String,
+    pub model: String,
+    #[serde(with = "crate::secrets")]
+    pub key: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub ai_profiles: Vec<AiProfile>,
+    pub ai_active: String,
+    pub ai_acp: String,
     pub theme: String,
     pub accent: String,
     pub layout: String,
@@ -51,10 +65,13 @@ impl Default for Settings {
             launch_at_startup: false,
             show_table_comments: true,
             show_field_types: true,
+            ai_profiles: vec![],
+            ai_active: String::new(),
+            ai_acp: String::new(),
             ai_provider: "deepseek".to_string(),
             ai_configured: false,
             ai_base_url: "https://api.deepseek.com".to_string(),
-            ai_model: "deepseek-chat".to_string(),
+            ai_model: "deepseek-flash".to_string(),
             ai_api_key: String::new(),
             ai_auto_redis: false,
             ai_confirm_delete: true,
@@ -263,6 +280,8 @@ pub struct Account {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PersistentState {
+    #[serde(default, with = "crate::secrets")]
+    pub last_image: String,
     pub assistant: crate::app::assistant::Preferences,
     pub account: Account,
     pub recent_items: Vec<(String, i64)>,

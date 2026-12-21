@@ -170,3 +170,6 @@ fn submenu_opens_on_hover_and_closes_with_its_parent(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("command").is_none());
     assert!(cx.debug_bounds("format").is_none());
 }
+
+#[cfg(test)]
+mod dialog;

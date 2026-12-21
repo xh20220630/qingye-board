@@ -2702,6 +2702,7 @@ dependencies = [
 name = "gxboard"
 version = "0.8.1"
 dependencies = [
+ "anyhow",
  "base64 0.23.1",
  "chrono",
  "csv",
@@ -2712,6 +2713,7 @@ dependencies = [
  "gpui-kit-assets",
  "gpui_platform",
  "image",
+ "lsp-types",
  "mongodb",
  "mysql",
  "pbkdf2",

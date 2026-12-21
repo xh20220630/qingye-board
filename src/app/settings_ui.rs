@@ -2,8 +2,11 @@ use super::{GxboardApp, Route, color_svg, kit_icon, state::InputId};
 use crate::theme::*;
 use gpui::prelude::*;
 use gpui::*;
-use gpui_component::switch::Switch;
+use gpui_component::dialog::{Dialog, DialogFooter};
+use gpui_component::{ElementExt, switch::Switch};
 
+mod providers;
+pub(super) use providers::init_providers;
 const SECTIONS: [(&str, &str, &str); 6] = [
     (
         "外观",
@@ -27,6 +30,41 @@ const SECTIONS: [(&str, &str, &str); 6] = [
     ),
     ("更新管理", "cloud-download", "软件版本 检查更新"),
     ("关于我们", "info", "GXboard 版本"),
+];
+
+const OPTIONS: &[(usize, &str, &str, &str)] = &[
+    (0, "theme", "主题", "亮色 浅色 暗色 深色 跟随系统"),
+    (0, "color", "配色主题", "强调色 自定义颜色"),
+    (0, "layout", "界面布局", "顶部导航 侧边导航"),
+    (0, "reduce-motion", "减少动态效果", "动画 动效"),
+    (1, "tray", "启用系统托盘", "后台运行"),
+    (1, "close-tray", "关闭时最小化到托盘", "隐藏窗口"),
+    (1, "startup", "开机自启动", "登录系统启动"),
+    (1, "guide", "新手引导", "示例 SQL 练习场"),
+    (2, "comments", "显示表注释", "按注释搜索"),
+    (2, "column-types", "显示字段类型", "查询结果 列名"),
+    (2, "confirm-query", "查询前确认", "AI SQL SELECT SHOW DESC"),
+    (2, "confirm-insert", "新增前确认", "AI SQL INSERT"),
+    (2, "confirm-update", "修改前确认", "AI SQL UPDATE"),
+    (2, "confirm-delete", "删除前确认", "AI SQL DELETE"),
+    (2, "auto-redis", "Redis 只读命令", "自动执行 GET TTL"),
+    (
+        3,
+        "provider",
+        "服务商",
+        "OpenAI DeepSeek 深度求索 Ollama 自定义 供应商 Claude Codex ACP OpenCode Gemini CLI",
+    ),
+    (3, "API Base URL", "API Base URL", "接口 服务地址"),
+    (3, "模型", "模型", "模型名称"),
+    (3, "API Key（选填）", "API Key", "密钥"),
+    (
+        3,
+        "tools",
+        "系统操作",
+        "授权 权限 工具调用 Function Calling 指令",
+    ),
+    (4, "update", "检查更新", "软件版本 发布"),
+    (5, "about", "关于 GXboard", "版本 技术方向"),
 ];
 
 fn caption(text: &'static str) -> Div {
@@ -166,16 +204,9 @@ impl GxboardApp {
                     ))),
             );
         let mut found = false;
-        for (i, &(label, _, terms)) in SECTIONS.iter().enumerate() {
-            if if needle.is_empty() {
-                i != section
-            } else {
-                !format!("{label} {terms}").to_lowercase().contains(&needle)
-            } {
-                continue;
-            }
+        if needle.is_empty() {
             found = true;
-            let page = match i {
+            let page = match section {
                 0 => self.render_settings_appearance(cx),
                 1 => self.render_settings_general(cx),
                 2 => self.render_settings_database(cx),
@@ -191,14 +222,66 @@ impl GxboardApp {
                     .bg(surface_color())
                     .border_1()
                     .border_color(border())
-                    .rounded(px(15.))
-                    .p(px(22.))
-                    .gap(px(18.))
-                    .when(!needle.is_empty(), |s| {
-                        s.child(caption(label)).child(rule())
-                    })
+                    .rounded(px(14.))
+                    .p(px(19.))
+                    .gap_4()
                     .child(page),
-            )
+            );
+        } else {
+            for &(i, id, title, keywords) in OPTIONS {
+                let (group, icon, _) = SECTIONS[i];
+                let info = format!("{group}  /  {keywords}");
+                if !format!("{title} {info}").to_lowercase().contains(&needle) {
+                    continue;
+                }
+                found = true;
+                main = main.child(
+                    div()
+                        .id(format!("setting-hit-{id}"))
+                        .cursor_pointer()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_3()
+                        .p_3()
+                        .rounded_lg()
+                        .bg(surface_color())
+                        .border_1()
+                        .border_color(border())
+                        .hover(|s| s.border_color(primary_ring()).bg(primary_soft()))
+                        .child(kit_icon(icon, 18., fg_secondary()))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .font_weight(WEIGHT_SEMIBOLD)
+                                        .text_size(px(14.))
+                                        .child(super::feedback::highlight(title, &needle)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(fg_secondary())
+                                        .child(super::feedback::highlight(&info, &needle)),
+                                ),
+                        )
+                        .child(kit_icon("chevron-right", 16., fg_secondary()))
+                        .on_click(cx.listener(move |a, _, _, cx| {
+                            a.settings_open_section(i, cx);
+                            if i == 3 && matches!(id, "模型" | "API Base URL" | "API Key（选填）")
+                            {
+                                a.features.settings.acp_tab = false;
+                            }
+                            a.features.settings.locate = id;
+                            a.features.settings.scroll_pending.set(true);
+                            cx.notify()
+                        })),
+                );
+            }
         }
         if !found {
             main = main.child(
@@ -217,6 +300,7 @@ impl GxboardApp {
             .child(
                 div()
                     .id(format!("settings-body-{section}"))
+                    .track_scroll(&self.features.settings.scroll)
                     .flex_1()
                     .min_w(px(0.))
                     .h_full()
@@ -392,7 +476,7 @@ impl GxboardApp {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(caption("主题"))
+                    .child(self.setting_anchor("theme", caption("主题")))
                     .child(div().flex().gap(px(12.)).children(themes)),
             )
             .child(rule())
@@ -406,7 +490,7 @@ impl GxboardApp {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(caption("配色主题"))
+                            .child(self.setting_anchor("color", caption("配色主题")))
                             .child(muted(accent_name.to_owned())),
                     )
                     .child(
@@ -485,7 +569,7 @@ impl GxboardApp {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(caption("界面布局"))
+                    .child(self.setting_anchor("layout", caption("界面布局")))
                     .child(div().flex().gap(px(12.)).children(layouts)),
             )
             .child(rule())
@@ -499,6 +583,31 @@ impl GxboardApp {
             .into_any_element()
     }
 
+    fn setting_anchor(&self, id: &str, block: Div) -> Div {
+        if self.features.settings.locate != id {
+            return block;
+        }
+        let scroll = self.features.settings.scroll.clone();
+        let pending = self.features.settings.scroll_pending.clone();
+        block
+            .bg(primary_soft())
+            .relative()
+            .border_l_2()
+            .border_color(accent_color())
+            .rounded_md()
+            .on_prepaint(move |bounds, _, cx| {
+                if pending.replace(false) {
+                    cx.defer(move |cx| {
+                        let gap = bounds.origin.y - scroll.bounds().origin.y;
+                        scroll.set_offset(point(
+                            px(0.),
+                            (scroll.offset().y - gap + px(68.)).min(px(0.)),
+                        ));
+                        cx.refresh_windows()
+                    })
+                }
+            })
+    }
     fn setting_toggle(
         &self,
         id: &'static str,
@@ -508,7 +617,7 @@ impl GxboardApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let checked = *field(&mut self.state.settings.clone());
-        div()
+        self.setting_anchor(id, div())
             .flex()
             .items_center()
             .gap(px(18.))
@@ -571,90 +680,82 @@ impl GxboardApp {
             .child(group().child(self.setting_toggle("tray","启用系统托盘","在菜单栏 / 任务栏显示图标，关闭窗口后可随时唤回。",|s|&mut s.tray_enabled,cx)))
             .child(group().child(self.setting_toggle("close-tray","关闭时最小化到托盘","点击窗口关闭按钮时隐藏到托盘而非退出应用。",|s|&mut s.close_to_tray,cx)))
             .child(group().child(self.setting_toggle("startup","开机自启动","登录操作系统后自动启动 GXboard。",|s|&mut s.launch_at_startup,cx)))
-            .child(group().flex().items_center().h(px(66.)).px(px(16.))
-                .child(div().flex_1().flex().flex_col().gap(px(3.)).child(div().text_size(px(13.)).child("新手引导")).child(muted("分步演示如何新建连接、切换工作区、使用 AI 助手与云端同步。")))
-                .child(self.action("guide-start","重新开始引导",false,cx,|app,cx|{app.go(Route::Home,cx);app.features.settings.guide=Some(0)})))
+            .child(self.setting_anchor("guide",group()).flex().items_center().h(px(66.)).px(px(16.))
+                .child(div().flex_1().flex().flex_col().gap(px(3.)).child(div().text_size(px(13.)).child("新手引导")).child(muted("试用本地查询，认识连接、搜索和助手入口。")))
+                .child(self.action("guide-start","重新开始引导",false,cx,|app,cx|{app.go(Route::Home,cx);app.features.home.panel=false;app.features.settings.guide=Some(0)})))
             .child(muted("左键单击托盘图标恢复窗口，右键打开快捷菜单。最小化到托盘后应用仍在后台运行，可从托盘或程序坞重新打开。").mt(px(8.)))
             .into_any_element()
     }
 
-    pub(super) fn guide(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
-        let steps = [
+    pub(in crate::app) fn guide(&self, dialog: Dialog, i: usize, cx: &mut Context<Self>) -> Dialog {
+        let (title, hint, action) = [
             (
+                "连接到你的数据",
+                "工作台上方的「新建」可以创建数据库或服务器连接。准备好主机、端口和登录方式，建议先测试再保存。",
                 "新建连接",
-                "点击「我的连接」右上角的新建，选择数据库或服务器类型，也可以使用 URI。",
             ),
             (
-                "切换工作区",
-                "通过导航栏切换开发、运维、测试、软件服务和工具箱。",
+                "运行第一条查询",
+                "点击高亮的「SQL 练习场」打开本地示例库。按 F5 运行，再切换到图表核对服务延迟，无需服务器。",
+                "打开练习场",
             ),
             (
-                "AI 助手",
-                "在设置中选择模型后，点击右上角打开 AI 助手，当前工作区会保留。",
+                "快速查找",
+                "顶部搜索框和 Ctrl K 可以查找命令、连接、文档及草稿。试试输入“终端”。",
+                "打开搜索",
             ),
             (
-                "云端同步",
-                "在笔记本的「云端存储与同步」中配置 WebDAV 目录，手动合并或上传已保存的笔记。",
+                "从当前页面提问",
+                "点击顶部的「AI 助手」查看当前上下文。用 @ 引用资源，用 / 打开命令。",
+                "打开助手",
             ),
-        ];
-        let (title, desc) = steps[i];
-        div()
-            .id("guide-screen")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(0x00000055))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .w(px(390.))
-                    .bg(surface_color())
-                    .rounded(px(14.))
-                    .p(px(20.))
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-                    .gap(px(14.))
-                    .child(caption(title))
-                    .child(div().text_size(px(13.)).line_height(px(21.)).child(desc))
+        ][i.min(3)];
+        dialog
+            .title(format!("{title}  ·  {} / 4", i + 1))
+            .description(hint)
+            .footer(
+                DialogFooter::new()
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(muted(format!("{} / 4", i + 1)))
-                            .child(div().flex_1())
-                            .child(self.action("guide-skip", "跳过", false, cx, |app, cx| {
-                                app.features.settings.guide = None;
+                        self.dialog_action("guide-skip", "跳过", false, cx, |a, cx| {
+                            a.features.settings.guide = None;
+                            cx.notify()
+                        }),
+                    )
+                    .when(i > 0, |s| {
+                        s.child(self.dialog_action(
+                            "guide-prev",
+                            "上一步",
+                            false,
+                            cx,
+                            move |a, cx| {
+                                a.features.settings.guide = Some(i - 1);
                                 cx.notify()
-                            }))
-                            .when(i > 0, |s| {
-                                s.child(self.action(
-                                    "guide-prev",
-                                    "上一步",
-                                    false,
-                                    cx,
-                                    move |app, cx| {
-                                        app.features.settings.guide = Some(i - 1);
-                                        cx.notify()
-                                    },
-                                ))
-                            })
-                            .child(self.action(
-                                "guide-next",
-                                if i == 3 { "完成" } else { "下一步" },
-                                true,
-                                cx,
-                                move |app, cx| {
-                                    app.features.settings.guide = (i < 3).then_some(i + 1);
-                                    cx.notify()
-                                },
-                            )),
-                    ),
+                            },
+                        ))
+                    })
+                    .child(div().flex_1())
+                    .child(
+                        self.dialog_action("guide-act", action, false, cx, move |a, cx| {
+                            a.features.settings.guide = None;
+                            match i {
+                                0 => a.db_new_draft(cx),
+                                1 => a.sql_lab(cx),
+                                2 => a.open_palette(cx),
+                                _ => a.toggle_assistant(cx),
+                            }
+                        }),
+                    )
+                    .child(self.dialog_action(
+                        "guide-next",
+                        if i == 3 { "完成" } else { "下一步" },
+                        true,
+                        cx,
+                        move |a, cx| {
+                            a.features.settings.guide = (i < 3).then_some(i + 1);
+                            cx.notify()
+                        },
+                    )),
             )
-            .into_any_element()
     }
 
     fn render_settings_database(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -704,7 +805,7 @@ impl GxboardApp {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(caption("GXboard"))
+                            .child(self.setting_anchor("update", caption("GXboard")))
                             .child(muted(concat!("当前版本：v", env!("CARGO_PKG_VERSION")))),
                     )
                     .child(
@@ -784,7 +885,10 @@ impl GxboardApp {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(caption(concat!("GXboard v", env!("CARGO_PKG_VERSION"))))
+            .child(self.setting_anchor(
+                "about",
+                caption(concat!("GXboard v", env!("CARGO_PKG_VERSION"))),
+            ))
             .child(
                 div()
                     .text_size(px(14.))
@@ -802,135 +906,6 @@ impl GxboardApp {
             ))
             .into_any_element()
     }
-    fn render_settings_ai(&self, cx: &mut Context<Self>) -> AnyElement {
-        let message = if self.features.settings.message.is_empty() {
-            div().into_any_element()
-        } else {
-            div()
-                .px(px(10.0))
-                .py(px(8.0))
-                .rounded(px(7.0))
-                .bg(rgba(0x10b9811a))
-                .text_size(px(12.0))
-                .text_color(success_text_color())
-                .child(self.features.settings.message.clone())
-                .into_any_element()
-        };
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .flex_none()
-            .gap(px(12.0))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(caption("服务商"))
-                    .child(muted("兼容 OpenAI Chat Completions 协议")),
-            )
-            .child(
-                div().flex().gap(px(8.)).flex_wrap().children(
-                    [
-                        ("DeepSeek", "https://api.deepseek.com", "deepseek-chat"),
-                        ("OpenAI", "https://api.openai.com/v1", ""),
-                        ("Ollama", "http://localhost:11434/v1", ""),
-                        ("自定义", "", ""),
-                    ]
-                    .into_iter()
-                    .map(|(label, base, model)| {
-                        self.action(
-                            format!("provider-{label}"),
-                            label,
-                            self.features.forms.ai_base == base,
-                            cx,
-                            move |app, cx| {
-                                let f = &mut app.features.forms;
-                                if f.ai_base != base {
-                                    f.ai_base = base.into();
-                                    f.ai_model = model.into();
-                                    f.ai_key.clear();
-                                    app.features.settings.models.clear();
-                                    app.features.settings.message.clear();
-                                    cx.notify()
-                                }
-                            },
-                        )
-                    }),
-                ),
-            )
-            .child(self.settings_field(
-                "API Base URL",
-                InputId::AiBase,
-                "https://api.deepseek.com",
-                cx,
-            ))
-            .child(self.settings_field("模型", InputId::AiModel, "deepseek-chat", cx))
-            .child(self.settings_field("API Key（选填）", InputId::AiKey, "sk-…（本地保存）", cx))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        crate::app::command_button("settings-save-ai", true)
-                            .on_click(cx.listener(|this, _, _, cx| this.settings_save_ai(cx)))
-                            .child("保存配置"),
-                    )
-                    .child(
-                        crate::app::command_button("settings-test-ai", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.settings_test_ai(cx)))
-                            .child("测试连接"),
-                    ),
-            )
-            .child(self.action(
-                "models-fetch",
-                "获取可用模型",
-                false,
-                cx,
-                Self::settings_fetch_models,
-            ))
-            .child(message)
-            .when(!self.features.settings.models.is_empty(), |s| {
-                s.child(
-                    div()
-                        .id("ai-model-list")
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .max_h(px(180.))
-                        .overflow_y_scroll()
-                        .children(self.features.settings.models.iter().enumerate().map(
-                            |(i, model)| {
-                                let model = model.clone();
-                                self.action(
-                                    format!("ai-model-{i}"),
-                                    model.clone(),
-                                    self.features.forms.ai_model == model,
-                                    cx,
-                                    move |app, cx| {
-                                        app.features.forms.ai_model = model.clone();
-                                        app.features.settings.message =
-                                            "已选择模型，点击保存后生效".into();
-                                        cx.notify()
-                                    },
-                                )
-                            },
-                        )),
-                )
-            })
-            .child(div().text_size(px(11.0)).text_color(fg_muted()).child(
-                if self.state.settings.ai_api_key.trim().is_empty() {
-                    "自建或本地模型可留空。"
-                } else {
-                    "当前已保存 AI API Key（界面不回显明文）。"
-                },
-            ))
-            .child(self.assistant_settings(cx))
-            .into_any_element()
-    }
-
     fn settings_field(
         &self,
         label: &'static str,
@@ -951,71 +926,29 @@ impl GxboardApp {
                     .child(label),
             )
             .child(self.input_box(id, placeholder, cx))
+            .map(|s| self.setting_anchor(label, s))
             .into_any_element()
     }
 
     pub(super) fn settings_open_section(&mut self, section: usize, cx: &mut Context<Self>) {
+        self.features.settings.locate = "";
+        self.features.settings.scroll.set_offset(Default::default());
         self.features.forms.settings_search.clear();
         self.features.settings.section = section;
         self.features.active_input = None;
         if section == 3 {
-            let settings = &self.state.settings;
-            let f = &mut self.features.forms;
-            if f.ai_base.trim().is_empty() {
-                f.ai_base = settings.ai_base_url.clone();
-            }
-            if f.ai_model.trim().is_empty() {
-                f.ai_model = settings.ai_model.clone();
-            }
-            if f.ai_key.is_empty() && f.ai_base.trim() == settings.ai_base_url {
-                f.ai_key = settings.ai_api_key.clone();
-            }
             self.features.settings.message.clear();
+            if self.features.settings.acp_tab {
+                self.scan_agents(cx);
+            }
         }
-        cx.notify();
-    }
-
-    fn settings_save_ai(&mut self, cx: &mut Context<Self>) {
-        let f = &self.features.forms;
-        let base = f.ai_base.trim().to_string();
-        let model = f.ai_model.trim().to_string();
-        let key = f.ai_key.trim().to_string();
-        if base.is_empty() || model.is_empty() {
-            self.features.settings.message = "请填写 API Base URL 和模型".to_string();
-            cx.notify();
-            return;
-        }
-        if self.features.assistant.task.is_some() {
-            self.features.settings.message = "请先完成或停止当前任务再切换模型".into();
-            cx.notify();
-            return;
-        }
-        self.features.assistant.generation += 1;
-        self.state.assistant.verified.clear();
-        self.state.settings.ai_configured = true;
-        self.state.settings.ai_provider = match base.as_str() {
-            "https://api.deepseek.com" => "deepseek",
-            "https://api.openai.com/v1" => "openai",
-            "http://localhost:11434/v1" => "ollama",
-            _ => "custom",
-        }
-        .into();
-        self.state.settings.ai_base_url = base;
-        self.state.settings.ai_model = model;
-        self.state.settings.ai_api_key = key;
-        self.persist();
-        if let Some(e) = &self.save_error {
-            self.features.settings.message = e.clone();
-            cx.notify();
-            return;
-        }
-        self.features.settings.message = "AI 设置已保存到本地".to_string();
-        self.set_toast("AI 设置已保存", cx);
-        self.probe_model(cx);
-        cx.notify();
+        cx.notify()
     }
 
     fn settings_fetch_models(&mut self, cx: &mut Context<Self>) {
+        let Some(epoch) = self.begin_api_request(cx) else {
+            return;
+        };
         let f = &self.features.forms;
         let base = f
             .ai_base
@@ -1029,10 +962,11 @@ impl GxboardApp {
             format!("Authorization: Bearer {}", f.ai_key.trim())
         };
         self.features.settings.models.clear();
+        self.features.forms.ai_model_filter.clear();
         self.features.settings.message = "正在获取模型…".into();
         cx.notify();
         let task = cx.background_spawn(async move {
-            let response = crate::net::http_request("GET", &url, &headers, "", 20);
+            let response = crate::net::request_bytes("GET", &url, &headers, b"", 20, false);
             if let Some(e) = response.error {
                 return Err(e);
             }
@@ -1056,6 +990,9 @@ impl GxboardApp {
             let result = task.await;
             let _ = this.update(cx, |app, cx| {
                 let settings = &mut app.features.settings;
+                if settings.ai_epoch != epoch {
+                    return;
+                }
                 settings.message = match result {
                     Ok(models) => {
                         settings.models = models;
@@ -1070,6 +1007,9 @@ impl GxboardApp {
     }
 
     fn settings_test_ai(&mut self, cx: &mut Context<Self>) {
+        let Some(epoch) = self.begin_api_request(cx) else {
+            return;
+        };
         let f = &self.features.forms;
         let key = f.ai_key.trim().to_string();
         let base = f.ai_base.trim().trim_end_matches('/').to_string();
@@ -1089,8 +1029,7 @@ impl GxboardApp {
         let body = serde_json::json!({
             "model": model,
             "messages": [{"role": "user", "content": "Reply with exactly: OK"}],
-            "stream": false,
-            "max_tokens": 8
+            "stream": false
         })
         .to_string();
         let mut headers = String::from("Content-Type: application/json");
@@ -1098,11 +1037,14 @@ impl GxboardApp {
             headers.push_str(&format!("\nAuthorization: Bearer {key}"));
         }
         let task = cx.background_spawn(async move {
-            crate::net::http_request("POST", &url, &headers, &body, 30)
+            crate::net::request_bytes("POST", &url, &headers, body.as_bytes(), 30, false)
         });
         cx.spawn(async move |this, cx| {
             let response = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.features.settings.ai_epoch != epoch {
+                    return;
+                }
                 if let Some(error) = response.error {
                     this.features.settings.message = format!("测试失败：{error}");
                 } else if let Ok(json) = serde_json::from_str::<serde_json::Value>(&response.body) {

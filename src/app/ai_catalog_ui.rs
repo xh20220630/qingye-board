@@ -444,10 +444,9 @@ impl GxboardApp {
                 .to_owned()
         }));
         let shortcuts = div().flex_1().min_w_0().child(
-            super::tabs("catalog-categories", active, labels, cx, |a, i, _| {
+            super::section_tabs("catalog-categories", active, labels, cx, |a, i, _| {
                 a.features.toolbox.ai_category = i
             })
-            .pill()
             .menu(true),
         );
         let header = div()

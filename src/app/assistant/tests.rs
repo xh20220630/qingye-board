@@ -225,6 +225,38 @@ fn verifies_tool_and_result_round_trip() {
     mock_model(true)
 }
 #[test]
+fn probe_errors_keep_status_and_hide_credentials() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1/chat/completions", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        let req = server.recv().unwrap();
+        req.respond(
+            tiny_http::Response::from_string(r#"{"error":{"message":"bad testing_secret"}}"#)
+                .with_status_code(401),
+        )
+        .unwrap();
+    });
+    let error = settings::probe(url, "testing_secret".into(), "mock".into()).unwrap_err();
+    worker.join().unwrap();
+    assert!(
+        error.contains("HTTP 401")
+            && error.contains("接口服务")
+            && !error.contains("testing_secret"),
+        "{error}"
+    );
+    let mut body = json!({});
+    assert!(settings::tool_mode(
+        "https://api.deepseek.com/chat/completions",
+        &mut body
+    ));
+    assert_eq!(body["thinking"]["type"], "disabled");
+    assert!(!settings::tool_mode(
+        "https://api.deepseek.com.example.org/",
+        &mut json!({})
+    ))
+}
+
+#[test]
 fn text_only_model_does_not_gain_tools() {
     mock_model(false)
 }

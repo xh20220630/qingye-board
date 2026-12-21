@@ -25,6 +25,8 @@ macro_rules! fields {
 }
 
 fields! {
+    ResultTitle=>result_title,
+    CaseTitle=>case_title,
     DdlTable=>ddl_table,
     DdlField=>ddl_field,
     DdlOther=>ddl_other,
@@ -108,6 +110,9 @@ fields! {
     TunnelToken => tunnel_token,
     NoteTitle => note_title,
     NoteBody => note_body,
+    AiName => ai_name,
+    AiProviderFilter => ai_provider_filter,
+    AiModelFilter => ai_model_filter,
     AiBase => ai_base,
     AiModel => ai_model,
     AiKey => ai_key,
@@ -128,6 +133,7 @@ fields! {
     DbSearch => db_search,
     HomeSearch => home_search,
     DbPrompt => db_prompt,
+    DbHistory => db_history,
     EditCell => edit_cell,
     RedisArg => redis_arg,
     RedisFirst => redis_first,
@@ -166,12 +172,16 @@ pub struct DbUi {
     pub designer: super::designer::Designer,
     pub queries: super::database_ui::Queries,
     pub panel: super::insights::ResultPanel,
+    pub source: Option<super::insights::Source>,
     pub editor: SqlEditor,
     pub wizard: super::database_ui::Wizard,
     pub generation: u64,
     pub table: String,
     pub busy: bool,
     pub ai_prompt: bool,
+    pub inline_sql: bool,
+    pub grid_x: ScrollHandle,
+    pub grid_y: ScrollHandle,
     pub page: usize,
     pub edit: Option<(usize, usize)>,
     pub pending: std::collections::BTreeMap<(usize, usize), String>,
@@ -245,6 +255,15 @@ pub struct OpsUi {
 
 #[derive(Default)]
 pub struct NotesUi {
+    pub collapsed: bool,
+    pub format_hidden: bool,
+    pub drafts_hidden: bool,
+    pub library_hidden: bool,
+    pub draft_id: String,
+    pub revision: u64,
+    pub written: u64,
+    pub draft_error: bool,
+    pub sync_status: String,
     pub view: usize,
     pub confirm_delete: bool,
     pub drafts: std::collections::HashMap<String, (String, String, Option<String>)>,
@@ -260,6 +279,7 @@ pub struct NotesUi {
 
 #[derive(Default)]
 pub struct ToolboxUi {
+    pub last_action: Option<usize>,
     pub favorites: bool,
     pub busy: bool,
     pub category: usize,
@@ -270,11 +290,24 @@ pub struct ToolboxUi {
 
 #[derive(Default)]
 pub struct SettingsUi {
+    pub locate: &'static str,
+    pub scroll: ScrollHandle,
+    pub scroll_pending: std::rc::Rc<std::cell::Cell<bool>>,
     pub custom: bool,
     pub release: String,
     pub release_link: Option<String>,
     pub guide: Option<usize>,
     pub models: Vec<String>,
+    pub provider_id: String,
+    pub acp_tab: bool,
+    pub agents: Vec<super::acp::Detection>,
+    pub ai_epoch: u64,
+    pub ai_remove: bool,
+    pub scanning: bool,
+    pub installing_agent: Option<&'static str>,
+    pub agent_install_result: Option<(&'static str, Result<(), String>)>,
+    pub directory: Vec<(String, String)>,
+    pub catalog_query: bool,
     pub section: usize,
     pub message: String,
 }
@@ -295,6 +328,7 @@ pub struct FeatureState {
     pub assistant: super::assistant::Assistant,
     pub panes: super::panes::Panes,
     pub studio: super::studio::Studio,
+    pub issues: Vec<(InputId, &'static str)>,
     pub active_input: Option<InputId>,
     pub forms: FormFields,
     pub db: DbUi,
@@ -350,13 +384,37 @@ impl RenderOnce for Field {
                                         && app.features.forms.note_body != next;
                                     if id == InputId::AiBase && next != app.features.forms.ai_base {
                                         app.features.forms.ai_key.clear();
+                                        app.features.settings.models.clear();
+                                    }
+                                    if app.features.db.adding && app.input_value(id) != next {
+                                        app.features.db.wizard.invalidate();
+                                    }
+                                    app.features.issues.retain(|(i, _)| *i != id);
+                                    if matches!(
+                                        id,
+                                        InputId::AiBase | InputId::AiKey | InputId::AiModel
+                                    ) && next != app.input_value(id)
+                                    {
+                                        app.features.settings.ai_epoch += 1;
+                                        app.features.settings.message.clear();
+                                        if id == InputId::AiKey {
+                                            app.features.settings.models.clear()
+                                        }
                                     }
                                     *app.input_value_mut(id) = next;
+                                    if id == InputId::DbSql
+                                        && app.features.db.inline_sql
+                                        && let Some(id) = app.features.db.selected.clone()
+                                    {
+                                        app.features.db.wizard.ai_drafts.insert(id);
+                                    }
                                     if id == InputId::ChatInput {
                                         app.composer_changed();
                                     }
                                     if matches!(id, InputId::NoteTitle | InputId::NoteBody) {
                                         app.features.notes.confirm_delete = false;
+                                        app.features.notes.status.clear();
+                                        app.schedule_drafts(cx);
                                     }
                                     if id == InputId::ToolInput {
                                         app.features.toolbox.output.clear();
@@ -406,6 +464,7 @@ impl RenderOnce for Field {
                                     InputId::DbUri => app.db_parse_uri(cx),
                                     InputId::ApiUrl => app.send_api_request(cx),
                                     InputId::AccountPassword => app.account_action("login", cx),
+                                    InputId::DbPrompt => app.generate_sql(false, cx),
                                     InputId::DbSql if *secondary => app.db_run_sql(cx),
                                     _ => {}
                                 },
@@ -445,9 +504,15 @@ impl RenderOnce for Field {
                 InputId::ApiBody => "json",
                 _ => "plain",
             };
-            let state = bind!(EditorState, |s: EditorState| s
-                .language(language)
-                .line_number(true));
+            let state = bind!(EditorState, |s: EditorState| {
+                let mut s = s.language(language).line_number(true);
+                if id == InputId::DbSql {
+                    s.lsp_mut().completion_provider = Some(std::rc::Rc::new(
+                        super::database_ui::SqlProvider(owner.clone()),
+                    ));
+                }
+                s
+            });
             if let Some(editor) = sql_editor {
                 *editor.borrow_mut() = Some(state.downgrade());
             }
@@ -455,7 +520,7 @@ impl RenderOnce for Field {
                 .aria_label(placeholder)
                 .map(|editor| match id {
                     InputId::SftpText => editor.appearance(false).bordered(false).h(relative(1.)),
-                    InputId::DbSql => editor.h(px(124.)).h_full(),
+                    InputId::DbSql => editor.appearance(false).bordered(false).h(relative(1.)),
                     InputId::ServiceConfig => editor.h(px(340.)),
                     _ => editor.h(px(124.)),
                 })
@@ -504,6 +569,9 @@ impl RenderOnce for Field {
                     | InputId::HomeSearch
                     | InputId::SoftwareSearch
                     | InputId::DbSearch
+                    | InputId::DbHistory
+                    | InputId::AiProviderFilter
+                    | InputId::AiModelFilter
                     | InputId::SshSearch
                     | InputId::DbKindSearch
                     | InputId::SettingsSearch
@@ -512,6 +580,7 @@ impl RenderOnce for Field {
             );
             let height = match id {
                 InputId::Palette => 42.,
+                InputId::NoteTitle => 46.,
                 InputId::DbKindSearch | InputId::SettingsSearch | InputId::AiCatalogSearch => 34.,
                 _ if search => 28.,
                 _ => 32.,
@@ -528,7 +597,13 @@ impl RenderOnce for Field {
                     )
                 });
             Styled::h(input, px(height))
-                .cleanable(!secret)
+                .cleanable(!secret && id != InputId::NoteTitle)
+                .when(id == InputId::NoteTitle, |s| {
+                    s.appearance(false)
+                        .bordered(false)
+                        .text_size(px(23.))
+                        .font_weight(crate::theme::WEIGHT_BOLD)
+                })
                 .when(secret, |input| input.mask_toggle())
                 .into_any_element()
         };
@@ -561,7 +636,7 @@ impl GxboardApp {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        Field {
+        let field = Field {
             disabled: !enabled,
             composer: self.features.assistant.composer.clone(),
             sql_editor: (id == InputId::DbSql).then(|| self.features.db.editor.clone()),
@@ -571,6 +646,29 @@ impl GxboardApp {
             placeholder,
             focus: self.features.active_input == Some(id),
         }
-        .into_any_element()
+        .into_any_element();
+        if let Some((_, hint)) = self.features.issues.iter().find(|i| i.0 == id) {
+            return div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .gap(px(4.))
+                .child(field)
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(5.))
+                        .text_size(px(13.))
+                        .text_color(crate::theme::danger_text())
+                        .child(super::kit_icon(
+                            "circle-alert",
+                            14.,
+                            crate::theme::danger_text(),
+                        ))
+                        .child(*hint),
+                )
+                .into_any_element();
+        }
+        field
     }
 }

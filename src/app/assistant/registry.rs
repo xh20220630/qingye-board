@@ -402,7 +402,7 @@ impl GxboardApp {
             3 => self.features.studio.terminal.current_id(),
             4 => self.features.api.suite_selected.as_deref(),
             5 => match &self.overlay {
-                Some(Overlay::Drawer { id, .. }) => Some(id.as_str()),
+                Some(Overlay::Details { id, .. }) => Some(id.as_str()),
                 _ => None,
             },
             7 => self.features.notes.selected.as_deref(),

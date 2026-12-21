@@ -196,12 +196,14 @@ impl GxboardApp {
             self.state.assistant.recent.insert(0, cmd.into());
             self.state.assistant.recent.truncate(8);
         } else {
-            if !self.state.settings.ai_configured || self.state.settings.ai_model.trim().is_empty()
+            if self.state.settings.ai_acp.is_empty()
+                && (!self.state.settings.ai_configured
+                    || self.state.settings.ai_model.trim().is_empty())
             {
                 self.composer_error("请先在设置中保存模型，或输入 / 使用本地命令", cx);
                 return;
             }
-            if self.features.assistant.checking {
+            if self.features.assistant.checking && self.state.settings.ai_acp.is_empty() {
                 self.composer_error("正在检测模型，请稍候发送", cx);
                 return;
             }
@@ -308,7 +310,7 @@ impl GxboardApp {
             self.advance(task, cx)
         }
     }
-    pub(super) fn approve_batch(&mut self, yes: bool, cx: &mut Context<Self>) {
+    pub(in crate::app) fn approve_batch(&mut self, yes: bool, cx: &mut Context<Self>) {
         let Some(mut t) = self.features.assistant.task.take() else {
             return;
         };
@@ -509,8 +511,12 @@ impl GxboardApp {
         if task.tools && !task.declined {
             body["tools"] = Value::Array(task.schemas())
         }
+        let acp = settings.ai_acp.clone();
         let key = settings.ai_api_key.clone();
         let url = self.chat_url();
+        if task.tools {
+            settings::tool_mode(&url, &mut body);
+        }
         task.rounds += 1;
         task.partial.clear();
         let stop = task.stop.clone();
@@ -519,6 +525,15 @@ impl GxboardApp {
         let (send, recv) = std::sync::mpsc::channel::<String>();
         let abort = stop.clone();
         let future = cx.background_spawn(async move {
+            if !acp.is_empty() {
+                let text =
+                    crate::app::acp::run(&acp, Some(body["messages"].take()), &abort, move |s| {
+                        let _ = send.send(s.to_owned());
+                    })?;
+                let mut reply = crate::chat::Reply::default();
+                reply.text = text;
+                return Ok(reply);
+            }
             crate::chat::complete(url, key, body.to_string(), &abort, move |s| {
                 let _ = send.send(s.to_string());
             })

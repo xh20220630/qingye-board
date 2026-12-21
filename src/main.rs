@@ -5,6 +5,7 @@ mod app;
 mod brand_assets;
 mod capture;
 mod chat;
+mod image_import;
 mod model;
 mod net;
 mod remote;
@@ -21,7 +22,7 @@ use gpui::{
 use gpui_platform::application;
 
 fn main() {
-    if remote::answer_prompt() || accounts::service_mode() {
+    if image_import::picker_mode() || remote::answer_prompt() || accounts::service_mode() {
         return;
     }
     application()
@@ -43,7 +44,7 @@ fn main() {
                         appears_transparent: true,
                         ..Default::default()
                     }),
-                    window_min_size: Some(size(px(1040.0), px(680.0))),
+                    window_min_size: Some(size(px(780.0), px(590.0))),
                     ..Default::default()
                 },
                 |window, cx| {

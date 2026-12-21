@@ -194,6 +194,10 @@ impl GxboardApp {
             return;
         };
         let db = &self.features.db;
+        if self.stale_rows() {
+            self.set_toast("编辑器已变化，请先恢复原查询或放弃修改", cx);
+            return;
+        }
         if !db.browsed || db.busy || db.pending.is_empty() {
             return;
         }
@@ -268,12 +272,17 @@ impl GxboardApp {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(db.result_columns[col].clone())
                 .child(
                     div()
-                        .flex_1()
-                        .child(self.input_box(InputId::EditCell, "新值", cx)),
+                        .max_w(px(132.))
+                        .truncate()
+                        .child(db.result_columns[col].clone()),
                 )
+                .child(div().flex_1().min_w_0().child(self.input_box(
+                    InputId::EditCell,
+                    "新值",
+                    cx,
+                )))
                 .child(self.action(
                     "stage-cell",
                     "加入批次",
@@ -366,7 +375,7 @@ impl GxboardApp {
                 "点击单元格复制"
             })
             .child(div().flex_1())
-            .when(editable && !db.pending.is_empty(), |s| {
+            .when(!db.pending.is_empty(), |s| {
                 s.child(
                     self.action("discard-batch", "放弃修改", false, cx, |a, cx| {
                         if !a.features.db.busy {
@@ -385,6 +394,7 @@ impl GxboardApp {
             })
             .when(pages > 1, |s| {
                 s.child(self.action("db-back", "上一页", false, cx, |app, cx| {
+                    app.features.db.grid_y.set_offset(Default::default());
                     app.features.db.page = app.features.db.page.saturating_sub(1);
                     cx.notify()
                 }))
@@ -395,6 +405,7 @@ impl GxboardApp {
                     false,
                     cx,
                     move |app, cx| {
+                        app.features.db.grid_y.set_offset(Default::default());
                         app.features.db.page = (app.features.db.page + 1).min(pages - 1);
                         cx.notify()
                     },
@@ -646,35 +657,32 @@ impl GxboardApp {
     }
 
     pub(super) fn sql_assistant(&self, cx: &mut Context<Self>) -> AnyElement {
-        div().flex().gap(px(6.)).items_center()
-            .child(div().flex_1().child(self.input_box(InputId::DbPrompt,"描述表结构和需求，仅发送此描述和数据库类型",cx)))
-            .child(self.action("draft-sql","生成草稿",true,cx,|app,cx|{
-                let Some(p)=app.selected_db_profile() else{return};
-                let prompt=app.features.forms.db_prompt.trim();
-                let cfg=app.state.settings.clone();
-                if (!cfg.ai_configured&&cfg.ai_api_key.trim().is_empty())||prompt.is_empty(){app.set_toast("请配置 AI 服务并填写需求",cx);return}
-                let instruction=format!("Generate only a {} query, no markdown. {}",p.kind,prompt);
-                let before=app.features.forms.db_sql.clone();
-                app.run_db_task("生成查询草稿…",cx,move||{
-                    let mut url=cfg.ai_base_url.trim_end_matches('/').to_owned();
-                    if !url.ends_with("/chat/completions"){url.push_str("/chat/completions")}
-                    let mut headers=String::from("Content-Type: application/json");
-                    let key=cfg.ai_api_key.trim();
-                    if !key.is_empty(){headers.push_str(&format!("\nAuthorization: Bearer {key}"))}
-                    let data=serde_json::json!({"model":cfg.ai_model,"messages":[{"role":"user","content":instruction}]});
-                    let response=crate::net::http_request("POST",&url,&headers,&data.to_string(),90);
-                    if let Some(e)=response.error{return Err(e)}
-                    let value:serde_json::Value=serde_json::from_str(&response.body).map_err(|e|e.to_string())?;
-                    let sql=value["choices"][0]["message"]["content"].as_str().ok_or("未返回查询")?.trim();
-                    let sql=if sql.starts_with("```"){sql.split_once('\n').map_or(sql,|(_,sql)|sql.trim_end_matches("```"))}else{sql};
-                    Ok(sql.trim().to_owned())
-                },move|app,sql,cx|{
-                    if app.features.forms.db_sql!=before{app.set_toast("编辑器内容已改变，保留当前内容",cx);return}
-                    if let Some(id)=app.features.db.selected.clone(){app.features.db.wizard.ai_drafts.insert(id);}
-                    app.features.db.wizard.confirm=None;
-                    app.features.forms.db_sql=sql;app.set_toast("已生成草稿，请检查后手动执行",cx);
-                })
-            })).into_any_element()
+        div()
+            .flex()
+            .gap(px(6.))
+            .items_center()
+            .flex_none()
+            .px_3()
+            .py_1()
+            .bg(inset_color())
+            .child(super::kit_icon("sparkles", 15., accent_color()))
+            .child(div().flex_1().min_w_0().child(self.input_box(
+                InputId::DbPrompt,
+                "描述需求，例如按月统计订单金额 · 将发送需求和表字段名",
+                cx,
+            )))
+            .child(self.action("draft-sql", "生成草稿", true, cx, |app, cx| {
+                app.generate_sql(false, cx)
+            }))
+            .child(
+                super::studio::mini("close-ai", "x", "关闭").on_click(cx.listener(
+                    |a, _, _, cx| {
+                        a.features.db.ai_prompt = false;
+                        cx.notify()
+                    },
+                )),
+            )
+            .into_any_element()
     }
 }
 

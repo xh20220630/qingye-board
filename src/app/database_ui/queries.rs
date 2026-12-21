@@ -4,12 +4,15 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Query {
+    source: Option<crate::app::insights::Source>,
     text: String,
     table: String,
     ai: bool,
     fields: Vec<String>,
     rows: Vec<Vec<String>>,
     page: usize,
+    scroll_x: ScrollHandle,
+    scroll_y: ScrollHandle,
     browsed: bool,
     status: String,
     ok: bool,
@@ -56,11 +59,14 @@ impl GxboardApp {
             return;
         }
         book.items[book.active] = Query {
+            source: db.source.take(),
             text: std::mem::take(&mut self.features.forms.db_sql),
             ai: db.wizard.ai_drafts.remove(&id),
             fields: std::mem::take(&mut db.result_columns),
             rows: std::mem::take(&mut db.result_rows),
             page: db.page,
+            scroll_x: std::mem::take(&mut db.grid_x),
+            scroll_y: std::mem::take(&mut db.grid_y),
             table: std::mem::take(&mut db.table),
             status: std::mem::take(&mut db.message),
             ok: db.message_ok,
@@ -89,6 +95,9 @@ impl GxboardApp {
             db.wizard.ai_drafts.insert(id);
         }
         db.wizard.confirm = None;
+        db.source = q.source;
+        db.panel.details = false;
+        db.panel.preview = None;
         db.result_columns = q.fields;
         db.result_rows = q.rows;
         db.table = q.table;
@@ -96,6 +105,9 @@ impl GxboardApp {
         db.message_ok = q.ok;
         db.browsed = q.browsed;
         db.page = q.page;
+        db.grid_x = q.scroll_x;
+        db.grid_y = q.scroll_y;
+        db.panel.reset_chart();
         self.features.panes.sort = q.sort;
         db.edit = None;
         db.panel.view = 0;
@@ -158,7 +170,7 @@ impl GxboardApp {
             )));
         div()
             .flex()
-            .h(px(45.))
+            .h(px(41.))
             .items_center()
             .gap(px(6.))
             .px(px(9.))
@@ -180,12 +192,12 @@ impl GxboardApp {
                         .on_click(cx.listener(|a, _, _, cx| a.new_query_tab(cx))),
                 ),
             )
-            .child(kit_icon("database", 15., tone(0)))
+            .child(engine_icon(&profile.kind, 16.))
             .child(
                 div()
                     .text_size(px(12.))
                     .truncate()
-                    .max_w(px(172.))
+                    .max_w(px(150.))
                     .child(profile.name.clone()),
             )
             .child(

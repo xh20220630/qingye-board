@@ -18,6 +18,7 @@ pub(in crate::app) struct Run {
     pub problems: Vec<String>,
     pub log: String,
     pub origin: String,
+    pub sent: Option<ApiStep>,
 }
 
 #[derive(Deserialize)]
@@ -185,6 +186,20 @@ pub(super) fn resolve(step: &mut ApiStep, env: &str) -> Result<url::Url, String>
     Ok(url)
 }
 
+pub(super) fn attach_cookie(
+    step: &mut ApiStep,
+    url: &url::Url,
+    jar: &std::collections::HashMap<String, String>,
+) {
+    if let Some(v) = jar.get(&url.origin().ascii_serialization())
+        && !step
+            .headers
+            .lines()
+            .any(|h| h.to_ascii_lowercase().starts_with("cookie:"))
+    {
+        step.headers.push_str(&format!("\nCookie: {v}"))
+    }
+}
 pub(in crate::app) fn execute(
     base: &ApiStep,
     env: &mut String,
@@ -222,13 +237,17 @@ pub(in crate::app) fn execute(
         return run;
     }
     run.origin = url.origin().ascii_serialization();
-    if let Some(v) = cookies.and_then(|c| c.get(&run.origin))
-        && !step
-            .headers
-            .lines()
-            .any(|h| h.to_ascii_lowercase().starts_with("cookie:"))
-    {
-        step.headers.push_str(&format!("\nCookie: {v}"))
+    if let Some(jar) = cookies {
+        attach_cookie(&mut step, &url, jar)
+    }
+    if !suite {
+        run.sent = Some(step.clone())
+    } else {
+        run.sent = Some(ApiStep {
+            url: step.url.clone(),
+            method: step.method.clone(),
+            ..Default::default()
+        })
     }
     run.response = net::request_bytes(
         &step.method,
@@ -253,7 +272,12 @@ pub(in crate::app) fn execute(
     if suite {
         if !crate::app::api_suite_ui::status_matches(&step.expect_status, run.response.status) {
             run.problems.push(format!(
-                "状态码不符，实际 {}",
+                "状态码不符，预期 {}，实际 {}",
+                if step.expect_status.trim().is_empty() {
+                    "200–399"
+                } else {
+                    step.expect_status.trim()
+                },
                 run.response.status.unwrap_or_default()
             ))
         }
@@ -285,16 +309,16 @@ pub(in crate::app) fn run_suite(
         }
         let run = execute(step, &mut variables, true, None, true);
         ok &= run.ok();
-        let path = url::Url::parse(&step.url)
-            .map(|u| u.path().to_string())
-            .unwrap_or_else(|_| step.name.clone());
+        let path = super::review::target(run.sent.as_ref().unwrap_or(step));
         log.push_str(&format!(
-            "{}. {} {} {} · {} · {} ms · {}\n",
+            "{}. {} {} · {} · {} · {} ms · {}\n",
             i + 1,
             if run.ok() { "PASS" } else { "FAIL" },
-            step.method,
+            step.name.replace(['\r', '\n'], " "),
             path,
-            run.response.status.unwrap_or_default(),
+            run.response
+                .status
+                .map_or("无响应".into(), |v| format!("HTTP {v}")),
             run.response.elapsed_ms,
             run.summary().replace(['\r', '\n'], " ")
         ));

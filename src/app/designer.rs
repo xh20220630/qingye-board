@@ -252,6 +252,22 @@ fn line() -> Div {
     div().flex().flex_wrap().items_center().gap(px(7.)).w_full()
 }
 impl GxboardApp {
+    pub(super) fn design_existing_table(&mut self, target: &str, cx: &mut Context<Self>) {
+        let db = &mut self.features.db;
+        db.panel.view = 3;
+        db.panel.preview = None;
+        db.designer = Designer {
+            op: 1,
+            ..Default::default()
+        };
+        let f = &mut self.features.forms;
+        f.ddl_table = target.to_owned();
+        f.ddl_field.clear();
+        f.ddl_add.clear();
+        f.ddl_other.clear();
+        f.ddl_constraint.clear();
+        cx.notify()
+    }
     pub(super) fn schema_studio(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(p) = self.selected_db_profile() else {
             return div().into_any_element();
@@ -273,29 +289,52 @@ impl GxboardApp {
             .py(px(4.))
             .text_size(px(13.))
             .text_color(fg_secondary());
-        let mut actions = line();
-        for (i, name) in ACTIONS
-            .iter()
-            .take(if kind == "sqlite" { 11 } else { 15 })
-            .enumerate()
-        {
-            actions =
-                actions.child(
-                    self.action(format!("ddl-{i}"), *name, i == op, cx, move |a, cx| {
-                        let db = &mut a.features.db;
-                        db.designer.op = i;
-                        a.features.forms.ddl_table = if i == 0 {
-                            String::new()
-                        } else {
-                            db.table.clone()
-                        };
-                        a.features.forms.ddl_field.clear();
-                        a.features.forms.ddl_other.clear();
-                        a.features.forms.ddl_constraint.clear();
-                        cx.notify()
+        use gpui_component::menu::DropdownMenu;
+        let owner = cx.weak_entity();
+        let sqlite = kind == "sqlite";
+        let actions = line()
+            .child(super::kit_icon("table-2", 16., accent_color()))
+            .child("结构变更")
+            .child(
+                super::command_button("ddl-op", false)
+                    .child(ACTIONS[op])
+                    .child(super::kit_icon("chevron-down", 14., fg_secondary()))
+                    .dropdown_menu(move |m, _, _| {
+                        super::menus::choices(
+                            m,
+                            &owner,
+                            &ACTIONS[..if sqlite { 11 } else { 15 }],
+                            op,
+                            |name| {
+                                if name.starts_with("移除") {
+                                    "trash"
+                                } else {
+                                    "table-2"
+                                }
+                            },
+                            |a, i| {
+                                let db = &mut a.features.db;
+                                let f = &mut a.features.forms;
+                                if i == 0 {
+                                    f.ddl_table.clear()
+                                } else if db.designer.op == 0 || f.ddl_table.is_empty() {
+                                    f.ddl_table = db.table.clone()
+                                }
+                                db.designer.op = i;
+                                f.ddl_field.clear();
+                                f.ddl_other.clear();
+                                f.ddl_constraint.clear();
+                            },
+                        )
                     }),
-                );
-        }
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(fg_muted())
+                    .child("预览 DDL 后手动执行"),
+            );
         let mut inputs = line().child(div().flex_1().min_w(px(147.)).child(self.input_box(
             InputId::DdlTable,
             match op {
@@ -351,7 +390,77 @@ impl GxboardApp {
                 cx,
             )));
         }
-        panel = panel.child(actions).child(inputs);
+        panel = panel.flex_none().child(actions).child(inputs);
+        if op != 0
+            && let Some(cols) = db.wizard.columns.get(target)
+        {
+            let mut grid = div()
+                .id("ddl-column-grid")
+                .max_h(px(152.))
+                .overflow_y_scroll()
+                .border_1()
+                .border_color(border())
+                .rounded(px(4.));
+            for (i, (name, ty)) in cols.iter().enumerate() {
+                let field = name.clone();
+                grid = grid.child(
+                    div()
+                        .id(("ddl-column", i))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .h(px(28.))
+                        .border_b_1()
+                        .border_color(border_soft())
+                        .when(matches!(op, 2 | 3 | 4 | 5 | 9 | 11 | 12 | 14), |s| {
+                            s.cursor_pointer().hover(|s| s.bg(primary_soft())).on_click(
+                                cx.listener(move |a, _, _, cx| {
+                                    let f = &mut a.features.forms;
+                                    if matches!(op, 4 | 5 | 9 | 14) {
+                                        if !f.ddl_other.split(',').any(|x| x.trim() == field) {
+                                            if !f.ddl_other.is_empty() {
+                                                f.ddl_other.push(',')
+                                            }
+                                            f.ddl_other.push_str(&field)
+                                        }
+                                    } else {
+                                        f.ddl_field = field.clone()
+                                    }
+                                    cx.notify()
+                                }),
+                            )
+                        })
+                        .child(
+                            div()
+                                .w(px(32.))
+                                .text_color(fg_muted())
+                                .child((i + 1).to_string()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .truncate()
+                                .font_family(MONO)
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .truncate()
+                                .text_color(fg_muted())
+                                .child(ty.clone()),
+                        ),
+                );
+            }
+            panel = panel
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .child(format!("已有字段 · {}", cols.len())),
+                )
+                .child(grid)
+        }
         if op <= 1 {
             let mut entry = line().child(div().w(px(146.)).child(self.input_box(
                 InputId::DdlField,
@@ -467,15 +576,22 @@ impl GxboardApp {
             Ok(s) => s.clone(),
             Err(e) => e.clone(),
         };
-        panel = panel.child(
-            div()
-                .p(px(10.))
-                .rounded(px(8.))
-                .bg(inset_color())
-                .text_color(if sql.is_ok() { fg_color() } else { fg_muted() })
-                .font_family(MONO)
-                .child(label),
-        );
+        panel = panel
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(WEIGHT_SEMIBOLD)
+                    .child("SQL 预览"),
+            )
+            .child(
+                div()
+                    .p(px(10.))
+                    .rounded(px(8.))
+                    .bg(inset_color())
+                    .text_color(if sql.is_ok() { fg_color() } else { fg_muted() })
+                    .font_family(MONO)
+                    .child(label),
+            );
         let mut footer = line().child(self.action(
             "draft-schema",
             "在新标签中预览 SQL",

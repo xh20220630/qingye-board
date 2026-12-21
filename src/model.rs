@@ -11,6 +11,8 @@ pub struct LogFile {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SoftwareVersion {
+    #[serde(skip)]
+    pub detected_version: Option<String>,
     pub version: String,
     pub label: String,
     pub url: String,
@@ -58,33 +60,38 @@ impl Software {
         self.versions.iter().filter(|v| v.running).collect()
     }
 
-    /// Mirrors the original `B1(t)` version-label logic used in the card footer.
     pub fn version_label(&self) -> String {
-        let running = self.running_versions();
-        if running.len() > 1 {
-            return format!("{} 个版本", running.len());
-        }
-
-        let version = if self.running {
-            self.running_version
-                .clone()
-                .or_else(|| running.first().map(|v| v.version.clone()))
-        } else if self.installed() {
-            self.active_version.clone()
-        } else {
-            self.versions.first().map(|v| v.version.clone())
-        };
-
-        let Some(version) = version else {
+        let current = self
+            .running_versions()
+            .first()
+            .copied()
+            .or_else(|| self.versions.iter().find(|v| v.active))
+            .or_else(|| self.versions.iter().find(|v| v.installed))
+            .or_else(|| self.versions.first());
+        let Some(v) = current else {
             return String::new();
         };
-        if version.starts_with("system:") || version == "system" || version.is_empty() {
-            "系统版本".to_string()
-        } else if version.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            format!("v{version}")
+        let source = if v.detected_version.is_some() || v.url.is_empty() {
+            "系统 PATH"
+        } else if v.url.starts_with("npm:") {
+            "npm"
         } else {
-            version.to_string()
+            "GXboard"
+        };
+        let version = v.detected_version.as_deref().unwrap_or(&v.version);
+        if !v.installed {
+            return format!("可安装 {version}");
         }
+        let extra = self.installed_versions().len().saturating_sub(1);
+        let suffix = if extra == 0 {
+            String::new()
+        } else {
+            format!("  +{extra}")
+        };
+        format!(
+            "{} {version} · {source}{suffix}",
+            if v.active { "现用" } else { "已安装" }
+        )
     }
 
     /// Mirrors the original `Q1(t)` port label, e.g. `:8082` or `:8080 · :8081`.

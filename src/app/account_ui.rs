@@ -5,6 +5,7 @@ use crate::{
     theme::*,
 };
 use gpui::{prelude::*, *};
+use gpui_component::dialog::{Dialog, DialogFooter};
 
 impl GxboardApp {
     pub(super) fn clear_credentials(&mut self) {
@@ -134,7 +135,7 @@ impl GxboardApp {
         .detach();
     }
 
-    pub(super) fn account_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn account_dialog(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
         let a = &self.state.account;
         let ui = &self.features.home;
         let signed = !a.token.is_empty();
@@ -153,7 +154,7 @@ impl GxboardApp {
         let button =
             |id: &'static str, label: &'static str, primary: bool, cx: &mut Context<Self>| {
                 use gpui_component::Disableable;
-                self.action(id, label, primary, cx, move |app, cx| {
+                self.dialog_action(id, label, primary, cx, move |app, cx| {
                     app.account_action(id, cx)
                 })
                 .disabled(ui.account_busy)
@@ -245,48 +246,15 @@ impl GxboardApp {
                     )
                 })
         };
-        div()
-            .id("account-shade")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000066))
-            .on_click(cx.listener(|a, _, _, cx| a.close_profile(cx)))
+        dialog
+            .title("个人空间")
+            .w(px(520.))
             .child(
                 div()
-                    .id("account-panel")
-                    .relative()
-                    .occlude()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .w(px(490.))
-                    .max_w(relative(0.96))
-                    .max_h(relative(0.94))
-                    .overflow_y_scroll()
-                    .p(px(25.))
-                    .rounded(px(14.))
-                    .bg(surface_color())
-                    .shadow_lg()
                     .flex()
                     .flex_col()
-                    .gap(px(15.))
-                    .child(
-                        row()
-                            .child(super::studio::glyph(36.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(19.))
-                                    .font_weight(WEIGHT_BOLD)
-                                    .child("个人空间"),
-                            )
-                            .child(
-                                crate::app::studio::mini("account-dismiss", "x", "关闭个人空间")
-                                    .on_click(cx.listener(|app, _, _, cx| app.close_profile(cx))),
-                            ),
-                    )
+                    .gap_3()
+                    .w_full()
                     .child(
                         row()
                             .child(div().flex_1().child(self.input_box(
@@ -294,7 +262,7 @@ impl GxboardApp {
                                 "工作台称呼，默认使用开发者",
                                 cx,
                             )))
-                            .child(self.action(
+                            .child(self.dialog_action(
                                 "profile-save",
                                 "保存称呼",
                                 false,
@@ -314,29 +282,28 @@ impl GxboardApp {
                             )),
                     )
                     .child(div().w_full().h(px(1.)).bg(border()))
-                    .child(content)
-                    .child(
-                        row()
-                            .child(
-                                second()
-                                    .flex_1()
-                                    .line_height(px(18.))
-                                    .child(ui.account_notice.clone()),
-                            )
-                            .child(self.action(
-                                "profile-cloud",
-                                "WebDAV 设置",
-                                false,
-                                cx,
-                                |app, cx| {
-                                    app.close_profile(cx);
-                                    app.go(Route::Tools, cx);
-                                    app.pick_tool(1, cx);
-                                    app.features.notes.storage_visible = true
-                                },
-                            )),
-                    ),
+                    .child(content),
             )
-            .into_any_element()
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        second()
+                            .flex_1()
+                            .line_height(px(18.))
+                            .child(ui.account_notice.clone()),
+                    )
+                    .child(self.dialog_action(
+                        "profile-cloud",
+                        "WebDAV 设置",
+                        false,
+                        cx,
+                        |app, cx| {
+                            app.close_profile(cx);
+                            app.go(Route::Tools, cx);
+                            app.pick_tool(1, cx);
+                            app.features.notes.storage_visible = true
+                        },
+                    )),
+            )
     }
 }

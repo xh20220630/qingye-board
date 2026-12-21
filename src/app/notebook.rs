@@ -1,11 +1,8 @@
+mod drafts;
 use super::{GxboardApp, state::InputId, studio::mini};
 use crate::{store::Note, theme::*};
 use gpui::{prelude::*, *};
-use gpui_component::{
-    Sizable,
-    button::{Button, ButtonVariants},
-    tab::TabBar,
-};
+use gpui_component::button::ButtonVariants;
 use quiet_md_editor::{
     editor::{menus::SlashKind, view::Mark},
     embed::{EditorView, EditorViewEvent},
@@ -91,6 +88,7 @@ impl GxboardApp {
                         let (body, xml) = view.read(cx).snapshot(&f.note_body, cx);
                         f.note_body = body;
                         a.features.notes.quiet_xml = Some(xml);
+                        a.schedule_drafts(cx);
                         a.features.notes.status.clear();
                         a.features.notes.confirm_delete = false;
                     }
@@ -147,15 +145,15 @@ impl GxboardApp {
         for (i, (icon, label, action)) in [
             (
                 "heading-1",
-                "一级标题",
+                "转换为一级标题",
                 Format::Block(SlashKind::Heading(1)),
             ),
             (
                 "heading-2",
-                "二级标题",
+                "转换为二级标题",
                 Format::Block(SlashKind::Heading(2)),
             ),
-            ("type", "正文", Format::Block(SlashKind::Text)),
+            ("type", "转换为正文", Format::Block(SlashKind::Text)),
             ("bold", "加粗  Ctrl+B", Format::Mark(Mark::Bold)),
             ("italic", "斜体  Ctrl+I", Format::Mark(Mark::Italic)),
             ("underline", "下划线  Ctrl+U", Format::Mark(Mark::Underline)),
@@ -177,8 +175,17 @@ impl GxboardApp {
         .into_iter()
         .enumerate()
         {
-            if matches!(i, 3 | 8 | 12) {
+            if matches!(i, 3 | 8 | 13) {
                 row = row.child(div().w(px(1.)).h(px(17.)).mx(px(4.)).bg(border()));
+            }
+            if matches!(i, 0 | 13) {
+                row = row.child(
+                    div()
+                        .px_1()
+                        .text_size(px(12.))
+                        .text_color(fg_muted())
+                        .child(if i == 0 { "转换" } else { "插入" }),
+                )
             }
             row = row.child(
                 mini(("note-format", i), icon, label)
@@ -196,7 +203,22 @@ impl GxboardApp {
                             ed.focus(w, cx);
                             match action {
                                 Format::Mark(m) => ed.toggle_mark(m, w, cx),
-                                Format::Block(b) => ed.run_slash(b, w, cx),
+                                Format::Block(b) => {
+                                    use quiet_md_editor::{
+                                        editor::menus, embed::BlockKind as Kind,
+                                    };
+                                    let kind = match b {
+                                        SlashKind::Heading(n) => menus::heading(n),
+                                        SlashKind::Text => Kind::Text,
+                                        SlashKind::Bullet => Kind::Bullet,
+                                        SlashKind::Ordered => Kind::Ordered { seq: None },
+                                        SlashKind::Todo => Kind::Todo { done: false },
+                                        SlashKind::Quote => Kind::Quote,
+                                        SlashKind::Code => menus::code_block(""),
+                                        _ => return ed.run_slash(b, w, cx),
+                                    };
+                                    ed.turn(kind, false, w, cx)
+                                }
                             }
                         })
                     })),
@@ -206,156 +228,184 @@ impl GxboardApp {
     }
 
     pub(super) fn render_notes_manager(&self, cx: &mut Context<Self>) -> AnyElement {
-        let notes = &self.state.notes;
-        let rows = notes
-            .iter()
-            .filter(|n| {
-                format!("{} {}", n.title, n.body)
-                    .to_lowercase()
-                    .contains(&self.features.forms.note_search.trim().to_lowercase())
-            })
-            .map(|note| {
-                let id = note.id.clone();
-                let selected = self.features.notes.selected.as_deref() == Some(&note.id);
-                let dirty = if selected {
-                    self.note_dirty()
-                } else {
-                    self.features.notes.drafts.contains_key(&note.id)
-                };
-                div()
-                    .id(format!("note-item-{}", note.id))
-                    .w_full()
-                    .px(px(10.0))
-                    .py(px(8.0))
-                    .rounded(px(8.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .when(selected, |s| s.bg(primary_soft()))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(primary_soft()))
-                    .on_click(cx.listener(move |this, _, _, cx| this.note_select(&id, cx)))
-                    .child(
-                        div()
-                            .text_size(px(14.0))
-                            .font_weight(WEIGHT_MEDIUM)
-                            .text_color(fg_color())
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(if note.title.trim().is_empty() {
-                                "未命名笔记".to_string()
+        let note = &self.features.notes;
+        let query = self.features.forms.note_search.trim();
+        let mut tree = div()
+            .id("doc-tree")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .flex_1()
+            .overflow_y_scroll()
+            .gap_1();
+        if !note.collapsed {
+            let docs = self.documents(query);
+            for drafts in [true, false] {
+                let count = docs.iter().filter(|d| d.draft == drafts).count();
+                if count == 0 {
+                    continue;
+                }
+                let hidden = query.is_empty()
+                    && if drafts {
+                        note.drafts_hidden
+                    } else {
+                        note.library_hidden
+                    };
+                tree = tree.child(
+                    div()
+                        .id(format!("doc-folder-{drafts}"))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_1()
+                        .rounded_md()
+                        .px_1()
+                        .py_2()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(inset_color()))
+                        .text_size(px(13.))
+                        .text_color(fg_secondary())
+                        .font_weight(WEIGHT_SEMIBOLD)
+                        .child(super::kit_icon(
+                            if hidden {
+                                "chevron-right"
                             } else {
-                                if dirty {
-                                    format!("●  {}", note.title)
-                                } else {
-                                    note.title.clone()
-                                }
-                            }),
-                    )
-                    .child(
+                                "chevron-down"
+                            },
+                            14.,
+                            fg_muted(),
+                        ))
+                        .child(if drafts {
+                            "草稿 · 点击恢复"
+                        } else {
+                            "本地文档"
+                        })
+                        .child(div().flex_1())
+                        .child(count.to_string())
+                        .on_click(cx.listener(move |a, _, _, cx| {
+                            let n = &mut a.features.notes;
+                            if drafts {
+                                n.drafts_hidden ^= true
+                            } else {
+                                n.library_hidden ^= true
+                            }
+                            cx.notify()
+                        })),
+                );
+                if hidden {
+                    continue;
+                }
+                for d in docs.iter().filter(|d| d.draft == drafts) {
+                    let selected = d.id == note.key();
+                    let id = d.id.clone();
+                    tree = tree.child(
                         div()
-                            .text_size(px(12.0))
-                            .text_color(fg_muted())
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(note.body.lines().next().unwrap_or("").to_string()),
+                            .id(format!("doc-{id}"))
+                            .flex()
+                            .flex_col()
+                            .flex_none()
+                            .gap(px(4.))
+                            .p_2()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .when(selected, |s| s.bg(primary_soft()))
+                            .hover(|s| s.bg(picked_color()))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(super::kit_icon(
+                                        if drafts { "pencil" } else { "file-text" },
+                                        15.,
+                                        if selected {
+                                            accent_color()
+                                        } else {
+                                            fg_secondary()
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .text_size(px(14.))
+                                            .font_weight(WEIGHT_SEMIBOLD)
+                                            .text_color(if selected {
+                                                accent_color()
+                                            } else {
+                                                fg_color()
+                                            })
+                                            .child(d.title.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .pl(px(23.))
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(fg_secondary())
+                                    .child(d.snippet.clone()),
+                            )
+                            .on_click(cx.listener(move |a, _, _, cx| a.note_select(&id, cx))),
                     )
-                    .into_any_element()
-            })
-            .collect::<Vec<_>>();
-
+                }
+            }
+            if docs.is_empty() {
+                tree = tree.child(
+                    div()
+                        .pt_4()
+                        .px_2()
+                        .text_color(fg_secondary())
+                        .text_size(px(13.))
+                        .line_height(px(22.))
+                        .child(if query.is_empty() {
+                            "新建笔记或导入 Markdown 文件。未保存的草稿会显示在这里。"
+                        } else {
+                            "标题、正文与草稿中没有找到匹配内容。"
+                        }),
+                )
+            }
+        }
         let list = div()
-            .w(px(234.0))
-            .px(px(13.))
-            .bg(rail_color())
+            .w(px(230.))
             .h_full()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap_2()
+            .p_3()
             .border_r_1()
-            .border_color(border_soft())
+            .border_color(border())
+            .bg(rail_color())
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .pt(px(14.0))
-                    .pb(px(8.0))
+                    .py_1()
                     .child(
                         div()
-                            .text_size(px(15.0))
-                            .font_weight(WEIGHT_SEMIBOLD)
-                            .child("笔记本"),
+                            .text_size(px(16.))
+                            .font_weight(WEIGHT_BOLD)
+                            .child("文档库"),
                     )
-                    .child(
-                        Button::new("note-new")
-                            .primary()
-                            .small()
-                            .h(px(30.))
-                            .label("＋ 新建")
-                            .on_click(cx.listener(|app, _, _, cx| app.note_new(cx))),
-                    ),
+                    .child(self.action("note-new", "＋ 新建", true, cx, Self::note_new)),
             )
-            .child(self.action(
-                "storage-config",
-                "云端存储与同步",
-                self.features.notes.storage_visible,
-                cx,
-                |app, cx| {
-                    app.features.notes.storage_visible = !app.features.notes.storage_visible;
-                    cx.notify()
-                },
-            ))
+            .child(self.input_box(InputId::NoteSearch, "搜索标题、正文和草稿", cx))
+            .child(tree)
             .child(
                 div()
+                    .border_t_1()
+                    .border_color(border())
+                    .pt_2()
                     .flex()
-                    .gap(px(6.))
-                    .child(self.action(
-                        "note-import-file",
-                        "导入笔记",
-                        false,
-                        cx,
-                        Self::import_note,
-                    ))
+                    .gap_2()
+                    .child(self.action("note-import-file", "导入 MD", false, cx, Self::import_note))
                     .child(self.action("notes-back", "工具箱", false, cx, |a, cx| {
                         a.pick_tool(0, cx)
                     })),
-            )
-            .child(self.input_box(InputId::NoteSearch, "搜索标题及正文", cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .id("notes-list-scroll")
-                    .overflow_y_scroll()
-                    .when(rows.is_empty(), |s| {
-                        s.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .gap(px(8.))
-                                .mt(px(20.))
-                                .text_size(px(13.))
-                                .text_color(fg_muted())
-                                .child(super::studio::illustration(0).w(px(132.)).h(px(82.)))
-                                .child(if notes.is_empty() {
-                                    "新建第一篇笔记"
-                                } else {
-                                    "没有匹配的笔记"
-                                }),
-                        )
-                    })
-                    .children(rows),
             );
-
-        let note = &self.features.notes;
         let mode = note.view;
         let dirty = self.note_dirty();
         let mut content = div().flex().flex_1().min_h_0().min_w_0().gap(px(14.));
@@ -386,50 +436,98 @@ impl GxboardApp {
             .min_w_0()
             .min_h_0()
             .h_full()
-            .gap(px(12.))
-            .px(px(21.))
-            .py(px(16.))
+            .gap_2()
+            .px_4()
+            .py_3()
             .bg(surface_color())
-            .when(note.storage_visible, |s| {
-                s.child(self.storage_panel(true, cx))
-            })
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(10.))
+                    .flex_wrap()
                     .flex_none()
-                    .child(div().flex_1().min_w_0().child(self.input_box(
-                        InputId::NoteTitle,
-                        "未命名笔记",
-                        cx,
-                    )))
+                    .gap_2()
+                    .items_center()
                     .child(
-                        div().w(px(253.)).child(
-                            TabBar::new("note-modes")
-                                .segmented()
-                                .children(["撰写", "分栏", "阅读", "源码"])
-                                .selected_index(mode)
-                                .on_click(cx.listener(|app, i: &usize, _, cx| {
-                                    app.features.notes.view = *i;
-                                    app.features.notes.confirm_delete = false;
-                                    app.features.active_input = None;
-                                    cx.notify()
-                                })),
-                        ),
+                        mini(
+                            "doc-toggle",
+                            "panel-left",
+                            if note.collapsed {
+                                "展开文档库"
+                            } else {
+                                "收起文档库"
+                            },
+                        )
+                        .size(px(32.))
+                        .on_click(cx.listener(|a, _, _, cx| {
+                            a.features.notes.collapsed ^= true;
+                            cx.notify()
+                        })),
                     )
+                    .when(note.collapsed, |s| {
+                        s.child(self.action("note-create", "新建", false, cx, Self::note_new))
+                    })
+                    .child(div().w(px(242.)).child(super::section_tabs(
+                        "note-modes",
+                        mode,
+                        ["撰写", "分栏", "阅读", "源码"],
+                        cx,
+                        |a, i, _| {
+                            a.features.notes.view = i;
+                            a.features.notes.confirm_delete = false;
+                            a.features.active_input = None;
+                        },
+                    )))
+                    .child(div().flex_1())
+                    .when(mode == 0, |s| {
+                        s.child(self.action(
+                            "note-format-toggle",
+                            "格式",
+                            !note.format_hidden,
+                            cx,
+                            |a, cx| {
+                                a.features.notes.format_hidden ^= true;
+                                cx.notify()
+                            },
+                        ))
+                    })
+                    .child(self.action(
+                        "storage-config",
+                        if note.syncing {
+                            "同步中…"
+                        } else {
+                            "同步"
+                        },
+                        note.storage_visible,
+                        cx,
+                        |a, cx| {
+                            a.features.notes.storage_visible ^= true;
+                            cx.notify()
+                        },
+                    ))
                     .child(
                         self.action("note-save", "保存", true, cx, Self::note_save)
                             .tooltip("保存笔记  Ctrl+S"),
                     ),
             )
-            .when(mode == 0, |s| s.child(self.format_bar(cx)))
-            .when(matches!(mode, 1 | 3) && note.quiet_xml.is_some(), |s| {
+            .when(note.storage_visible, |s| {
                 s.child(
                     div()
-                        .text_xs()
-                        .text_color(fg_secondary())
-                        .child("编辑源码会按 Markdown 重建正文，部分富文本样式可能丢失。"),
+                        .id("note-cloud")
+                        .max_h(px(174.))
+                        .overflow_y_scroll()
+                        .child(self.storage_panel(true, cx)),
+                )
+            })
+            .child(self.input_box(InputId::NoteTitle, "未命名笔记", cx))
+            .when(mode == 0 && !note.format_hidden, |s| {
+                s.child(self.format_bar(cx))
+            })
+            .when(matches!(mode, 1 | 3), |s| {
+                s.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(warning_text())
+                        .child("源码编辑将按 Markdown 重建正文，部分富文本样式可能丢失。"),
                 )
             })
             .child(content)
@@ -437,31 +535,48 @@ impl GxboardApp {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(9.))
+                    .gap_2()
                     .flex_none()
+                    .pt_2()
                     .border_t_1()
                     .border_color(border_soft())
-                    .pt(px(10.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
-                            .text_color(fg_muted())
+                            .text_size(px(13.))
+                            .text_color(if note.draft_error || self.save_error.is_some() {
+                                danger_text()
+                            } else if dirty {
+                                warning_text()
+                            } else {
+                                fg_secondary()
+                            })
                             .child(format!(
-                                "{} 字   ·   {}",
+                                "{} 字   ·   {}{}",
                                 self.features.forms.note_body.chars().count(),
-                                if note.status == "标题和内容不能都为空" {
-                                    note.status.as_str()
+                                if note.draft_error {
+                                    "草稿缓存不可用，请手动保存"
+                                } else if note.status == "标题和内容不能都为空"
+                                    || note.status.starts_with("未写入")
+                                {
+                                    &note.status
                                 } else if dirty {
-                                    "未保存"
-                                } else if !note.status.is_empty() {
-                                    note.status.as_str()
-                                } else if mode == 0 {
-                                    "输入 / 插入内容"
+                                    if note.written == note.revision {
+                                        "草稿已暂存 · 未保存为文档"
+                                    } else {
+                                        "正在暂存草稿…"
+                                    }
+                                } else if note.selected.is_some() {
+                                    "✓ 已保存到本地"
                                 } else {
-                                    "Markdown"
+                                    "输入 / 插入内容"
+                                },
+                                if note.sync_status.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("   ·   {}", note.sync_status)
                                 }
                             )),
                     )
@@ -489,10 +604,10 @@ impl GxboardApp {
                             }),
                         )
                     })
-                    .child(self.action("export-note", "导出 MD", false, cx, |app, cx| {
-                        app.save_file(
+                    .child(self.action("export-note", "导出 MD", false, cx, |a, cx| {
+                        a.save_file(
                             "note.md",
-                            app.features.forms.note_body.clone().into_bytes(),
+                            a.features.forms.note_body.clone().into_bytes(),
                             cx,
                         )
                     })),
@@ -504,7 +619,7 @@ impl GxboardApp {
             .min_w_0()
             .bg(surface_color())
             .overflow_hidden()
-            .child(list)
+            .when(!note.collapsed, |s| s.child(list))
             .child(editor)
             .into_any_element()
     }
@@ -557,7 +672,7 @@ impl GxboardApp {
     fn park_note(&mut self) {
         let dirty = self.note_dirty();
         let n = &mut self.features.notes;
-        let key = n.selected.clone().unwrap_or_default();
+        let key = n.key().to_owned();
         n.confirm_delete = false;
         n.rich = None;
         n.focus_body = false;
@@ -588,37 +703,44 @@ impl GxboardApp {
     }
 
     pub(super) fn note_new(&mut self, cx: &mut Context<Self>) {
-        if self.features.notes.selected.is_none() && self.note_dirty() {
-            self.set_toast("请先保存正在撰写的新笔记", cx);
-            return;
-        }
         self.park_note();
+        self.features.notes.draft_id = uuid::Uuid::new_v4().to_string();
         self.features.notes.selected = None;
         self.features.notes.status.clear();
-        let (title, body, xml) = self.features.notes.drafts.remove("").unwrap_or_default();
-        self.features.forms.note_title = title;
-        self.features.forms.note_body = body;
-        self.features.notes.quiet_xml = xml;
-        if self.note_dirty() {
-            self.set_toast("已恢复上次未保存的草稿", cx)
-        }
+        self.features.forms.note_body.clear();
+        self.features.forms.note_title.clear();
+        self.features.notes.quiet_xml = None;
+        self.schedule_drafts(cx);
         self.features.notes.view = 0;
         self.features.active_input = Some(InputId::NoteTitle);
         cx.notify();
     }
 
     pub(super) fn note_select(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(note) = self.state.notes.iter().find(|note| note.id == id).cloned() else {
+        if id == self.features.notes.key() {
+            return;
+        }
+        let note = self.state.notes.iter().find(|note| note.id == id).cloned();
+        if note.is_none() && !self.features.notes.drafts.contains_key(id) {
+            return;
+        }
+        self.park_note();
+        self.features.notes.selected = note.as_ref().map(|n| n.id.clone());
+        if note.is_some() {
+            self.remember(format!("note:{id}"))
+        } else {
+            self.features.notes.draft_id = id.into()
+        }
+        let draft = self.features.notes.drafts.remove(id);
+        if draft.is_some() {
+            self.features.notes.view = 0;
+            self.set_toast("已恢复本地草稿", cx)
+        }
+        let Some((title, body, xml)) =
+            draft.or_else(|| note.map(|n| (n.title, n.body, n.quiet_xml)))
+        else {
             return;
         };
-        self.park_note();
-        self.features.notes.selected = Some(id.to_string());
-        self.remember(format!("note:{id}"));
-        let (title, body, xml) = self.features.notes.drafts.remove(id).unwrap_or((
-            note.title,
-            note.body,
-            note.quiet_xml,
-        ));
         self.features.forms.note_title = title;
         self.features.forms.note_body = body;
         self.features.notes.quiet_xml = xml;
@@ -664,6 +786,10 @@ impl GxboardApp {
             self.remember(format!("note:{id}"));
         }
         self.persist();
+        if self.save_error.is_none() {
+            self.features.notes.revision += 1;
+            self.flush_drafts();
+        }
         self.features.notes.status = if self.save_error.is_none() {
             "已保存到本地"
         } else {
@@ -690,6 +816,8 @@ impl GxboardApp {
             self.features.notes.rich = None;
             self.features.notes.view = 0;
             self.features.notes.status = "笔记已删除".to_string();
+            self.features.notes.draft_id = uuid::Uuid::new_v4().to_string();
+            self.schedule_drafts(cx);
             self.persist();
         }
         cx.notify();

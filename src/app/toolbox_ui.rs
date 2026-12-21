@@ -5,18 +5,8 @@ use gpui::{prelude::*, *};
 use gpui_component::{Disableable, tab::TabBar};
 
 pub(super) fn image_link(path: &str, markdown: bool) -> Result<String, String> {
-    let path = std::path::Path::new(path.trim());
-    if std::fs::metadata(path)
-        .map_err(|_| "没有找到图片文件")?
-        .len()
-        > 32 * 1024 * 1024
-    {
-        return Err("请选择 32 MiB 以内的图片".into());
-    }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let mime = ::image::guess_format(&bytes)
-        .map_err(|_| "无法识别图片格式")?
-        .to_mime_type();
+    let (bytes, format) = crate::image_import::read(path)?;
+    let mime = format.to_mime_type();
     let src = format!("data:{mime};base64,{}", STANDARD.encode(bytes));
     Ok(if markdown {
         format!("![图片]({src})")
@@ -46,7 +36,9 @@ impl GxboardApp {
         if current == 1 {
             return self.render_notes_manager(cx);
         }
-        let width = window.viewport_size().width.as_f32() - self.rail_width(window) - self.dock_width(window);
+        let width = window.viewport_size().width.as_f32()
+            - self.rail_width(window)
+            - self.dock_width(window);
         let tabs = TabBar::new("toolbox-pages")
             .underline()
             .children(["AI 工具集", "图床", "笔记"])
@@ -89,7 +81,7 @@ impl GxboardApp {
                 div()
                     .text_sm()
                     .text_color(fg_muted())
-                    .child("生成本地链接，或上传到已保存的 WebDAV 目录。"),
+                    .child("选择图片后自动生成 Data URL。也可以粘贴路径，上传需单独操作。"),
             )
             .child(
                 div()
@@ -103,11 +95,7 @@ impl GxboardApp {
                     )))
                     .child(
                         self.action("pick-image", "选择图片", false, cx, |app, cx| {
-                            app.open_file(cx, |a, p, _| {
-                                a.features.forms.tool_input = p.display().to_string();
-                                a.features.toolbox.output.clear();
-                                a.features.toolbox.error.clear();
-                            })
+                            app.pick_image(cx)
                         })
                         .disabled(state.busy),
                     ),
@@ -135,6 +123,8 @@ impl GxboardApp {
                     .child(
                         self.action("reset-image", "清空", false, cx, |a, cx| {
                             a.features.forms.tool_input.clear();
+                            a.state.last_image.clear();
+                            a.persist();
                             a.features.toolbox.error.clear();
                             a.features.toolbox.output.clear();
                             cx.notify()
@@ -142,8 +132,40 @@ impl GxboardApp {
                         .disabled(state.busy),
                     ),
             )
+            .when(
+                !self.state.last_image.is_empty()
+                    && self.state.last_image != self.features.forms.tool_input,
+                |s| {
+                    s.child(
+                        self.action(
+                            "last-image",
+                            "恢复上次图片路径",
+                            false,
+                            cx,
+                            |a, cx| {
+                                a.features.forms.tool_input = a.state.last_image.clone();
+                                a.features.toolbox.error.clear();
+                                a.features.toolbox.output.clear();
+                                cx.notify()
+                            },
+                        )
+                        .disabled(state.busy),
+                    )
+                },
+            )
             .when(!state.error.is_empty(), |s| {
-                s.child(div().text_color(rgb(0xd34238)).child(state.error.clone()))
+                s.child(
+                    super::feedback::notice(true, "处理失败", state.error.clone()).child(
+                        self.action("retry-image", "重试", false, cx, |a, cx| {
+                            if let Some(i) = a.features.toolbox.last_action {
+                                a.image_action(i, cx)
+                            } else {
+                                a.pick_image(cx)
+                            }
+                        })
+                        .disabled(state.busy),
+                    ),
+                )
             })
             .when(!state.output.is_empty(), |s| {
                 s.child(
@@ -178,12 +200,44 @@ impl GxboardApp {
             .into_any_element()
     }
 
+    fn pick_image(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.features.toolbox;
+        if state.busy {
+            return;
+        }
+        state.busy = true;
+        state.error.clear();
+        state.last_action = None;
+        let before = self.features.forms.tool_input.clone();
+        let task = cx.background_spawn(async { crate::image_import::choose() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |a, cx| {
+                a.features.toolbox.busy = false;
+                if before == a.features.forms.tool_input {
+                    match result {
+                        Ok(Some(path)) => {
+                            a.features.forms.tool_input = path.clone();
+                            a.features.toolbox.output.clear();
+                            a.image_action(0, cx)
+                        }
+                        Ok(None) => {}
+                        Err(e) => a.features.toolbox.error = e,
+                    }
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify()
+    }
     fn image_action(&mut self, i: usize, cx: &mut Context<Self>) {
         let state = &mut self.features.toolbox;
         if state.busy {
             return;
         }
         state.busy = true;
+        state.last_action = Some(i);
         state.error.clear();
         state.output.clear();
         let path = self.features.forms.tool_input.clone();
@@ -203,7 +257,11 @@ impl GxboardApp {
                 state.busy = false;
                 if a.features.forms.tool_input == current_path {
                     match result {
-                        Ok(out) => state.output = out,
+                        Ok(out) => {
+                            state.output = out;
+                            a.state.last_image = current_path.clone();
+                            a.persist()
+                        }
                         Err(e) => state.error = e,
                     }
                 }

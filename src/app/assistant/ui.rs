@@ -1,5 +1,6 @@
 use super::*;
 use composer::ICONS;
+use gpui_component::dialog::Dialog;
 use gpui_component::{Disableable, Sizable, spinner::Spinner};
 use studio::mini;
 pub(super) fn row() -> Div {
@@ -47,6 +48,10 @@ impl GxboardApp {
         self.features.home.history = false;
         cx.notify()
     }
+    fn auto_overlay(&self, w: &Window) -> bool {
+        self.state.assistant.layout == Layout::Dock
+            && w.viewport_size().width.as_f32() - self.rail_width(w) < 1000.
+    }
     fn chat_size(&self, w: &Window) -> (f32, f32) {
         let side = if self.state.settings.layout == "side" {
             self.rail_width(w)
@@ -58,7 +63,10 @@ impl GxboardApp {
         let p = &self.state.assistant;
         match p.layout {
             Layout::Full => (width, height),
-            Layout::Dock => (p.width.clamp(356., (width - 448.).max(356.)), height),
+            Layout::Dock if self.auto_overlay(w) => {
+                (p.width.clamp(356., (width - 24.).max(356.)), height)
+            }
+            Layout::Dock => (p.width.clamp(356., (width - 622.).max(356.)), height),
             Layout::Float => (
                 p.width.clamp(356., (width - 32.).max(356.)),
                 p.height.clamp(412., height.max(412.)),
@@ -66,7 +74,10 @@ impl GxboardApp {
         }
     }
     pub(in crate::app) fn dock_width(&self, w: &Window) -> f32 {
-        if self.features.home.panel && self.state.assistant.layout == Layout::Dock {
+        if self.features.home.panel
+            && self.state.assistant.layout == Layout::Dock
+            && !self.auto_overlay(w)
+        {
             self.chat_size(w).0
         } else {
             0.
@@ -95,7 +106,7 @@ impl GxboardApp {
                 s.size(px(13.)).cursor(CursorStyle::ResizeUpDown)
             })
             .when(!corner, |s| {
-                s.bottom_0().w(px(7.)).cursor(CursorStyle::ResizeLeftRight)
+                s.bottom_0().w(px(10.)).cursor(CursorStyle::ResizeLeftRight)
             })
             .hover(|s| s.bg(primary_soft()))
             .when(!corner, |s| {
@@ -262,11 +273,17 @@ impl GxboardApp {
             )
             .child(
                 mini("ai-create", "square-pen", "新建对话")
+                    .w(px(58.))
+                    .gap_1()
+                    .child("新建")
                     .disabled(active)
                     .on_click(cx.listener(|a, _, _, cx| a.change_chat(None, cx))),
             )
             .child(
                 mini("ai-archive", "rotate-ccw-clock", "历史对话")
+                    .w(px(58.))
+                    .gap_1()
+                    .child("历史")
                     .disabled(active)
                     .on_click(cx.listener(|a, _, _, cx| {
                         a.features.home.history = !a.features.home.history;
@@ -324,45 +341,44 @@ impl GxboardApp {
                     .on_click(cx.listener(|a, _, _, cx| a.toggle_assistant(cx))),
             )
     }
-    fn options(&self, cx: &mut Context<Self>) -> Div {
+    pub(in crate::app) fn assistant_options(
+        &self,
+        dialog: Dialog,
+        cx: &mut Context<Self>,
+    ) -> Dialog {
         let p = self.page_index();
         let r = self.current_resource();
         let ai = &self.features.assistant;
-        let mut options = panel()
-            .child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .font_weight(WEIGHT_MEDIUM)
-                            .child("模型与授权"),
-                    )
-                    .child(
-                        mini("close-opts", "x", "关闭")
-                            .on_click(cx.listener(|a, _, _, cx| a.assistant_menu("", cx))),
-                    ),
-            )
-            .child(muted(if ai.checking {
-                "正在检测工具调用…"
-            } else if self.granted() {
-                "工具调用已验证"
-            } else {
-                "仅对话 · 验证 Function Calling 后可自动操作"
-            }))
+        let status = if ai.checking {
+            "正在检测工具调用…"
+        } else if !self.state.settings.ai_acp.is_empty() {
+            "ACP · 由本地 CLI 处理对话"
+        } else if self.granted() {
+            "工具调用已验证"
+        } else {
+            "仅对话 · 验证 Function Calling 后可自动操作"
+        };
+        let mut options = col()
+            .gap_2()
             .child(
                 row()
                     .flex_wrap()
+                    .child(self.dialog_action(
+                        "model-settings",
+                        "模型设置",
+                        false,
+                        cx,
+                        |a, cx| a.open_ai_settings(cx),
+                    ))
                     .child(
-                        self.action("model-settings", "模型设置", false, cx, |a, cx| {
-                            a.open_ai_settings(cx)
-                        }),
-                    )
-                    .child(
-                        self.action("model-test", "检测能力", false, cx, |a, cx| {
+                        self.dialog_action("model-test", "检测能力", false, cx, |a, cx| {
                             a.probe_model(cx)
                         })
                         .disabled(
-                            ai.checking || ai.task.is_some() || !self.state.settings.ai_configured,
+                            ai.checking
+                                || ai.task.is_some()
+                                || !self.state.settings.ai_configured
+                                || !self.state.settings.ai_acp.is_empty(),
                         ),
                     ),
             )
@@ -393,9 +409,12 @@ impl GxboardApp {
                     .on_click(cx.listener(move |app, _, _, cx| app.edit_rules(scope.clone(), cx))),
             )
         }
-        options
+        dialog
+            .title("模型与授权")
+            .description(status)
+            .child(options)
     }
-    fn welcome(&self, cx: &mut Context<Self>) -> Div {
+    fn welcome(&self, short: bool, cx: &mut Context<Self>) -> Div {
         let p = self.page_index();
         let context = [
             ("查看连接状态", "/connections "),
@@ -415,18 +434,20 @@ impl GxboardApp {
             .gap(px(5.))
             .max_w(px(470.))
             .px(px(18.))
-            .py(px(24.))
-            .child(
-                div()
-                    .mb(px(9.))
-                    .size(px(42.))
-                    .rounded(px(13.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(primary_soft())
-                    .child(kit_icon("sparkles", 22., accent_color())),
-            )
+            .py(px(if short { 12. } else { 24. }))
+            .when(!short, |s| {
+                s.child(
+                    div()
+                        .mb(px(9.))
+                        .size(px(42.))
+                        .rounded(px(13.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(primary_soft())
+                        .child(kit_icon("sparkles", 22., accent_color())),
+                )
+            })
             .child(
                 div()
                     .font_weight(WEIGHT_SEMIBOLD)
@@ -463,7 +484,7 @@ impl GxboardApp {
             v = v.child(
                 row()
                     .id(format!("starter-{i}"))
-                    .h(px(41.))
+                    .h(px(if short { 35. } else { 41. }))
                     .gap(px(10.))
                     .px(px(11.))
                     .rounded(px(10.))
@@ -482,7 +503,9 @@ impl GxboardApp {
                     })),
             )
         }
-        if !self.state.settings.ai_configured {
+        if !self.state.settings.ai_acp.is_empty() {
+            v = v.child(muted("ACP · 使用本地 CLI 的登录和默认模型"))
+        } else if !self.state.settings.ai_configured {
             v = v.child(
                 row().mt(px(8.)).child(muted("本地命令可直接使用")).child(
                     self.action("init-model", "连接模型", false, cx, |app, cx| {
@@ -493,22 +516,35 @@ impl GxboardApp {
                 ),
             )
         } else if !self.granted() {
-            v = v.child(
-                row()
-                    .mt(px(8.))
-                    .child(muted(if self.features.assistant.checking {
-                        "验证中…"
-                    } else {
-                        "仅对话"
-                    }))
-                    .child(
-                        self.action("init-probe", "检测工具调用", false, cx, |a, cx| {
-                            a.probe_model(cx)
-                        })
-                        .ghost()
-                        .text_color(accent_color()),
-                    ),
-            )
+            v = v
+                .child(
+                    row()
+                        .mt(px(8.))
+                        .child(muted(if self.features.assistant.checking {
+                            "验证中…"
+                        } else {
+                            "仅对话"
+                        }))
+                        .child(
+                            self.action("init-probe", "检测工具调用", false, cx, |a, cx| {
+                                a.probe_model(cx)
+                            })
+                            .ghost()
+                            .text_color(accent_color()),
+                        ),
+                )
+                .when(
+                    self.features.assistant.probe.starts_with("验证未通过"),
+                    |s| {
+                        s.child(
+                            div()
+                                .mt_2()
+                                .text_size(px(13.))
+                                .text_color(danger_text())
+                                .child(self.features.assistant.probe.clone()),
+                        )
+                    },
+                )
         }
         v
     }
@@ -521,7 +557,6 @@ impl GxboardApp {
         let full = layout == Layout::Full;
         let float = layout == Layout::Float;
         let (width, height) = self.chat_size(w);
-        let ai = &self.features.assistant;
         let motion = !self.state.settings.reduced_motion && !cx.reduce_motion();
         let mut pane = div()
             .id("assistant-side")
@@ -546,7 +581,19 @@ impl GxboardApp {
             .border_color(border())
             .text_color(fg_color())
             .text_size(px(13.))
-            .child(self.header(cx));
+            .child(self.header(cx))
+            .when(self.auto_overlay(w), |s| {
+                s.shadow_lg().child(
+                    div()
+                        .flex_none()
+                        .bg(inset_color())
+                        .text_size(px(12.))
+                        .px_3()
+                        .py_1()
+                        .text_color(fg_secondary())
+                        .child("窄窗已自动覆盖 · 拖动左边缘调宽，放大窗口恢复并排"),
+                )
+            });
         if self.features.home.history {
             pane = pane.child(self.chat_history(cx))
         } else {
@@ -561,7 +608,7 @@ impl GxboardApp {
             if empty {
                 scroller = scroller
                     .child(div().flex_1())
-                    .child(self.welcome(cx))
+                    .child(self.welcome(height < 570., cx))
                     .child(div().flex_1())
             } else {
                 scroller = scroller.child(self.transcript(cx))
@@ -573,57 +620,13 @@ impl GxboardApp {
                     .child(self.assistant_composer(w, cx)),
             )
         }
-        if matches!(ai.menu, "settings" | "rules") {
-            pane = pane
-                .child(
-                    div()
-                        .id("assistant-outside")
-                        .absolute()
-                        .inset_0()
-                        .occlude()
-                        .on_click(cx.listener(|a, _, _, cx| a.assistant_menu("", cx))),
-                )
-                .child(
-                    div()
-                        .id("chat-options")
-                        .occlude()
-                        .absolute()
-                        .right(px(12.))
-                        .top(px(46.))
-                        .w(px((width - 24.).min(420.)))
-                        .shadow_lg()
-                        .child(if ai.menu == "rules" {
-                            panel().child(self.rules_editor(cx))
-                        } else {
-                            self.options(cx)
-                        }),
-                )
-        }
         if !full {
             pane = pane.child(self.grab(w, false, cx));
             if float {
                 pane = pane.child(self.grab(w, true, cx))
             }
         }
-        if let Some(t) = &ai.task
-            && t.review
-            && t.modal
-        {
-            pane = pane.child(
-                div()
-                    .id("confirm-batch")
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(rgba(0x10182642))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p(px(16.))
-                    .child(self.review(t, cx).max_w(px(570.)).shadow_lg())
-                    .with_animation("batch-in", studio::ease(150, motion), |s, v| s.opacity(v)),
-            )
-        }
+
         pane.with_animation("assistant-in", studio::ease(210, motion), move |s, v| {
             s.right(px(if float { 14. } else { 0. } + (v - 1.) * 18.))
                 .opacity(0.68 + v * 0.32)

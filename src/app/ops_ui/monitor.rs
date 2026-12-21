@@ -1,5 +1,6 @@
 use super::*;
 use crate::store::{ServiceLogin, TunnelProfile};
+use gpui_component::dialog::{Dialog, DialogFooter};
 
 fn cell(value: impl Into<SharedString>, width: f32) -> Div {
     div()
@@ -10,37 +11,6 @@ fn cell(value: impl Into<SharedString>, width: f32) -> Div {
         .text_ellipsis()
         .overflow_hidden()
         .child(value.into())
-}
-
-fn modal(title: &'static str, body: Div) -> AnyElement {
-    div()
-        .absolute()
-        .inset_0()
-        .occlude()
-        .bg(rgba(0x00000055))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .w(px(560.))
-                .flex()
-                .flex_col()
-                .p(px(22.))
-                .gap(px(18.))
-                .rounded(px(12.))
-                .shadow_lg()
-                .bg(surface_color())
-                .text_color(fg_color())
-                .child(
-                    div()
-                        .font_weight(WEIGHT_SEMIBOLD)
-                        .text_size(px(17.))
-                        .child(title),
-                )
-                .child(body),
-        )
-        .into_any_element()
 }
 
 impl GxboardApp {
@@ -307,6 +277,7 @@ impl GxboardApp {
                             app.features.forms.alert_name = channel.username;
                             app.features.forms.alert_url = channel.password;
                             app.features.ops.detail.alert_feishu = app.state.monitor_feishu;
+                            app.features.issues.clear();
                             app.features.ops.detail.alert_form = true;
                             cx.notify()
                         }),
@@ -319,12 +290,11 @@ impl GxboardApp {
             )
             .child("从本机定时检查，连续失败达到阈值或恢复时通过 Webhook 或飞书通知。")
             .child(table)
-            .when(detail.monitor_form, |s| s.child(self.monitor_form(cx)))
-            .when(detail.alert_form, |s| s.child(self.alert_form(cx)))
             .into_any_element()
     }
 
     pub(in crate::app) fn open_monitor(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        self.features.issues.clear();
         let monitor = id.and_then(|key| self.state.monitors.iter().find(|m| m.id == key));
         let ui = &mut self.features.ops.detail;
         ui.monitor_form = true;
@@ -351,117 +321,177 @@ impl GxboardApp {
             .to_string();
         cx.notify();
     }
-    fn monitor_form(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn monitor_form(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
         let ui = &self.features.ops.detail;
-        modal(
-            if ui.monitor_edit.is_some() {
+        dialog
+            .w(px(560.))
+            .title(if ui.monitor_edit.is_some() {
                 "编辑监控"
             } else {
                 "添加监控"
-            },
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(self.ops_field("名称", InputId::MonitorName, "官网", cx))
-                .child(self.ops_field("地址", InputId::MonitorUrl, "https://", cx))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(10.))
-                        .child(div().flex_1().child(self.ops_field(
-                            "间隔（秒）",
-                            InputId::MonitorInterval,
-                            "60",
-                            cx,
-                        )))
-                        .child(div().flex_1().child(self.ops_field(
-                            "超时（秒）",
-                            InputId::MonitorTimeout,
-                            "10",
-                            cx,
-                        )))
-                        .child(div().flex_1().child(self.ops_field(
-                            "连续失败几次后告警",
-                            InputId::MonitorRetries,
-                            "2",
-                            cx,
-                        ))),
-                )
-                .child(self.ops_field(
-                    "关键字（可选，页面里必须包含）",
-                    InputId::MonitorKeyword,
-                    "留空则只看能否打开，HTTP 2xx/3xx 视为正常",
-                    cx,
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(10.))
-                        .items_center()
-                        .child("通知")
-                        .when_some(self.state.monitor_channel.as_ref(), |s, c| {
-                            s.child(self.action(
-                                "notify",
-                                c.username.clone(),
-                                ui.monitor_notify,
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(if self.features.panes.short { 8. } else { 12. }))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(12.))
+                            .when(!self.features.panes.short, |s| s.flex_col())
+                            .child(
+                                div()
+                                    .when(self.features.panes.short, |s| s.w(px(146.)).flex_none())
+                                    .child(self.ops_field(
+                                        "名称",
+                                        InputId::MonitorName,
+                                        "官网",
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .when(self.features.panes.short, |s| s.flex_1().min_w_0())
+                                    .child(self.ops_field(
+                                        "监控地址 *",
+                                        InputId::MonitorUrl,
+                                        "https://example.com/health",
+                                        cx,
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(10.))
+                            .child(div().flex_1().child(self.ops_field(
+                                "间隔（秒）",
+                                InputId::MonitorInterval,
+                                "60",
                                 cx,
-                                |app, cx| {
-                                    let d = &mut app.features.ops.detail;
-                                    d.monitor_notify = !d.monitor_notify;
-                                    cx.notify()
-                                },
-                            ))
-                        })
-                        .when(self.state.monitor_channel.is_none(), |s| {
-                            s.child("先在「通知」里添加飞书或 Webhook")
-                        }),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .child(self.action(
-                            "monitor-active",
-                            if ui.monitor_enabled {
-                                "已启用"
-                            } else {
-                                "已暂停"
-                            },
-                            ui.monitor_enabled,
-                            cx,
-                            |app, cx| {
-                                let d = &mut app.features.ops.detail;
-                                d.monitor_enabled = !d.monitor_enabled;
-                                cx.notify()
-                            },
-                        ))
-                        .child(div().flex_1())
-                        .child(self.action("monitor-cancel", "取消", false, cx, |app, cx| {
+                            )))
+                            .child(div().flex_1().child(self.ops_field(
+                                "超时（秒）",
+                                InputId::MonitorTimeout,
+                                "10",
+                                cx,
+                            )))
+                            .child(div().flex_1().child(self.ops_field(
+                                "连续失败几次后告警",
+                                InputId::MonitorRetries,
+                                "2",
+                                cx,
+                            ))),
+                    )
+                    .child(self.ops_field(
+                        "关键字（可选，页面里必须包含）",
+                        InputId::MonitorKeyword,
+                        "留空则只看能否打开，HTTP 2xx/3xx 视为正常",
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .child("通知")
+                            .when_some(self.state.monitor_channel.as_ref(), |s, c| {
+                                s.child(self.action(
+                                    "notify",
+                                    c.username.clone(),
+                                    ui.monitor_notify,
+                                    cx,
+                                    |app, cx| {
+                                        let d = &mut app.features.ops.detail;
+                                        d.monitor_notify = !d.monitor_notify;
+                                        cx.notify()
+                                    },
+                                ))
+                            })
+                            .when(self.state.monitor_channel.is_none(), |s| {
+                                s.child("先在「通知」里添加飞书或 Webhook")
+                            }),
+                    ),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(self.dialog_action(
+                        "monitor-active",
+                        if ui.monitor_enabled {
+                            "已启用"
+                        } else {
+                            "已暂停"
+                        },
+                        ui.monitor_enabled,
+                        cx,
+                        |app, cx| {
+                            let d = &mut app.features.ops.detail;
+                            d.monitor_enabled = !d.monitor_enabled;
+                            cx.notify()
+                        },
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        self.dialog_action("monitor-cancel", "取消", false, cx, |app, cx| {
                             app.features.ops.detail.monitor_form = false;
                             cx.notify()
-                        }))
-                        .child(self.action("monitor-save", "保存", true, cx, Self::save_monitor)),
-                ),
-        )
+                        }),
+                    )
+                    .child(self.dialog_action(
+                        "monitor-save",
+                        "保存",
+                        true,
+                        cx,
+                        Self::save_monitor,
+                    )),
+            )
     }
     fn save_monitor(&mut self, cx: &mut Context<Self>) {
         let f = &self.features.forms;
-        let ui = &self.features.ops.detail;
-        let url = f.monitor_url.trim();
-        if !url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "https" | "http")) {
-            self.set_toast("请输入 HTTP 或 HTTPS 地址", cx);
+        let mut issues = vec![];
+        if !url::Url::parse(f.monitor_url.trim())
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some())
+        {
+            issues.push((
+                InputId::MonitorUrl,
+                "请输入完整地址，例如 https://example.com/health",
+            ))
+        }
+        let mut number = |id, s: &str, lo, hi, hint| match s.trim().parse::<u32>() {
+            Ok(v) if (lo..=hi).contains(&v) => v,
+            _ => {
+                issues.push((id, hint));
+                0
+            }
+        };
+        let interval = number(
+            InputId::MonitorInterval,
+            &f.monitor_interval,
+            10,
+            86400,
+            "请输入 10–86400 秒",
+        );
+        let timeout = number(
+            InputId::MonitorTimeout,
+            &f.monitor_timeout,
+            1,
+            300,
+            "请输入 1–300 秒",
+        );
+        let retries = number(
+            InputId::MonitorRetries,
+            &f.monitor_retries,
+            1,
+            100,
+            "请输入 1–100 次",
+        );
+        if !self.validate_fields(issues, cx) {
             return;
         }
-        let (Ok(interval), Ok(timeout), Ok(retries)) = (
-            f.monitor_interval.trim().parse::<u32>(),
-            f.monitor_timeout.trim().parse::<u32>(),
-            f.monitor_retries.trim().parse::<u32>(),
-        ) else {
-            self.set_toast("请检查间隔、超时和重试次数", cx);
-            return;
-        };
+        let f = &self.features.forms;
+        let url = f.monitor_url.trim();
+        let ui = &self.features.ops.detail;
         let id = ui.monitor_edit.clone().unwrap_or_else(|| new_id("monitor"));
         let mut monitor = Monitor {
             id: id.clone(),
@@ -494,99 +524,99 @@ impl GxboardApp {
         cx.notify()
     }
 
-    fn alert_form(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn alert_form(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
         let feishu = self.features.ops.detail.alert_feishu;
-        modal(
-            "通知设置",
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(
-                    "飞书填机器人 Webhook。自定义 Webhook 会收到监控名称、地址、状态、消息和时间。",
-                )
-                .child(self.ops_field("名称", InputId::AlertName, "运维群", cx))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .child("类型")
-                        .child(self.action("feishu", "飞书机器人", feishu, cx, |app, cx| {
-                            app.features.ops.detail.alert_feishu = true;
+        let form = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(self.ops_field("名称 *", InputId::AlertName, "运维群", cx))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child("类型")
+                    .child(self.action("feishu", "飞书机器人", feishu, cx, |app, cx| {
+                        app.features.ops.detail.alert_feishu = true;
+                        cx.notify()
+                    }))
+                    .child(
+                        self.action("webhook", "自定义 Webhook", !feishu, cx, |app, cx| {
+                            app.features.ops.detail.alert_feishu = false;
                             cx.notify()
-                        }))
-                        .child(self.action(
-                            "webhook",
-                            "自定义 Webhook",
-                            !feishu,
-                            cx,
-                            |app, cx| {
-                                app.features.ops.detail.alert_feishu = false;
-                                cx.notify()
-                            },
-                        )),
+                        }),
+                    ),
+            )
+            .child(self.ops_field("Webhook 地址 *", InputId::AlertUrl, "https://", cx));
+        let footer = DialogFooter::new()
+            .when(self.state.monitor_channel.is_some(), |s| {
+                s.child(
+                    self.dialog_action("channel-delete", "删除", false, cx, |app, cx| {
+                        app.state.monitor_channel = None;
+                        for m in &mut app.state.monitors {
+                            m.notify = false
+                        }
+                        app.features.ops.detail.alert_form = false;
+                        app.features.forms.alert_url.clear();
+                        app.persist();
+                        cx.notify()
+                    }),
                 )
-                .child(self.ops_field("Webhook 地址", InputId::AlertUrl, "https://", cx))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .when(self.state.monitor_channel.is_some(), |s| {
-                            s.child(self.action(
-                                "channel-delete",
-                                "删除",
-                                false,
-                                cx,
-                                |app, cx| {
-                                    app.state.monitor_channel = None;
-                                    for m in &mut app.state.monitors {
-                                        m.notify = false
-                                    }
-                                    app.features.ops.detail.alert_form = false;
-                                    app.features.forms.alert_url.clear();
-                                    app.persist();
-                                    cx.notify()
-                                },
-                            ))
-                        })
-                        .child(div().flex_1())
-                        .child(self.action("channel-cancel", "取消", false, cx, |app, cx| {
-                            app.features.ops.detail.alert_form = false;
-                            app.features.forms.alert_url.clear();
-                            cx.notify()
-                        }))
-                        .child(self.action("channel-save", "保存", true, cx, |app, cx| {
-                            let f = &app.features.forms;
-                            if !url::Url::parse(f.alert_url.trim())
-                                .is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
-                                || f.alert_name.trim().is_empty()
-                            {
-                                app.set_toast("请输入通知名称和 Webhook 地址", cx);
-                                return;
-                            }
-                            if app
-                                .state
-                                .monitor_channel
-                                .as_ref()
-                                .is_some_and(|c| c.password != f.alert_url.trim())
-                            {
-                                for m in &mut app.state.monitors {
-                                    m.notify = false
-                                }
-                            }
-                            app.state.monitor_channel = Some(ServiceLogin {
-                                username: f.alert_name.trim().into(),
-                                password: f.alert_url.trim().into(),
-                            });
-                            app.state.monitor_feishu = app.features.ops.detail.alert_feishu;
-                            app.features.ops.detail.alert_form = false;
-                            app.features.forms.alert_url.clear();
-                            app.persist();
-                            app.set_toast("通知已保存，请在监控任务中选择通道", cx)
-                        })),
-                ),
-        )
+            })
+            .child(div().flex_1())
+            .child(
+                self.dialog_action("channel-cancel", "取消", false, cx, |app, cx| {
+                    app.features.ops.detail.alert_form = false;
+                    app.features.forms.alert_url.clear();
+                    cx.notify()
+                }),
+            )
+            .child(
+                self.dialog_action("channel-save", "保存", true, cx, |app, cx| {
+                    let f = &app.features.forms;
+                    let mut issues = Vec::new();
+                    if f.alert_name.trim().is_empty() {
+                        issues.push((InputId::AlertName, "请填写通知名称"));
+                    }
+                    if !url::Url::parse(f.alert_url.trim())
+                        .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some())
+                    {
+                        issues.push((InputId::AlertUrl, "请输入完整的 HTTP 或 HTTPS 地址"));
+                    }
+                    if !app.validate_fields(issues, cx) {
+                        return;
+                    }
+                    let f = &app.features.forms;
+                    if app
+                        .state
+                        .monitor_channel
+                        .as_ref()
+                        .is_some_and(|c| c.password != f.alert_url.trim())
+                    {
+                        for m in &mut app.state.monitors {
+                            m.notify = false
+                        }
+                    }
+                    app.state.monitor_channel = Some(ServiceLogin {
+                        username: f.alert_name.trim().into(),
+                        password: f.alert_url.trim().into(),
+                    });
+                    app.state.monitor_feishu = app.features.ops.detail.alert_feishu;
+                    app.features.ops.detail.alert_form = false;
+                    app.features.forms.alert_url.clear();
+                    app.persist();
+                    app.set_toast("通知已保存，请在监控任务中选择通道", cx)
+                }),
+            );
+        dialog
+            .title("通知设置")
+            .description(
+                "飞书填机器人 Webhook。自定义 Webhook 会收到监控名称、地址、状态、消息和时间。",
+            )
+            .w(px(560.))
+            .child(form)
+            .footer(footer)
     }
 
     pub(super) fn deliver_alert(&self, monitor: &Monitor, cx: &mut Context<Self>) {
@@ -736,16 +766,53 @@ impl GxboardApp {
           .when(rows.is_empty(),|s|s.child(empty(5,"暂无穿透连接","新建连接后会自动启动，并为本地端口分配公网 HTTPS 地址")))
           .when(!rows.is_empty(),|s|s.child(div().id("tunnel-list").flex().flex_col().gap(px(10.)).flex_1().min_h(px(0.)).overflow_y_scroll().children(rows)
             .child(div().text_size(px(12.)).text_color(fg_muted()).child(ops.tunnel_output.clone()))))
-          .when(detail.tunnel_form,|s|s.child(modal(if detail.tunnel_edit.is_some(){"编辑穿透"}else{"创建公网穿透"},
-             div().flex().flex_col().gap(px(14.))
-                .child(self.ops_field("名称",InputId::TunnelName,"例如 本地网站",cx))
-                .child(self.ops_field("本地端口或地址",InputId::TunnelUrl,"8080",cx))
-                .child(self.ops_field("Cloudflare Tunnel Token（可选）",InputId::TunnelToken,"留空使用随机域名",cx))
-                .child("创建并启动将通过 cloudflared 公开本地服务。")
-                .child(div().flex().justify_end().gap(px(8.))
-                   .child(self.action("cancel-tunnel","取消",false,cx,|app,cx|{app.features.ops.detail.tunnel_form=false;app.features.forms.tunnel_token.clear();cx.notify()}))
-                   .child(self.action("save-tunnel",if detail.tunnel_edit.is_some(){"保存"}else{"创建并启动"},true,cx,Self::save_tunnel))))))
-          .into_any_element()
+.into_any_element()
+    }
+    pub(in crate::app) fn tunnel_form(&self, dialog: Dialog, cx: &mut Context<Self>) -> Dialog {
+        let detail = &self.features.ops.detail;
+        dialog
+            .w(px(560.))
+            .title(if detail.tunnel_edit.is_some() {
+                "编辑穿透"
+            } else {
+                "创建公网穿透"
+            })
+            .description("创建并启动将通过 cloudflared 公开本地服务。")
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(self.ops_field("名称", InputId::TunnelName, "例如 本地网站", cx))
+                    .child(self.ops_field("本地端口或地址", InputId::TunnelUrl, "8080", cx))
+                    .child(self.ops_field(
+                        "Cloudflare Tunnel Token（可选）",
+                        InputId::TunnelToken,
+                        "留空使用随机域名",
+                        cx,
+                    )),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        self.dialog_action("cancel-tunnel", "取消", false, cx, |app, cx| {
+                            app.features.ops.detail.tunnel_form = false;
+                            app.features.forms.tunnel_token.clear();
+                            cx.notify()
+                        }),
+                    )
+                    .child(self.dialog_action(
+                        "save-tunnel",
+                        if detail.tunnel_edit.is_some() {
+                            "保存"
+                        } else {
+                            "创建并启动"
+                        },
+                        true,
+                        cx,
+                        Self::save_tunnel,
+                    )),
+            )
     }
     pub(in crate::app) fn open_tunnel(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
         let draft = i

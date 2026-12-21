@@ -15,6 +15,7 @@ pub(super) mod fields;
 mod icons;
 mod performance;
 pub(super) mod response;
+mod review;
 pub(super) mod runtime;
 
 use fields::{Cell, Draft};
@@ -80,11 +81,13 @@ fn api_commands(
 }
 
 pub(super) struct ApiWorkbench {
+    review: Option<review::Review>,
+    return_to_load: bool,
     performance: performance::Performance,
     pub(super) cases_tab: usize,
     drafts: Vec<Draft>,
     selected: usize,
-    dialog: Option<&'static str>,
+    pub(super) dialog: Option<&'static str>,
     collapsed: bool,
     response_tab: usize,
     view: usize,
@@ -102,6 +105,8 @@ pub(super) struct ApiWorkbench {
 impl Default for ApiWorkbench {
     fn default() -> Self {
         Self {
+            review: None,
+            return_to_load: false,
             performance: Default::default(),
             cases_tab: 0,
             drafts: vec![Draft::default()],
@@ -171,6 +176,7 @@ impl GxboardApp {
             .min_w(px(0.))
             .bg(surface_color())
             .overflow_hidden()
+            .relative()
             .child(self.render_api_top_tabs(cx))
             .child(
                 div()
@@ -217,16 +223,18 @@ impl GxboardApp {
             .px(px(12.))
             .border_b_1()
             .border_color(border())
-            .child(
-                super::tabs("api-sections", current, items, cx, |app, i, _| {
+            .child(super::section_tabs(
+                "api-sections",
+                current,
+                items,
+                cx,
+                |app, i, _| {
                     app.features.api.tab = i;
                     app.features.api.workbench.cases_tab = 0;
                     app.features.api.workbench.dialog = None;
                     app.features.active_input = None;
-                })
-                .pill()
-                .with_size(gpui_component::Size::Medium),
-            )
+                },
+            ))
             .into_any_element()
     }
 
@@ -311,7 +319,20 @@ impl GxboardApp {
         self.features.api.editing_case = suite.map(|s| (s, step.id.clone()));
     }
 
+    pub(super) fn close_request_review(&mut self) {
+        self.features.api.workbench.review = None;
+    }
+    pub(super) fn reviewing_request(&self) -> bool {
+        self.features.api.workbench.review.is_some()
+    }
     pub(super) fn http_shortcut(&mut self, ctrl: bool, key: &str, cx: &mut Context<Self>) -> bool {
+        if self.features.api.workbench.review.is_some() {
+            if key == "escape" {
+                self.features.api.workbench.review = None;
+                cx.notify()
+            }
+            return key == "escape" || ctrl && matches!(key, "s" | "enter" | "t");
+        }
         if self.features.api.workbench.dialog.is_some() {
             if key == "escape" {
                 self.features.api.workbench.dialog = None;
@@ -617,14 +638,14 @@ impl GxboardApp {
             )
             .child(self.input_box(InputId::ApiLibrary, "搜索接口", cx))
             .child(
-                super::tabs(
+                super::section_tabs(
                     "api-library-tabs",
                     usize::from(history),
-                    ["接口集合", "历史"],
+                    ["接口集合", "请求历史"],
                     cx,
                     |a, i, _| a.features.panes.api_history = i == 1,
                 )
-                .segmented()
+                .gap(px(6.))
                 .flex_none(),
             )
             .child(rows)
@@ -729,6 +750,12 @@ impl GxboardApp {
             .py(px(9.))
             .child(combo)
             .child(
+                self.action("request-review", "预览", false, cx, |a, cx| {
+                    a.review_request(false, None, false, cx)
+                })
+                .h(px(37.)),
+            )
+            .child(
                 Button::new("api-send")
                     .primary()
                     .h(px(37.))
@@ -746,7 +773,11 @@ impl GxboardApp {
                     .px(px(11.))
                     .rounded(px(8.))
                     .child(super::kit_icon("save", 15., fg_secondary()))
-                    .child("保存")
+                    .child(if api.editing_case.is_some() {
+                        "保存用例"
+                    } else {
+                        "存为用例"
+                    })
                     .on_click(cx.listener(|a, _, _, cx| a.api_suite_save_current(cx))),
             )
             .child(
@@ -783,6 +814,19 @@ impl GxboardApp {
                     .child(self.request_tabs(cx)),
             )
             .child(bar)
+            .when(wb.return_to_load, |s| {
+                s.child(div().px_3().flex().justify_end().child(self.action(
+                    "back-performance",
+                    "返回接口压测",
+                    false,
+                    cx,
+                    |a, cx| {
+                        a.features.api.workbench.return_to_load = false;
+                        a.features.api.tab = 2;
+                        cx.notify()
+                    },
+                )))
+            })
             .child(
                 div()
                     .flex()
@@ -826,8 +870,7 @@ impl GxboardApp {
             .when(!wb.collapsed, |el| {
                 el.child(self.splitter(true, height, cx))
                     .child(self.render_api_response(cx))
-            })
-            .when_some(wb.dialog, |s, label| s.child(self.api_dialog(label, cx)));
+            });
         div()
             .flex()
             .flex_1()

@@ -109,7 +109,7 @@ pub fn surface_color() -> Rgba {
 }
 
 pub fn inset_color() -> Rgba {
-    rgb(if is_dark() { 0x262828 } else { 0xf6f6f6 })
+    rgb(if is_dark() { 0x2c2e2e } else { 0xf6f6f6 })
 }
 
 pub fn picked_color() -> Rgba {
@@ -138,7 +138,7 @@ pub fn fg_secondary() -> Rgba {
 }
 
 pub fn fg_muted() -> Rgba {
-    rgb(if is_dark() { 0xa1a5a3 } else { 0x747477 })
+    rgb(if is_dark() { 0xb6bcb9 } else { 0x66676b })
 }
 
 pub fn accent_color() -> Rgba {
@@ -153,6 +153,12 @@ pub fn on_accent() -> Rgba {
     })
 }
 
+pub fn danger_text() -> Rgba {
+    rgb(if is_dark() { 0xffaaa3 } else { 0xb42318 })
+}
+pub fn warning_text() -> Rgba {
+    rgb(if is_dark() { 0xffcc84 } else { 0x905005 })
+}
 pub fn success_color() -> Rgba {
     rgb(if is_dark() { 0x34d399 } else { 0x10b981 })
 }
@@ -163,7 +169,7 @@ pub fn success_text_color() -> Rgba {
 
 pub fn border() -> Rgba {
     if is_dark() {
-        rgba(0xffffff1f)
+        rgba(0xffffff36)
     } else {
         rgba(0x16161a1c)
     }
@@ -171,7 +177,7 @@ pub fn border() -> Rgba {
 
 pub fn border_soft() -> Rgba {
     if is_dark() {
-        rgba(0xffffff12)
+        rgba(0xffffff24)
     } else {
         rgba(0x16161a12)
     }

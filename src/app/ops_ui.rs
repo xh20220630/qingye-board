@@ -69,10 +69,10 @@ pub(super) struct OpsDetail {
     pub(super) files: bool,
     pub(super) width: f32,
     drag: Option<(Pixels, f32)>,
-    monitor_form: bool,
+    pub(super) monitor_form: bool,
     monitor_edit: Option<String>,
     pub(super) tunnel_form: bool,
-    alert_form: bool,
+    pub(super) alert_form: bool,
     alert_feishu: bool,
     monitor_notify: bool,
     monitor_enabled: bool,
@@ -148,8 +148,7 @@ impl GxboardApp {
                 ))
                 .label(label)
         });
-        use gpui_component::Sizable;
-        let tabs = super::tabs("ops-sections", tab, items, cx, |app, i, cx| {
+        let tabs = super::section_tabs("ops-sections", tab, items, cx, |app, i, cx| {
             let ops = &mut app.features.ops;
             if ops.tab == i {
                 return;
@@ -160,9 +159,7 @@ impl GxboardApp {
                 app.docker_refresh(cx);
             }
             app.features.active_input = None;
-        })
-        .pill()
-        .with_size(gpui_component::Size::Medium);
+        });
         let content = match tab {
             4 => self.monitor_workspace(cx),
             5 => self.tunnel_workspace(cx),
@@ -769,7 +766,7 @@ impl GxboardApp {
             .w_full()
             .child(
                 div()
-                    .text_size(px(13.0))
+                    .text_sm()
                     .font_weight(WEIGHT_MEDIUM)
                     .text_color(fg_color())
                     .child(label),

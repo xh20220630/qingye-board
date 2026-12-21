@@ -125,7 +125,7 @@ fn read_reply(input: impl Read, update: impl Fn(&str)) -> Result<Reply, String> 
         let value: serde_json::Value =
             serde_json::from_str(payload).map_err(|_| "模型返回了无效的流式数据")?;
         if let Some(err) = value["error"]["message"].as_str() {
-            return Err(err.into());
+            return Err(format!("服务返回错误 · {err}"));
         }
         let choice = &value["choices"][0];
         reply.collect(choice)?;
@@ -148,7 +148,7 @@ fn read_reply(input: impl Read, update: impl Fn(&str)) -> Result<Reply, String> 
             .as_str()
             .or_else(|| value["message"].as_str())
         {
-            return Err(err.into());
+            return Err(format!("服务返回错误 · {err}"));
         }
         reply.collect(&value["choices"][0])?;
         answer = value["choices"][0]["message"]["content"]
@@ -196,6 +196,7 @@ pub fn complete(
         .map_err(|e| e.to_string())?;
     let headers = dir.path().join("headers");
     let input = dir.path().join("input");
+    let response_headers = dir.path().join("http");
     let mut header = String::from("Content-Type: application/json\r\n");
     if !key.is_empty() {
         header.push_str(&format!("Authorization: Bearer {key}\r\n"))
@@ -218,6 +219,8 @@ pub fn complete(
         ])
         .arg("--header")
         .arg(format!("@{}", headers.display()))
+        .arg("--dump-header")
+        .arg(&response_headers)
         .arg("--data-binary")
         .arg(format!("@{}", input.display()))
         .arg("--url")
@@ -246,6 +249,25 @@ pub fn complete(
         let response = reader.join().map_err(|_| "读取模型响应失败")?;
         if interrupted || stop.load(Ordering::Relaxed) {
             return Err("已停止生成".into());
+        }
+        let code = std::fs::read_to_string(response_headers)
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .rev()
+                    .find(|line| line.starts_with("HTTP/"))
+                    .and_then(|line| line.split_whitespace().nth(1)?.parse::<u16>().ok())
+            });
+        if let Some(n) = code.filter(|n| *n >= 300) {
+            let hint = match n {
+                401 | 403 => "请检查密钥和模型访问权限",
+                404 => "请检查服务地址和模型名称",
+                429 => "限流或余额不足",
+                500.. => "上游服务异常",
+                _ => "请检查接口路径、请求参数及服务兼容性",
+            };
+            let detail = response.err().unwrap_or_default();
+            return Err(format!("HTTP {n} · {hint} · {detail}"));
         }
         if !reader_finished && !status.success() {
             return Err(format!("连接模型失败，请检查地址与网络 ({status})"));
@@ -301,7 +323,12 @@ data: [DONE]
         assert_eq!(decode(plain.as_bytes(), |_| unreachable!()).unwrap(), "ok");
         assert_eq!(
             decode(br#"{"error":{"message":"no model"}}"#.as_slice(), |_| {}).unwrap_err(),
-            "no model"
+            "服务返回错误 · no model"
+        );
+        let fault = "data: {\"error\":{\"message\":\"no model\"}}\n\n";
+        assert_eq!(
+            decode(fault.as_bytes(), |_| unreachable!()).unwrap_err(),
+            "服务返回错误 · no model"
         );
     }
     #[test]

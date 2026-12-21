@@ -1,5 +1,6 @@
 use super::super::notebook::RichAnswer;
 use super::*;
+use gpui_component::dialog::DialogFooter;
 use gpui_component::{
     bubble::{Bubble, BubbleContent},
     message::{Message, MessageAlignment, MessageContent},
@@ -21,13 +22,42 @@ fn preview_text(id: String, text: String) -> AnyElement {
         .into_any_element()
 }
 impl GxboardApp {
-    pub(super) fn review(&self, t: &Run, cx: &mut Context<Self>) -> Div {
+    pub(in crate::app) fn needs_approval(&self) -> bool {
+        self.features.home.panel
+            && self
+                .features
+                .assistant
+                .task
+                .as_ref()
+                .is_some_and(|t| t.review && t.modal)
+    }
+    pub(in crate::app) fn approval_dialog_body(&self) -> crate::app::dialogs::DialogBody {
+        let queue = self.features.assistant.task.as_ref().unwrap().queue.clone();
+        Box::new(move |app, d, _, cx| {
+            let remember = app
+                .features
+                .assistant
+                .task
+                .as_ref()
+                .is_some_and(|t| t.remember);
+            d.title(format!("确认本次任务 · {} 项", queue.len()))
+                .overlay_closable(false)
+                .child(app.review_body(&queue, remember, cx))
+                .footer(DialogFooter::new().child(app.review_actions(cx)))
+        })
+    }
+    fn review_body(
+        &self,
+        queue: &std::collections::VecDeque<Action>,
+        remember: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut list = col()
             .id("approval-scroll")
             .overflow_y_scroll()
             .max_h(px(274.))
             .gap(px(8.));
-        for (i, a) in t.queue.iter().enumerate() {
+        for (i, a) in queue.iter().enumerate() {
             let mut line = a.preview();
             if a.spec.name == "page_action" {
                 line.push_str(&format!(
@@ -72,31 +102,19 @@ impl GxboardApp {
                     .child(preview_text(format!("preview-batch-{i}"), redact(&line))),
             )
         }
-        panel()
-            .p(px(17.))
-            .gap(px(12.))
-            .child(
-                row()
-                    .child(kit_icon("shield-alert", 18., rgb(0xd97706)))
-                    .child(div().font_weight(WEIGHT_SEMIBOLD).text_size(px(15.)).child(
-                        if t.modal {
-                            format!("确认本次任务 · {} 项", t.queue.len())
-                        } else {
-                            "发现计划外操作".into()
-                        },
-                    )),
-            )
+        col()
+            .gap_3()
             .child(muted(
                 "请核对目标和参数。只授权下列操作，后续变更会留在对话中等待。",
             ))
             .child(list)
-            .when(t.queue.iter().any(|a| a.rule().is_some()), |s| {
+            .when(queue.iter().any(|a| a.rule().is_some()), |s| {
                 s.child(
                     row()
                         .id("remember-op")
                         .cursor_pointer()
                         .child(kit_icon(
-                            if t.remember { "square-check" } else { "square" },
+                            if remember { "square-check" } else { "square" },
                             16.,
                             accent_color(),
                         ))
@@ -111,22 +129,30 @@ impl GxboardApp {
                         })),
                 )
             })
+    }
+    fn review_actions(&self, cx: &mut Context<Self>) -> Div {
+        row()
+            .justify_end()
             .child(
-                row()
-                    .justify_end()
-                    .child(self.action("deny-steps", "不执行", false, cx, |a, cx| {
-                        a.approve_batch(false, cx)
-                    }))
-                    .child(self.action("accept-steps", "确认执行", true, cx, |a, cx| {
-                        a.approve_batch(true, cx)
-                    })),
+                self.dialog_action("deny-steps", "不执行", false, cx, |a, cx| {
+                    a.approve_batch(false, cx)
+                }),
+            )
+            .child(
+                self.dialog_action("accept-steps", "确认执行", true, cx, |a, cx| {
+                    a.approve_batch(true, cx)
+                }),
             )
     }
     fn share_card(&self, t: &Run, cx: &mut Context<Self>) -> Div {
-        let host = url::Url::parse(&self.chat_url())
-            .ok()
-            .map(|u| u.origin().ascii_serialization())
-            .unwrap_or_default();
+        let host = if !self.state.settings.ai_acp.is_empty() {
+            "本地 ACP".to_string()
+        } else {
+            url::Url::parse(&self.chat_url())
+                .ok()
+                .map(|u| u.origin().ascii_serialization())
+                .unwrap_or_default()
+        };
         let mut card = panel()
             .gap(px(10.))
             .child(
@@ -136,7 +162,9 @@ impl GxboardApp {
             )
             .child(muted(format!(
                 "接收方 {host} · {}。请先检查预览中的敏感信息。",
-                self.state.settings.ai_model
+                crate::app::acp::agent(&self.state.settings.ai_acp)
+                    .map(|a| a.name)
+                    .unwrap_or(&self.state.settings.ai_model)
             )));
         for (i, s) in t.sharing.iter().enumerate() {
             card = card
@@ -465,7 +493,17 @@ impl GxboardApp {
                 body = body.child(self.timeline(usize::MAX, &t.steps, true, cx))
             }
             if t.review && !t.modal {
-                body = body.child(self.review(t, cx))
+                body = body.child(
+                    panel()
+                        .gap_3()
+                        .child(
+                            row()
+                                .child(kit_icon("shield-alert", 18., rgb(0xd97706)))
+                                .child("发现计划外操作"),
+                        )
+                        .child(self.review_body(&t.queue, t.remember, cx))
+                        .child(self.review_actions(cx)),
+                )
             }
             if t.waiting {
                 body = body.child(self.share_card(t, cx))

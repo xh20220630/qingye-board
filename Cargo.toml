@@ -18,6 +18,8 @@ gpui-component = { path = "packages/gpui-component" }
 gpui = { path = "packages/gpui" }
 
 [dependencies]
+anyhow = "1"
+lsp-types = "0.97"
 quiet-md-editor = { path = "packages/quiet-md" }
 portable-pty = "0.9"
 vt100 = "0.16"
@@ -48,7 +50,7 @@ uuid = { version = "1", features = ["v4"] }
 chrono = "0.4"
 regex = "1"
 rcgen = "0.14"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
 sqlformat = "0.3"
 rquickjs = "0.15"
 tiny_http = "0.12"

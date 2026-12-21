@@ -4,6 +4,9 @@ use super::*;
 pub(super) struct Panes {
     pub api_height: f32,
     pub sql_height: f32,
+    pub compact: Option<bool>,
+    pub short: bool,
+    pub saved: (bool, bool, bool),
     pub api_hidden: bool,
     pub db_hidden: bool,
     pub expanded: bool,
@@ -35,11 +38,13 @@ impl Panes {
 
 impl GxboardApp {
     pub(super) fn splitter(&self, api: bool, height: f32, cx: &mut Context<Self>) -> AnyElement {
+        use gpui_component::tooltip::Tooltip;
         let active = self.features.panes.dragging.is_some();
         div()
             .id(if api { "resize-http" } else { "resize-sql" })
             .w_full()
-            .h(px(11.))
+            .h(px(15.))
+            .tooltip(|w, cx| Tooltip::new("上下拖动调整高度 · 双击恢复默认").build(w, cx))
             .flex_none()
             .flex()
             .items_center()
@@ -53,7 +58,7 @@ impl GxboardApp {
             .hover(|s| s.bg(picked_color()))
             .child(
                 div()
-                    .w(px(38.))
+                    .w(px(54.))
                     .h(px(3.))
                     .rounded_full()
                     .bg(fg_muted().opacity(0.5)),

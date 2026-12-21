@@ -224,6 +224,9 @@ impl GxboardApp {
             }
             "result" => {
                 let db = &self.features.db;
+                if self.stale_rows() {
+                    return Err("结果已过期，请重新运行查询".into());
+                }
                 if db.selected.as_ref() != Some(id) || db.busy {
                     return Err("所选数据库的结果不可用".into());
                 }
