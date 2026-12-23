@@ -1103,7 +1103,8 @@ impl GxboardApp {
             window.viewport_size().width.as_f32()
                 - self.rail_width(window)
                 - self.dock_width(window)
-                - ops.detail.width.max(220.)
+                // 首帧尚未测量内容，预留工作区两侧间距即可。
+                - 2. * crate::ui::workspace::GUTTER
         };
         let profile = self
             .state

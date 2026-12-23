@@ -1120,7 +1120,7 @@ impl GxboardApp {
             .into_any_element()
     }
 
-    fn render_footer(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_footer(&self, radius: Pixels, cx: &mut Context<Self>) -> AnyElement {
         // 有页脚的工具把短提示放在已有状态区，避免覆盖编辑内容和列表底部的操作。
         // 悬停可读完整文本。存储故障仍用独立常驻浮层，不能被下一条成功通知替换。
         if let Some(message) = self.toast.clone() {
@@ -1134,6 +1134,8 @@ impl GxboardApp {
                 .items_center()
                 .gap(px(9.))
                 .px(px(15.))
+                // GPUI 的矩形裁剪无法遮住子背景，常规与消息页脚都按外框内径收圆。
+                .rounded_b(radius)
                 .bg(rail_color())
                 .border_t_1()
                 .border_color(border_soft())
@@ -1171,6 +1173,8 @@ impl GxboardApp {
             .flex_none()
             .px(px(12.0))
             .pl(px(14.0))
+            // GPUI 的矩形裁剪无法遮住子背景，常规与消息页脚都按外框内径收圆。
+            .rounded_b(radius)
             .bg(rail_color())
             .border_t_1()
             .border_color(border_soft())
@@ -1767,6 +1771,7 @@ impl Render for GxboardApp {
 
         let motion = !self.state.settings.reduced_motion && crate::ui::motion::enabled(window, cx);
         // 工具页、助手和状态条始终在同一个面板里。三种位置共享子树，切换只改变外侧占位。
+        let radius = px(if frame.edge > 10. { 21. } else { 14. });
         let content = div()
             .relative()
             .flex()
@@ -1774,7 +1779,7 @@ impl Render for GxboardApp {
             .flex_1()
             .min_h(px(0.))
             .min_w_0()
-            .rounded(px(if frame.edge > 10. { 21. } else { 14. }))
+            .rounded(radius)
             .border_1()
             .border_color(border())
             .shadow_lg()
@@ -1797,7 +1802,7 @@ impl Render for GxboardApp {
                     ),
             )
             .when(self.route != Route::Home, |s| {
-                s.child(self.render_footer(cx))
+                s.child(self.render_footer(radius - px(1.), cx))
             })
             .when_some(self.drag_surface(cx), |s, overlay| s.child(overlay))
             .when_some(ai, |s, pane| s.child(pane))

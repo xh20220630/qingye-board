@@ -683,9 +683,15 @@ impl GxboardApp {
         self.remember(id.to_string());
         let changed = self.features.ops.selected_ssh.as_deref() != Some(id);
         if changed {
+            // 用户在连接完成前返回网格并打开另一台主机时，允许立即发起新探测。
+            let ops = &mut self.features.ops;
+            ops.detail.probe_generation = ops.detail.probe_generation.wrapping_add(1);
+            ops.ssh_running = false;
             self.switch_file_browser(id);
         }
         self.apply_server(protocol(&profile), Some(&profile));
+        // 从首页、命令面板或应用网格选中主机时都进入同一工作区。
+        self.features.ops.detail.server_open = true;
         self.features.ops.selected_ssh = Some(id.into());
         self.features.ops.detail.deleting = None;
         if changed {

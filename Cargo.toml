@@ -94,6 +94,11 @@ subtle = "2.6"
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+debug = 0
 
 # 频繁改动的业务代码优先缩短编译时间，保留依赖原有的运行优化。
 [profile.dev.package.gxboard]

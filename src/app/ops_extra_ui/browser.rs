@@ -437,6 +437,8 @@ impl GxboardApp {
                             let ops = &app.features.ops;
                             let b = &ops.browser;
                             if app.route == crate::app::Route::Ops
+                                // 返回网格只暂停轮询，保留会话的刷新偏好和任务句柄。
+                                && ops.detail.server_open
                                 && ops.tab == 0
                                 && ops.detail.files
                                 && ops.selected_ssh == id
@@ -1158,7 +1160,8 @@ impl GxboardApp {
             window.viewport_size().width.as_f32()
                 - self.rail_width(window)
                 - self.dock_width(window)
-                - ops.detail.width.max(220.)
+                // 首帧尚未测量内容，预留工作区两侧间距即可。
+                - 2. * crate::ui::workspace::GUTTER
         };
         let tree = b.tree_visible.unwrap_or(width >= 500.) && width >= 410.;
         let limit = (width - 310.).clamp(184., 440.);

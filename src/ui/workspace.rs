@@ -7,7 +7,7 @@ use gpui::{prelude::*, *};
 pub(crate) const HEADER: f32 = 50.;
 pub(crate) const GUTTER: f32 = 8.;
 
-/// 顶部留出银色折痕。服务器页的拖动热区也使用 HEADER，避免视觉边界和命中位置分离。
+/// 带页签的工具页在顶部留出银色折痕，服务器的小应用栏独立布局。
 pub(crate) fn header() -> Div {
     div()
         .relative()

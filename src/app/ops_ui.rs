@@ -18,13 +18,14 @@ mod monitor;
 mod servers;
 use glyphs::symbol;
 
-const OPS_TABS: &[(&str, &str)] = &[
-    ("服务器", "Server"),
-    ("Docker", "Cube"),
-    ("网站部署", "Globe"),
-    ("SSL 证书", "ShieldCheckmark"),
-    ("网页监控", "Pulse"),
-    ("内网穿透", "GitNetwork"),
+// 索引与命令面板一致，图标和主题色随入口一起维护。
+const OPS_APPS: &[(&str, &str, usize)] = &[
+    ("远程文件", "Server", 3),
+    ("Docker", "Cube", 0),
+    ("网站部署", "Globe", 5),
+    ("SSL 证书", "ShieldCheckmark", 1),
+    ("网页监控", "Pulse", 4),
+    ("内网穿透", "GitNetwork", 2),
 ];
 const TYPES: &[(&str, &str, &str)] = &[
     ("ssh", "SSH", "Terminal"),
@@ -68,8 +69,10 @@ pub(super) struct OpsDetail {
     pub(super) sessions: Vec<String>,
     forwards: std::collections::HashMap<String, crate::remote::Forward>,
     pub(super) files: bool,
-    pub(super) width: f32,
-    drag: Option<(Pixels, f32)>,
+    // 回到启动页时保留选中主机和会话，避免中断传输或丢失当前目录。
+    pub(super) server_open: bool,
+    // 切换主机后旧探测可能晚于新请求完成，序号用来隔离它们的状态回写。
+    probe_generation: u64,
     pub(super) monitor_form: bool,
     monitor_edit: Option<String>,
     pub(super) tunnel_form: bool,
@@ -80,6 +83,31 @@ pub(super) struct OpsDetail {
     expanded: Option<String>,
     tunnel_edit: Option<usize>,
     active_tunnel: Option<String>,
+}
+
+/// 图标底色跟随主题，浅色标记用深色前景，保持自定义黄色等颜色下的可读性。
+fn app_icon(glyph: &str, color: Rgba, size: f32) -> Div {
+    let ink = if color.r * 0.299 + color.g * 0.587 + color.b * 0.114 > 0.62 {
+        rgb(0x182032)
+    } else {
+        rgb(0xffffff)
+    };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(size * 0.28))
+        .bg(relief(color.blend(rgb(0xffffff).opacity(0.12)), color))
+        .child(symbol(glyph, size * 0.56, ink))
+}
+
+impl OpsDetail {
+    /// 隧道进程启动到首次心跳之间尚未登记会话，再次调用连接会反向关闭隧道。
+    fn needs_connection(&self, id: &str) -> bool {
+        !self.sessions.iter().any(|active| active == id) && !self.forwards.contains_key(id)
+    }
 }
 
 fn empty(kind: usize, title: &'static str, description: &'static str) -> Div {
@@ -106,48 +134,37 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}-{now}")
 }
 
+/// 返回网格时仍有选中记录，不能仅凭记录判断页面。命令面板可直达工具，
+/// 但主机已经删除时只有全局功能仍能独立打开。
+fn app_heading(
+    tab: usize,
+    profile: Option<&SshProfile>,
+    server_open: bool,
+) -> Option<(String, String)> {
+    match profile {
+        _ if tab >= 4 => Some(("全局工具".into(), "所有服务器".into())),
+        Some(p) if server_open || tab != 0 => Some((p.name.clone(), p.address())),
+        _ => None,
+    }
+}
+
 impl GxboardApp {
     pub(super) fn render_ops_workspace(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tab = self.features.ops.tab.min(5);
-        let detail = &self.features.ops.detail;
-        // 保留拖动偏好，窄窗仅收紧本次绘制宽度，避免文件控件被挤出。
-        let space = window.viewport_size().width.as_f32()
-            - self.rail_width(window)
-            - self.dock_width(window);
-        let width = detail.width.clamp(220., (space - 390.).clamp(220., 520.));
-        let items = OPS_TABS.iter().enumerate().map(|(i, &(label, glyph))| {
-            gpui_component::tab::Tab::new()
-                .prefix(symbol(
-                    glyph,
-                    16.,
-                    if tab == i {
-                        accent_color()
-                    } else {
-                        fg_secondary()
-                    },
-                ))
-                .label(label)
-        });
-        let tabs = super::tabs("ops-sections", tab, items, cx, |app, i, cx| {
-            let ops = &mut app.features.ops;
-            if ops.tab == i {
-                return;
-            }
-            ops.tab = i;
-            ops.detail.files = i == 0
-                && ops
-                    .selected_ssh
-                    .as_ref()
-                    .is_some_and(|id| ops.detail.sessions.contains(id));
-            if i == 1 {
-                app.docker_refresh(cx);
-            }
-            app.features.active_input = None;
-        });
+        let ops = &self.features.ops;
+        let tab = ops.tab.min(OPS_APPS.len() - 1);
+        let profile = self
+            .state
+            .ssh_profiles
+            .iter()
+            .find(|p| Some(&p.id) == ops.selected_ssh.as_ref());
+        let Some((title, subtitle)) = app_heading(tab, profile, ops.detail.server_open) else {
+            return self.server_launcher(cx);
+        };
+        let first_app = if profile.is_some() { 0 } else { 4 };
         let content = match tab {
             4 => self.monitor_workspace(cx),
             5 => self.tunnel_workspace(cx),
@@ -157,75 +174,129 @@ impl GxboardApp {
             .flex()
             .flex_col()
             .flex_1()
-            .min_w(px(0.))
-            .min_h(px(0.))
-            .bg(surface_color())
+            .min_w_0()
+            .min_h_0()
+            // 外框自行绘制圆角，顶部保留透明边距，避免矩形背景和折角越过圆弧。
             .child(
                 div()
-                    .relative()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .w_full()
-                    .overflow_hidden()
-                    .on_mouse_move(cx.listener(move |app, e: &MouseMoveEvent, _, cx| {
-                        if let Some((start, old)) = app.features.ops.detail.drag {
-                            if e.pressed_button == Some(MouseButton::Left) {
-                                app.features.ops.detail.width =
-                                    (old + f32::from(e.position.x - start)).clamp(220., 520.);
-                            } else {
-                                app.features.ops.detail.drag = None
-                            }
-                            cx.notify()
-                        }
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|app, _, _, _| app.features.ops.detail.drag = None),
-                    )
-                    // 拖动范围和会话区共用同一列宽，左右留白由 split 统一提供。
-                    .child(ws::header().child(tabs.menu(true)))
+                    .flex_none()
+                    .items_center()
+                    .px(px(16.))
+                    .h(px(82.))
+                    .gap(px(12.))
                     .child(
-                        ws::split(true)
-                            .when(tab < 4, |s| s.child(self.server_sidebar(width, cx)))
+                        crate::ui::mini("ops-back", "arrow-left", "全部服务器").on_click(
+                            cx.listener(|app, _, _, cx| {
+                                app.features.ops.detail.server_open = false;
+                                app.features.ops.tab = 0;
+                                app.features.active_input = None;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(148.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .min_h(px(0.))
-                                    .child(content)
-                                    .with_animation(
-                                        ("ops-enter", tab),
-                                        crate::ui::ease(
-                                            crate::ui::motion::REVEAL,
-                                            crate::ui::motion::enabled(window, cx),
-                                        ),
-                                        |s, t| s.opacity(0.65 + t * 0.35),
-                                    ),
+                                    .truncate()
+                                    .font_weight(WEIGHT_SEMIBOLD)
+                                    .text_size(px(15.))
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(fg_muted())
+                                    .child(subtitle),
                             ),
                     )
-                    .when(tab < 4, |s| {
-                        s.child(
-                            div()
-                                .absolute()
-                                .top(px(ws::HEADER))
-                                .bottom_0()
-                                .left(px(width + ws::GUTTER))
-                                .w(px(8.))
-                                .cursor_col_resize()
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |app, e: &MouseDownEvent, _, cx| {
-                                        app.features.ops.detail.drag = Some((e.position.x, width));
-                                        cx.stop_propagation()
-                                    }),
-                                ),
-                        )
-                    }),
+                    .child(div().flex_none().h(px(30.)).w(px(1.)).bg(border_soft()))
+                    .child(
+                        div()
+                            .id("ops-apps")
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_x_scroll()
+                            .gap(px(6.))
+                            .children(
+                                (first_app..OPS_APPS.len()).map(|i| self.ops_app(i, tab, cx)),
+                            ),
+                    ),
+            )
+            .child(
+                ws::split(true).child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .child(content)
+                        .with_animation(
+                            ("ops-enter", tab),
+                            crate::ui::ease(
+                                crate::ui::motion::REVEAL,
+                                crate::ui::motion::enabled(window, cx),
+                            ),
+                            |s, t| s.opacity(0.65 + t * 0.35),
+                        ),
+                ),
             )
             .into_any_element()
+    }
+
+    /// 小应用沿用命令面板的索引。切换工具时只改变视图，不主动建立新连接。
+    fn ops_app(&self, i: usize, current: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (label, glyph, palette) = OPS_APPS[i];
+        let selected = current == i;
+        let color = tone(palette);
+        div()
+            .id(("ops-app", i))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .w(px(80.))
+            .h(px(66.))
+            .gap(px(3.))
+            .rounded(px(12.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .text_color(fg_secondary())
+            .when(selected, |s| {
+                s.bg(primary_soft())
+                    .text_color(fg_color())
+                    .font_weight(WEIGHT_SEMIBOLD)
+            })
+            .when(!selected, |s| s.hover(|s| s.bg(hover_fill())))
+            .child(app_icon(glyph, color, 32.))
+            .child(label)
+            .on_click(cx.listener(move |app, _, _, cx| {
+                let ops = &mut app.features.ops;
+                if ops.tab == i {
+                    return;
+                }
+                ops.tab = i;
+                ops.detail.server_open = true;
+                ops.detail.files = i == 0
+                    && ops
+                        .selected_ssh
+                        .as_ref()
+                        .is_some_and(|id| ops.detail.sessions.contains(id));
+                if i == 1 {
+                    app.docker_refresh(cx);
+                }
+                app.features.active_input = None;
+                cx.notify();
+            }))
     }
 
     fn server_commands(m: PopupMenu, owner: &WeakEntity<Self>, id: &str, cx: &App) -> PopupMenu {
@@ -278,7 +349,7 @@ impl GxboardApp {
         }))
     }
 
-    fn server_sidebar(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn server_launcher(&self, cx: &mut Context<Self>) -> AnyElement {
         let ops = &self.features.ops;
         let search = self.features.forms.ssh_search.trim().to_lowercase();
         let profiles = self
@@ -298,10 +369,10 @@ impl GxboardApp {
             .map(|p| {
                 let id = p.id.clone();
                 let menu_id = id.clone();
-                let context_id = id.clone();
+
                 let owner = cx.weak_entity();
                 let context_owner = owner.clone();
-                let selected = ops.selected_ssh.as_deref() == Some(&id);
+
                 let active = ops.detail.sessions.contains(&id);
                 let sym = TYPES
                     .iter()
@@ -312,142 +383,162 @@ impl GxboardApp {
                     .get("color")
                     .and_then(|c| c.parse::<usize>().ok())
                     .and_then(|i| servers::COLORS.get(i))
-                    .map_or(fg_muted(), |v| rgb(*v));
+                    .map_or_else(
+                        || {
+                            // 默认颜色按稳定 ID 分配，过滤或排序后仍可凭颜色辨认主机。
+                            let index = id.bytes().fold(0usize, |n, b| (n * 31 + b as usize) % 6);
+                            tone(index)
+                        },
+                        |v| rgb(*v),
+                    );
                 let addr = if p.is_local_config() {
                     "本机 SSH 配置".into()
                 } else {
                     p.address()
                 };
-                div().flex_none().flex().flex_col().gap(px(4.)).child(
-                    ws::item(format!("server-{id}"), selected)
-                        .h(px(54.))
-                        .on_click(cx.listener(move |app, e: &ClickEvent, _, cx| {
-                            app.ssh_select(&id, cx);
-                            if e.click_count() >= 2 {
-                                app.connect_selected(cx)
-                            }
-                        }))
-                        .child(
-                            // 用户选择的标记色独立于右下角的在线状态点。
-                            ws::well(30.)
-                                .relative()
-                                .child(symbol(sym, 17., tint))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .right_0()
-                                        .bottom_0()
-                                        .size(px(7.))
-                                        .rounded_full()
-                                        .bg(if active {
-                                            success_color()
-                                        } else {
-                                            fg_muted().opacity(0.5)
-                                        }),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .flex_1()
-                                .min_w(px(0.))
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .text_color(fg_color())
-                                        .font_weight(WEIGHT_SEMIBOLD)
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .child(p.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .font_family(MONO)
-                                        .text_size(px(12.))
-                                        .text_color(fg_secondary())
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .child(addr),
-                                ),
-                        )
-                        .when(selected, |s| {
-                            s.child(
-                                super::studio::mini(
-                                    format!("more-{}", p.id),
-                                    "ellipsis",
-                                    "服务器操作",
-                                )
-                                .size(px(26.))
-                                .rounded(px(8.))
+                // 菜单和启动按钮是同级元素，编辑或右键时不触发打开主机。
+                let context_id = p.id.clone();
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(158.))
+                    .h(px(146.))
+                    .child(
+                        div()
+                            .id(format!("server-{id}"))
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(5.))
+                            .px(px(7.))
+                            .rounded(px(16.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(hover_fill()))
+                            .active(|s| s.bg(picked_color()))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                // 只有点击图标才自动连接，编辑、删除等操作仍然只选中记录。
+                                app.ssh_select(&id, cx);
+                                if app.features.ops.detail.needs_connection(&id) {
+                                    app.connect_selected(cx);
+                                }
+                            }))
+                            .child(
+                                app_icon(sym, tint, 60.)
+                                    .relative()
+                                    .mb(px(5.))
+                                    .shadow_sm()
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .right(px(-3.))
+                                            .bottom(px(-3.))
+                                            .size(px(15.))
+                                            .rounded_full()
+                                            .border_2()
+                                            .border_color(surface_color())
+                                            .bg(if active { success_color() } else { fg_muted() }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_center()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .font_weight(WEIGHT_SEMIBOLD)
+                                    .child(p.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_center()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(fg_muted())
+                                    .child(addr),
+                            ),
+                    )
+                    .child(
+                        div().absolute().top(px(6.)).right(px(5.)).child(
+                            super::studio::mini(format!("more-{}", p.id), "ellipsis", "服务器操作")
+                                .size(px(24.))
                                 .dropdown_menu(move |m, _, cx| {
                                     Self::server_commands(m, &owner, &menu_id, cx)
                                 }),
-                            )
-                        })
-                        .context_menu(move |m, _, cx| {
-                            let _ = context_owner.update(cx, |app, cx| {
-                                if app.features.ops.selected_ssh.as_deref() != Some(&context_id) {
-                                    app.ssh_select(&context_id, cx);
-                                }
-                            });
-                            Self::server_commands(m, &context_owner, &context_id, cx)
-                        }),
-                )
+                        ),
+                    )
+                    .context_menu(move |m, _, cx| {
+                        Self::server_commands(m, &context_owner, &context_id, cx)
+                    })
             })
             .collect::<Vec<_>>();
         let owner = cx.weak_entity();
-        ws::rail(width)
-            .child(ws::heading("server", "服务器").child(
-                crate::ui::mini("ssh-add", "plus", "新建远程连接").dropdown_menu(
-                    move |mut m, _, _| {
-                        m = m.min_w(px(202.)).accessibility_label("新建远程连接");
-                        for &(kind, label, _) in TYPES {
-                            let glyph = match kind {
-                                "ssh-tunnel" => "network",
-                                "rdp" => "monitor",
-                                "serial" => "cable",
-                                "telnet" => "terminal",
-                                _ => "square-terminal",
-                            };
-                            m = m.item(super::menus::command(
-                                &owner,
-                                glyph,
-                                label,
-                                move |app, cx| app.show_server_form(kind, None, false, cx),
-                            ));
-                        }
-                        m
-                    },
-                ),
-            ))
-            .child(self.input_box(InputId::SshSearch, "搜索连接", cx))
-            .when(has_profiles, |s| {
-                s.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .text_size(px(12.))
-                        .text_color(fg_muted())
-                        .px(px(5.))
-                        .child(format!("连接列表 · {count}"))
-                        .child(format!("{} 已连接", ops.detail.sessions.len())),
-                )
-            })
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .px(px(24.))
+            .py(px(18.))
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(20.))
+                            .font_weight(WEIGHT_SEMIBOLD)
+                            .child("服务器"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(fg_muted())
+                            .child(format!("{count} 台 · {} 已连接", ops.detail.sessions.len())),
+                    )
+                    .child(div().flex_1())
+                    .child(div().w(px(238.)).min_w_0().child(self.input_box(
+                        InputId::SshSearch,
+                        "搜索名称、地址或用户",
+                        cx,
+                    )))
+                    .child(
+                        crate::ui::mini("ssh-add", "plus", "新建远程连接").dropdown_menu(
+                            move |mut m, _, _| {
+                                m = m.min_w(px(202.)).accessibility_label("新建远程连接");
+                                for &(kind, label, _) in TYPES {
+                                    let glyph = match kind {
+                                        "ssh-tunnel" => "network",
+                                        "rdp" => "monitor",
+                                        "serial" => "cable",
+                                        "telnet" => "terminal",
+                                        _ => "square-terminal",
+                                    };
+                                    m = m.item(super::menus::command(
+                                        &owner,
+                                        glyph,
+                                        label,
+                                        move |app, cx| app.show_server_form(kind, None, false, cx),
+                                    ));
+                                }
+                                m
+                            },
+                        ),
+                    ),
+            )
             .child(
                 div()
                     .id("server-list")
                     .flex_1()
-                    .flex()
-                    .flex_col()
-                    .min_h(px(0.))
+                    .min_h_0()
                     .overflow_y_scroll()
-                    .pr(px(2.))
-                    .gap(px(4.))
-                    .children(rows)
+                    .child(div().flex().flex_wrap().gap(px(8.)).children(rows))
                     .when(count == 0, |s| {
                         s.child(
                             div()
@@ -499,34 +590,30 @@ impl GxboardApp {
         let sftp_enabled = selected.is_some_and(|p| {
             p.kind != "ssh-tunnel" && !p.options.get("sftp").is_some_and(|v| v == "0")
         });
+        // 建连期间只展示进度，避免误以为需要再确认一次。
+        let pending =
+            ops.ssh_running || selected.is_some_and(|p| ops.detail.forwards.contains_key(&p.id));
         let content = match (tab, connected) {
-            (0, false) => empty(
-                0,
-                "远程文件",
-                if selected.is_some() {
-                    "双击左侧连接，或连接当前选中的主机"
-                } else if !self.state.ssh_profiles.is_empty() {
-                    "从左侧选择连接，连接后浏览远程文件"
-                } else {
-                    "从左侧新建连接，连接后浏览远程文件"
+            (_, false) if pending => {
+                empty(tab, OPS_APPS[tab].0, "正在连接服务器…").into_any_element()
+            }
+            (_, false) => empty(
+                tab,
+                OPS_APPS[tab].0,
+                match tab {
+                    1 => "连接服务器后查看容器、镜像和资源用量",
+                    2 => "连接服务器后管理站点配置和项目发布",
+                    3 => "连接服务器后查看证书有效期、申请和续期",
+                    _ => "连接服务器后浏览远程文件",
                 },
             )
-            .when(selected.is_none(), |s| {
-                s.child(div().mt(px(12.)).flex().gap(px(9.)).child(self.action(
-                    "ops-new-ssh",
-                    "新建 SSH 连接",
-                    true,
-                    cx,
-                    |a, cx| a.new_server_wizard("ssh", cx),
-                )))
-            })
             .when_some(selected, |s, p| {
                 s.child(self.action(
                     "ssh-connect",
-                    if ops.ssh_running {
-                        "连接中…".into()
-                    } else {
+                    if ops.ssh_status.is_empty() {
                         format!("连接 {}", p.name)
+                    } else {
+                        format!("重新连接 {}", p.name)
                     },
                     true,
                     cx,
@@ -545,27 +632,6 @@ impl GxboardApp {
                 )
             })
             .into_any_element(),
-            (1, false) => empty(1, "Docker 管理", "连接服务器后查看容器、镜像和资源用量")
-                .when_some(selected, |d, p| {
-                    d.child(self.action(
-                        "docker-connect",
-                        if ops.ssh_running {
-                            "连接中…".to_string()
-                        } else {
-                            format!("连接 {}", p.name)
-                        },
-                        true,
-                        cx,
-                        Self::connect_selected,
-                    ))
-                })
-                .into_any_element(),
-            (2, false) => {
-                empty(2, "网站部署", "双击左侧连接，管理站点配置和项目发布").into_any_element()
-            }
-            (3, false) => {
-                empty(3, "SSL 证书", "双击左侧连接，查看证书有效期、申请和续期").into_any_element()
-            }
             (1, true) => self.render_ops_docker(window, cx),
             (2, true) => self.render_ops_sites(cx),
             (3, true) => self.render_ops_ssl(cx),
@@ -668,6 +734,7 @@ impl GxboardApp {
             .unwrap_or(15)
             .clamp(1, 120);
         let selected = self.features.ops.selected_ssh.clone();
+        let generation = self.features.ops.detail.probe_generation;
         self.features.ops.ssh_running = true;
         self.features.ops.ssh_status = "正在测试 SSH 连接…".into();
         self.features.active_input = None;
@@ -679,6 +746,10 @@ impl GxboardApp {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                // 过期请求不能清除另一台主机的连接中状态，即使用户已经切回原主机。
+                if this.features.ops.detail.probe_generation != generation {
+                    return;
+                }
                 this.features.ops.ssh_running = false;
                 if this.features.ops.selected_ssh != selected {
                     cx.notify();
@@ -866,6 +937,39 @@ fn send_alert(monitor: &Monitor, url: &str, feishu: bool) -> crate::net::HttpRes
 #[cfg(test)]
 mod tests {
     use super::{Monitor, docker_command, record_sample, send_alert};
+
+    #[test]
+    fn opening_host_reuses_only_its_own_session() {
+        // 已连接的主机只恢复视图，其他主机首次打开和断开后都需要发起连接。
+        let mut detail = super::OpsDetail::default();
+        detail.sessions.push("dev".into());
+        assert!(!detail.needs_connection("dev"));
+        assert!(detail.needs_connection("test"));
+        detail.sessions.clear();
+        assert!(detail.needs_connection("dev"));
+    }
+
+    #[test]
+    fn launcher_preserves_selection_and_handles_removed_hosts() {
+        // 覆盖返回、重新进入、命令面板直达和删除当前主机后的回退。
+        let host = super::SshProfile {
+            name: "dev".into(),
+            host: "example.test".into(),
+            port: "22".into(),
+            ..Default::default()
+        };
+        assert!(super::app_heading(0, Some(&host), false).is_none());
+        let heading = Some(("dev".into(), "example.test:22".into()));
+        assert_eq!(super::app_heading(0, Some(&host), true), heading);
+        assert_eq!(super::app_heading(1, Some(&host), false), heading);
+        for tab in 0..4 {
+            assert!(super::app_heading(tab, None, true).is_none());
+        }
+        for tab in 4..=5 {
+            assert!(super::app_heading(tab, None, false).is_some());
+        }
+    }
+
     #[test]
     fn failure_threshold_and_recovery_reach_webhook() {
         let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
