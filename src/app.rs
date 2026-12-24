@@ -44,6 +44,7 @@ mod software_runtime;
 mod state;
 mod storage;
 mod studio;
+mod terminal;
 mod toolbox_ui;
 
 // 自绘标题栏不会显示系统标题，额外标记开发版，避免在错误的工作区录入数据。
@@ -413,6 +414,21 @@ impl GxboardApp {
         snapshot.ssh_profiles.retain(|p| !p.is_local_config());
         snapshot.software = Some(self.catalog.clone());
         self.save_error = snapshot.save().err();
+    }
+
+    /// 紧凑工具栏使用图标加文字，图标跟随按钮前景，主按钮反色时也能保持对比。
+    /// 纯图标动作使用 ui::mini，保留悬停说明与读屏名称。
+    fn icon_action(
+        &self,
+        id: impl Into<ElementId>,
+        icon: &'static str,
+        label: impl Into<SharedString>,
+        primary: bool,
+        cx: &mut Context<Self>,
+        run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> gpui_component::button::Button {
+        self.action(id, label, primary, cx, run)
+            .icon(gpui_component::Icon::default().path(format!("icons/{icon}.svg")))
     }
 
     fn action(
@@ -1752,6 +1768,8 @@ impl Render for GxboardApp {
         let frame = self.frame(window);
         let bar = self.studio_bar(window, cx);
 
+        // 连接可能在后台完成，只有用户正在查看的主机应用才按需初始化。
+        self.prepare_host_apps(cx);
         let workspace = self.render_route(window, cx);
         let ai = self
             .features

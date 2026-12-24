@@ -13,12 +13,16 @@ use super::GxboardApp;
 use super::state::InputId;
 
 pub(super) mod docker;
+mod environment;
 mod glyphs;
 mod monitor;
 mod servers;
 use glyphs::symbol;
 
 // 索引与命令面板一致，图标和主题色随入口一起维护。
+pub(super) const SHELL: usize = 6;
+pub(super) const ENV: usize = 7;
+const APP_ORDER: [usize; 8] = [0, SHELL, ENV, 1, 2, 3, 4, 5];
 const OPS_APPS: &[(&str, &str, usize)] = &[
     ("远程文件", "Server", 3),
     ("Docker", "Cube", 0),
@@ -26,6 +30,8 @@ const OPS_APPS: &[(&str, &str, usize)] = &[
     ("SSL 证书", "ShieldCheckmark", 1),
     ("网页监控", "Pulse", 4),
     ("内网穿透", "GitNetwork", 2),
+    ("Shell", "Terminal", 5),
+    ("环境变量", "configure", 1),
 ];
 const TYPES: &[(&str, &str, &str)] = &[
     ("ssh", "SSH", "Terminal"),
@@ -55,6 +61,7 @@ fn docker_command(op: &str, name: &str) -> Result<String, ()> {
 #[derive(Default)]
 pub(super) struct OpsDetail {
     docker: docker::Docker,
+    environment: environment::Environment,
     pub wizard_kind: String,
     wizard_tab: usize,
     wizard_previous: Option<String>,
@@ -142,13 +149,20 @@ fn app_heading(
     server_open: bool,
 ) -> Option<(String, String)> {
     match profile {
-        _ if tab >= 4 => Some(("全局工具".into(), "所有服务器".into())),
+        _ if matches!(tab, 4 | 5) => Some(("全局工具".into(), "所有服务器".into())),
         Some(p) if server_open || tab != 0 => Some((p.name.clone(), p.address())),
         _ => None,
     }
 }
 
 impl GxboardApp {
+    pub(super) fn prepare_host_apps(&mut self, cx: &mut Context<Self>) {
+        if self.terminal_visible() {
+            self.ensure_shell(cx);
+        }
+        self.prepare_environment(cx);
+    }
+
     pub(super) fn render_ops_workspace(
         &self,
         window: &Window,
@@ -164,7 +178,9 @@ impl GxboardApp {
         let Some((title, subtitle)) = app_heading(tab, profile, ops.detail.server_open) else {
             return self.server_launcher(cx);
         };
-        let first_app = if profile.is_some() { 0 } else { 4 };
+        // 应用排序独立于历史命令索引，只有 SSH 主机展示交互终端和环境管理。
+        let ssh =
+            profile.is_some_and(|p| p.is_local_config() || matches!(p.kind.as_str(), "" | "ssh"));
         let content = match tab {
             4 => self.monitor_workspace(cx),
             5 => self.tunnel_workspace(cx),
@@ -227,7 +243,14 @@ impl GxboardApp {
                             .overflow_x_scroll()
                             .gap(px(6.))
                             .children(
-                                (first_app..OPS_APPS.len()).map(|i| self.ops_app(i, tab, cx)),
+                                APP_ORDER
+                                    .into_iter()
+                                    .filter(|i| match *i {
+                                        4 | 5 => true,
+                                        SHELL | ENV => ssh,
+                                        _ => profile.is_some(),
+                                    })
+                                    .map(|i| self.ops_app(i, tab, cx)),
                             ),
                     ),
             )
@@ -283,6 +306,13 @@ impl GxboardApp {
                 let ops = &mut app.features.ops;
                 if ops.tab == i {
                     return;
+                }
+                if i != ENV {
+                    ops.detail.environment.hide_values();
+                }
+                // 从搜索框或文件输入框切回来时，键盘事件必须重新交给终端画布。
+                if i == SHELL {
+                    app.features.studio.refocus = true;
                 }
                 ops.tab = i;
                 ops.detail.server_open = true;
@@ -608,8 +638,9 @@ impl GxboardApp {
                 },
             )
             .when_some(selected, |s, p| {
-                s.child(self.action(
+                s.child(self.icon_action(
                     "ssh-connect",
+                    "plug",
                     if ops.ssh_status.is_empty() {
                         format!("连接 {}", p.name)
                     } else {
@@ -632,6 +663,8 @@ impl GxboardApp {
                 )
             })
             .into_any_element(),
+            (SHELL, true) => return self.terminal_view(window, cx),
+            (ENV, true) => return self.environment_view(window, cx),
             (1, true) => self.render_ops_docker(window, cx),
             (2, true) => self.render_ops_sites(cx),
             (3, true) => self.render_ops_ssl(cx),

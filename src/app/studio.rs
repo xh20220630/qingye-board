@@ -12,6 +12,10 @@ use gpui_component::tooltip::Tooltip;
 
 #[derive(Default)]
 pub(super) struct Studio {
+    // 主机切换整体交换会话组，防止将按键发送到其他服务器。
+    pub terminal: super::terminal::Sessions,
+    pub parked: std::collections::HashMap<String, super::terminal::Sessions>,
+    pub watching_shell: bool,
     rail: Slide,
     nav: Slide,
     hovered_nav: Option<usize>,
@@ -952,6 +956,27 @@ impl GxboardApp {
         {
             add(t, "运维", "server", "", D::Ops(i))
         }
+        // 仅为已连接的 SSH 主机提供直达命令，不复用旧版独立终端的路由。
+        if self.state.ssh_profiles.iter().any(|p| {
+            Some(&p.id) == self.features.ops.selected_ssh.as_ref()
+                && self.features.ops.detail.sessions.contains(&p.id)
+                && (p.is_local_config() || matches!(p.kind.as_str(), "" | "ssh"))
+        }) {
+            add(
+                "Shell",
+                "运维",
+                "square-terminal",
+                "终端 ssh",
+                D::Ops(ops_ui::SHELL),
+            );
+            add(
+                "环境变量",
+                "运维",
+                "configure",
+                "env pid",
+                D::Ops(ops_ui::ENV),
+            );
+        }
         for (i, t) in ["抓包调试", "API 请求", "接口压测", "测试用例"]
             .iter()
             .enumerate()
@@ -1010,6 +1035,11 @@ impl GxboardApp {
             D::Ops(i) => {
                 self.go(Route::Ops, cx);
                 self.features.ops.tab = i;
+                if matches!(i, ops_ui::ENV | ops_ui::SHELL) {
+                    self.features.ops.detail.server_open = true;
+                    self.features.ops.detail.files = false;
+                    self.features.studio.refocus = true;
+                }
                 if i == 1 {
                     self.docker_refresh(cx)
                 }
@@ -1086,6 +1116,8 @@ impl GxboardApp {
             }
         } else if self.nav_locked() {
             return;
+        } else if self.terminal_visible() && self.terminal_keys(event, window, cx) {
+            // 终端消费的组合键不能再次触发工作台导航。
         } else if self.route == Route::Test
             && (self.features.api.tab == 1 || self.reviewing_request())
             && self.http_shortcut(ctrl, &key.key, cx)

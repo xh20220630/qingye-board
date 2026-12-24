@@ -56,6 +56,9 @@ anyhow.workspace = true
 lsp-types = "0.97"
 quiet-md-editor = { path = "packages/quiet-md" }
 russh-sftp = "4"
+# Windows 通过 ConPTY 驱动远端交互会话，解析器独立于文件和命令通道。
+portable-pty = "0.9"
+vt100 = "0.16"
 gpui.workspace = true
 # 和 Kit 共用同一个 GPUI Base 实例，复用它的可中断过渡与减少动效策略。
 gpui-base = { version = "=1.0.0", default-features = false, features = ["gpui-pre"] }

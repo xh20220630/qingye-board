@@ -94,6 +94,11 @@ fields! {
     SshUser => ssh_user,
     SshIdentity => ssh_identity,
     SshSearch => ssh_search,
+    // SSH 应用复用工作台输入绑定，草稿不进入持久配置。
+    TerminalSearch => terminal_search,
+    EnvSearch => env_search,
+    EnvKey => env_key,
+    EnvValue => env_value,
     DockerSearch=>docker_search,
     SftpRemote => sftp_remote,
     SftpFilter => sftp_filter,
@@ -459,6 +464,7 @@ impl RenderOnce for Field {
                                         app.features.active_input = None;
                                         cx.notify()
                                     }
+                                    InputId::TerminalSearch => app.find_output(cx),
                                     InputId::ChatInput => app.send_ai_message(cx),
                                     InputId::SftpRemote => app.visit_path(cx),
                                     InputId::SftpLocal | InputId::SftpTarget => app.run_task(cx),
@@ -602,6 +608,8 @@ impl RenderOnce for Field {
                     | InputId::AiProviderFilter
                     | InputId::AiModelFilter
                     | InputId::SshSearch
+                    | InputId::EnvSearch
+                    | InputId::TerminalSearch
                     | InputId::DbKindSearch
                     | InputId::SettingsSearch
                     | InputId::AiCatalogSearch

@@ -444,7 +444,12 @@ impl GxboardApp {
                     cx,
                 ))
                 .child(self.ops_field("连接超时(秒)", InputId::SshTimeout, "15", cx)),
-            3 => body.child(self.ops_field("环境变量", InputId::SshEnv, "每行一个 NAME=value", cx)),
+            3 => body.child(self.ops_field(
+                "SSH 发送变量（由服务端决定是否接受）",
+                InputId::SshEnv,
+                "每行一个 NAME=value",
+                cx,
+            )),
             _ => body
                 .child(
                     div()
@@ -662,7 +667,11 @@ impl GxboardApp {
         }
         if self.features.ops.selected_ssh.as_ref() == Some(&id) {
             self.reset_file_browser();
+            self.reset_environment();
+            self.features.studio.terminal = Default::default();
         }
+        // 配置即使沿用同一个 ID，目标主机也可能已改变。
+        self.features.studio.parked.remove(&id);
         self.features.ops.detail.docker = Default::default();
         self.features.forms.docker_search.clear();
         self.features.ops.detail.forwards.remove(&id);
@@ -687,6 +696,8 @@ impl GxboardApp {
             let ops = &mut self.features.ops;
             ops.detail.probe_generation = ops.detail.probe_generation.wrapping_add(1);
             ops.ssh_running = false;
+            self.reset_environment();
+            self.switch_shells(id);
             self.switch_file_browser(id);
         }
         self.apply_server(protocol(&profile), Some(&profile));
@@ -713,6 +724,9 @@ impl GxboardApp {
 
     pub(in crate::app) fn disconnect_selected(&mut self, cx: &mut Context<Self>) {
         self.reset_file_browser();
+        // 断开连接同时停止此主机所有交互通道。
+        self.reset_environment();
+        self.features.studio.terminal = Default::default();
         let ops = &mut self.features.ops;
         if let Some(id) = &ops.selected_ssh {
             ops.detail.forwards.remove(id);

@@ -255,16 +255,37 @@ fn controlled(
     stdout_limit: usize,
     stop: &std::sync::atomic::AtomicBool,
 ) -> CommandResult {
+    controlled_input(cmd, secs, stdout_limit, stop, None)
+}
+
+// 环境管理的请求含用户值，必须走标准输入而非命令行。写入和读取并发，
+// 避免管道满后阻塞超时检查，终止本地 SSH 不代表已经撤销远端写入。
+fn controlled_input(
+    cmd: Result<Command, String>,
+    secs: u64,
+    stdout_limit: usize,
+    stop: &std::sync::atomic::AtomicBool,
+    input: Option<Vec<u8>>,
+) -> CommandResult {
     let started = Instant::now();
     let mut res = CommandResult::default();
     let out = (|| -> Result<(), String> {
         let mut cmd = cmd?;
         let mut child = cmd
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("启动进程失败 · {e}"))?;
+        if let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), input) {
+            std::thread::spawn(move || {
+                let _ = pipe.write_all(&bytes);
+            });
+        }
         let stdout = drain(child.stdout.take().unwrap(), stdout_limit);
         let stderr = drain(child.stderr.take().unwrap(), 256 * 1024);
         let limit = Duration::from_secs(secs.clamp(1, 3600));
@@ -557,4 +578,31 @@ mod tests {
         let key = exec(&p, "echo GXBOARD_OK", 10);
         assert_eq!(key.code, Some(0), "{key:?}");
     }
+}
+
+// 固定远端入口，隔离 Python 启动环境；业务参数只经 JSON 和 Base64 解码。
+pub fn environment(
+    p: &SshProfile,
+    request: serde_json::Value,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
+    let cmd = start(p, false, false).map(|mut c| {
+        destination(&mut c, p);
+        c.arg("python3 -I -S -");
+        c
+    });
+    let encoded = data_encoding::BASE64.encode(request.to_string().as_bytes());
+    let script = format!(
+        "{}\nimport base64\nmain(json.loads(base64.b64decode('{}')))\n",
+        include_str!("remote/environment.py"),
+        encoded
+    );
+    let result = controlled_input(cmd, 45, 8 * 1024 * 1024, stop, Some(script.into_bytes()));
+    if let Some(e) = result.error {
+        return Err(e);
+    }
+    if result.code != Some(0) {
+        return Err("无法采集，请检查 SSH 与远端 Python 3.8+ 环境".into());
+    }
+    Ok(result.stdout)
 }
