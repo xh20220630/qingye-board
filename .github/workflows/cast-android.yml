@@ -58,7 +58,10 @@ jobs:
           "$bt/apksigner" sign --ks "$store" --ks-key-alias qingye-cast \
             --ks-pass env:QY_CAST_PASSWORD --key-pass env:QY_CAST_PASSWORD \
             --out QingyeCast.apk build/outputs/apk/release/QingyeCast-release-unsigned.apk
-          "$bt/apksigner" verify --verbose --print-certs QingyeCast.apk
+          "$bt/apksigner" verify --verbose --print-certs QingyeCast.apk | tee "$RUNNER_TEMP/verify.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 6eb8f605872fe1fe28083d9cb8b83127d2dc8beef078d8c9801bcad481d1605c' "$RUNNER_TEMP/verify.txt"
+          package=$("$bt/aapt2" dump badging QingyeCast.apk | sed -n '1p')
+          [[ "$package" == "package: name='cn.qingye.cast' versionCode='$CODE' versionName='$VERSION' "* ]]
           "$bt/zipalign" -c -P 16 4 QingyeCast.apk
           sha256sum QingyeCast.apk > QingyeCast.apk.sha256
       - name: Publish Android release
@@ -68,23 +71,40 @@ jobs:
           set -euo pipefail
           digest=$(cut -d ' ' -f 1 QingyeCast.apk.sha256)
           tag="cast-android-v$VERSION"
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "青野投屏 Android $VERSION" --latest=false \
-              --notes "安卓客户端，支持应用内检查更新。首次安装请下载 QingyeCast.apk。版本号 $CODE。" \
-              "QingyeCast.apk#android-$CODE-$digest" QingyeCast.apk.sha256
-          fi
+          versioned="QingyeCast-$VERSION.apk"
+          bytes=$(stat -c%s QingyeCast.apk)
+          (( bytes > 0 && bytes <= 48 * 1024 * 1024 ))
           gh auth setup-git
           channel="$RUNNER_TEMP/cast-updates"
           git init -q -b cast-updates "$channel"
-          cd "$channel"
-          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-          if git ls-remote --exit-code --heads origin cast-updates >/dev/null; then
-            git pull --ff-only origin cast-updates
+          git -C "$channel" remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          if git -C "$channel" ls-remote --exit-code --heads origin cast-updates >/dev/null; then
+            git -C "$channel" pull --ff-only origin cast-updates
+            previous=$(jq -er '.[0].assets[0].label | capture("^android-(?<code>[0-9]+)-").code' "$channel/latest.json")
+            if (( CODE <= previous )); then
+              echo "Release $CODE already published or superseded by $previous"
+              exit 0
+            fi
           fi
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
-            --jq '[{tag_name:.tagName,assets:[.assets[] | select(.name=="QingyeCast.apk") | {name,label,size}]}]' > latest.json
-          jq -e --arg code "$CODE" '.[0].assets[0].label | startswith("android-"+$code+"-")' latest.json
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            cp QingyeCast.apk "$versioned"
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "青野投屏 Android $VERSION" --latest=false \
+              --notes-file release-notes.txt \
+              "QingyeCast.apk#android-$CODE-$digest" "$versioned" QingyeCast.apk.sha256
+          fi
+          # 读取正式资产后再更新清单，保留旧客户端下载所需的固定名称和标签。
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,assets > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "$tag" --arg alias "$versioned" --arg sha "sha256:$digest" \
+            --arg expected "android-$CODE-$digest" --argjson bytes "$bytes" --rawfile notes release-notes.txt '
+              select(.tagName == $tag) |
+              [.assets[] | select(.size == $bytes and .digest == $sha)] as $files |
+              select(any($files[]; .name == $alias)) |
+              [$files[] | select(.name == "QingyeCast.apk" and .label == $expected) | {name,label,size}] as $apk |
+              select(($apk | length) == 1) |
+              [{tag_name:.tagName, assets:$apk, changes:($notes | split("\n") | map(select(length > 0)))}]
+            ' "$RUNNER_TEMP/release.json" > "$channel/latest.json"
+          cd "$channel"
           git add latest.json
           git diff --cached --quiet && exit 0
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \

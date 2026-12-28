@@ -5,12 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.content.res.Configuration
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
 import android.os.*
@@ -23,42 +17,13 @@ private const val CAMERA = 2
 private const val SHARE = 3
 private const val NOTICE = 4
 
-internal fun Activity.dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-
 @Suppress("DEPRECATION")
-class MainActivity : Activity() {
-    private val dark by lazy {
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-    }
-    private val ink
-        get() = if (dark) 0xfff4f6f5.toInt() else 0xff192625.toInt()
-
-    private val muted
-        get() = if (dark) 0xffb1bdbe.toInt() else 0xff556264.toInt()
-
-    private val green
-        get() = if (dark) 0xff6de2ba.toInt() else 0xff087253.toInt()
-
-    private val warning
-        get() = if (dark) 0xffffca8e.toInt() else 0xff97520f.toInt()
-
-    private val paper
-        get() = if (dark) 0xff222628.toInt() else Color.WHITE
-
-    private val soft
-        get() = if (dark) 0xff303638.toInt() else 0xffe8eeed.toInt()
-
+class MainActivity : CastActivity() {
     private val pairs by lazy { Pairs(this) }
     private val main = Handler(Looper.getMainLooper())
     private val scanNet = Executors.newSingleThreadExecutor()
     private val connector = Executors.newSingleThreadExecutor()
-    private val updater = Executors.newSingleThreadExecutor()
-    private val updates by lazy { Updates(this) }
-    private var updateBusy = false
-    private var updateNotice = ""
-    private var awaitingPermission = false
-    private var checked = false
+    private val updates by lazy { UpdateCenter.from(this) }
     private val nearby = linkedMapOf<String, Host>()
     private val updated = mutableMapOf<String, Long>()
     private lateinit var content: LinearLayout
@@ -120,12 +85,9 @@ class MainActivity : Activity() {
         super.onResume()
         running = true
         preferRefreshRate()
-        if (awaitingPermission) {
-            awaitingPermission = false
-            if (packageManager.canRequestPackageInstalls() && !Status.active) installUpdate()
-            else updateNotice = "可在系统设置中允许安装，再点更新按钮继续。"
-        }
-        if (!checked && !Status.active && updates.due()) checkForUpdate(false)
+        updates.refreshLocal()
+        updates.check(false)
+        updates.onHomeChange = { if (running && !Status.active) render() }
         if (!Status.active && lastSeen != Status.text) message = Status.text
         render()
         main.post(update)
@@ -141,6 +103,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         running = false
+        updates.onHomeChange = null
         main.removeCallbacks(update)
         main.removeCallbacks(browse)
         lock?.let { if (it.isHeld) it.release() }
@@ -151,7 +114,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         scanNet.shutdownNow()
         connector.shutdownNow()
-        updater.shutdownNow()
         super.onDestroy()
     }
 
@@ -213,161 +175,10 @@ class MainActivity : Activity() {
         window.attributes = params
     }
 
-    private fun checkForUpdate(manual: Boolean) {
-        if (updateBusy || Status.active) return
-        checked = true
-        updateBusy = true
-        if (manual) {
-            updateNotice = "正在检查 GitHub 发布版本…"
-            render()
-        }
-        updater.execute {
-            val result = runCatching { updates.check() }
-            main.post {
-                if (isDestroyed) return@post
-                updateBusy = false
-                if (manual)
-                    updateNotice =
-                        result.fold(
-                            { if (it == null) "当前已是最新版本" else "发现新版本 " + it.name },
-                            { "暂时无法访问 GitHub，请检查网络后重试" },
-                        )
-                if (!Status.active) {
-                    render()
-                    if (manual) (content.parent as? ScrollView)?.smoothScrollTo(0, 0)
-                }
-            }
-        }
+    private fun openUpdates(manual: Boolean) {
+        if (Status.active) return
+        startActivity(Intent(this, UpdateActivity::class.java).putExtra("check", manual))
     }
-
-    private fun downloadUpdate(release: Release) {
-        if (updateBusy || Status.active) return
-        updateBusy = true
-        updateNotice = "正在下载并校验安装包…"
-        render()
-        updater.execute {
-            val result = runCatching { updates.download(release) }
-            main.post {
-                if (isDestroyed) return@post
-                updateBusy = false
-                updateNotice =
-                    result.fold(
-                        { "安装包已就绪，点更新按钮继续。" },
-                        {
-                            if (it is IllegalStateException) it.message.orEmpty()
-                            else "下载失败，请检查 GitHub 连接后重试。"
-                        },
-                    )
-                if (result.isSuccess && running && !Status.active) installUpdate()
-                render()
-            }
-        }
-    }
-
-    private fun installUpdate() {
-        runCatching {
-                awaitingPermission = !updates.install()
-                updateNotice = if (awaitingPermission) "请允许青野投屏安装更新，再返回应用。" else "请在系统安装界面确认更新。"
-            }
-            .onFailure { updateNotice = "无法打开安装程序，请检查系统的应用安装权限。" }
-    }
-
-    private fun text(value: String, sp: Int, color: Int = ink, bold: Boolean = false) =
-        TextView(this).apply {
-            text = value
-            textSize = sp.toFloat()
-            setTextColor(color)
-            setLineSpacing(dp(4).toFloat(), 1f)
-            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-
-    private fun LinearLayout.row(v: View, gap: Int = 12) {
-        addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(gap) })
-    }
-
-    private fun rounded(color: Int, radius: Int = 16) =
-        GradientDrawable().apply {
-            cornerRadius = dp(radius).toFloat()
-            setColor(color)
-        }
-
-    private fun group() =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(paper, 20)
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-        }
-
-    private fun line() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-
-    private fun LinearLayout.expand(v: View) = addView(v, LinearLayout.LayoutParams(0, -2, 1f))
-
-    private fun symbol(icon: Int, color: Int) =
-        getDrawable(icon)?.mutate()?.apply { setTint(color) }
-
-    private fun iconButton(label: String, icon: Int, fn: () -> Unit) =
-        ImageButton(this).apply {
-            contentDescription = label
-            setImageDrawable(symbol(icon, ink))
-            minimumWidth = dp(48)
-            minimumHeight = dp(48)
-            background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, rounded(ink, 24))
-            setOnClickListener { fn() }
-        }
-
-    private fun action(title: String, icon: Int, primary: Boolean = false, fn: () -> Unit): View {
-        val color = if (!primary) ink else if (dark) 0xff142120.toInt() else Color.WHITE
-        return line().apply {
-            gravity = Gravity.CENTER
-            minimumHeight = dp(if (primary) 54 else 48)
-            isFocusable = true
-            contentDescription = title
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background =
-                RippleDrawable(
-                    ColorStateList.valueOf(0x40888888),
-                    rounded(if (primary) ink else soft, 14),
-                    null,
-                )
-            addView(
-                text(title, 16, color, true).apply {
-                    gravity = Gravity.CENTER
-                    compoundDrawablePadding = dp(9)
-                    setCompoundDrawablesWithIntrinsicBounds(symbol(icon, color), null, null, null)
-                }
-            )
-            setOnClickListener { fn() }
-        }
-    }
-
-    private fun option(title: String, value: String, icon: Int, fn: () -> Unit) =
-        line().apply {
-            isFocusable = true
-            minimumHeight = dp(62)
-            setPadding(dp(16), dp(10), dp(12), dp(10))
-            background = RippleDrawable(ColorStateList.valueOf(0x24888888), rounded(paper), null)
-            addView(
-                text(title, 15, ink, true).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    compoundDrawablePadding = dp(10)
-                    setCompoundDrawablesWithIntrinsicBounds(symbol(icon, ink), null, null, null)
-                }
-            )
-            expand(
-                text(value, 14, muted).apply {
-                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), 0, 0, 0)
-                    compoundDrawablePadding = dp(6)
-                    setCompoundDrawablesWithIntrinsicBounds(
-                        null,
-                        null,
-                        symbol(R.drawable.ic_next, muted),
-                        null,
-                    )
-                }
-            )
-            setOnClickListener { fn() }
-        }
 
     private fun pickQuality() {
         AlertDialog.Builder(this)
@@ -472,18 +283,20 @@ class MainActivity : Activity() {
             },
             0,
         )
-        val available = updates.available()
-        if (available != null && !active) {
-            content.row(
-                action(
-                    if (updateBusy) "正在处理更新…" else "更新至 " + available.name,
-                    R.drawable.ic_update,
-                ) {
-                    downloadUpdate(available)
-                }
-            )
+        val state = updates.state
+        val release = state.release
+        if (!active && release != null) {
+            val title = when (state.phase) {
+                Phase.DOWNLOADING -> "正在下载更新"
+                Phase.VERIFYING -> "正在校验更新"
+                Phase.READY, Phase.PERMISSION -> "继续安装"
+                Phase.PREPARING, Phase.CONFIRMING -> "等待安装"
+                else -> "发现新版本"
+            }
+            content.row(option(title, "v" + release.name, R.drawable.ic_update) { openUpdates(false) })
         }
-        if (updateNotice.isNotEmpty() && !active) content.row(text(updateNotice, 14, muted))
+        if (!active && state.phase == Phase.INSTALLED)
+            content.row(text("已更新至 v" + updates.local.name, 14, green).apply { gravity = Gravity.CENTER })
         val empty = linked.isEmpty()
         content.row(
             scene(if (compact) 108 else if (empty || active) 176 else 148),
@@ -598,7 +411,7 @@ class MainActivity : Activity() {
             if (unpaired.isEmpty()) content.row(text("正在局域网中查找…", 14, muted), 7)
         }
         content.row(
-            option("检查更新", "v" + updates.version, R.drawable.ic_update) { checkForUpdate(true) },
+            option("检查更新", "v" + updates.local.name, R.drawable.ic_update) { openUpdates(true) },
             if (compact) 14 else 22,
         )
     }
@@ -611,7 +424,7 @@ class MainActivity : Activity() {
     }
 
     private fun start(host: Host) {
-        if (Status.active || pairing || awaitingPermission) return
+        if (Status.active || pairing) return
         choice = host
         if (
             Build.VERSION.SDK_INT >= 33 &&

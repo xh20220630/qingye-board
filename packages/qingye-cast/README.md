@@ -6,7 +6,9 @@
 
 - 安装过 1.0.0 试用版的 Android 9 及以上手机，先[覆盖安装迁移包](https://github.com/xh20220630/qingye-board/releases/download/cast-android-v1.1.3/QingyeCast-Upgrade.apk)。打开 1.1.0 迁移版后点「更新至新版本」，或在底部点「检查更新」。无需删除原应用。Android 8 不支持签名轮换，需先卸载旧试用版再安装新版并配对。
 - 首次使用可从 [GitHub Releases](https://github.com/xh20220630/qingye-board/releases) 下载最新安卓版本的 QingyeCast.apk。请同步使用新版 Windows 客户端。旧接收端仅支持兼容模式，画质上限较低，无法使用丢包修复和分段帧率。
-- 应用启动时每 12 小时至多自动检查一次，底部可手动刷新。版本来自 GitHub 的 [静态清单](https://raw.githubusercontent.com/xh20220630/qingye-board/cast-updates/latest.json)，清单不可用时查询发布 API。新版本需点选后才会下载，客户端核对 SHA-256、版本号、包名和签名，再由 Android 弹窗确认。第一次可能需要在系统设置中允许青野投屏安装更新。局域网投屏不依赖此联网检查。
+- 点首页底部「检查更新」，或点顶部的新版本提示，查看当前版本、目标版本、文件大小和更新说明。点「下载更新」后可查看下载进度，返回首页会继续下载。第一次安装可能需要点「前往设置」授权，返回后由 Android 弹窗确认。取消安装可重新进入更新页继续安装。投屏过程中不会自动启动安装。
+- 旧版安装器若提示「已安装相同版本」，先在青野投屏首页底部确认当前版本。若仍为旧版，请用手机浏览器下载 [GitHub Releases](https://github.com/xh20220630/qingye-board/releases) 中最新的带版本号 APK 覆盖安装，保留现有配对。无需卸载或经由中间版本更新。
+- 首页每 12 小时自动检查一次，手动检查会请求新的 [静态清单](https://raw.githubusercontent.com/xh20220630/qingye-board/cast-updates/latest.json)，必要时查询发布 API。每个安装包按版本号和 SHA-256 隔离，提交独立的 Android 安装会话前重新核对版本、大小、包名、哈希和签名。局域网投屏不依赖联网检查。
 
 ## 连接
 
@@ -78,6 +80,8 @@
 - Windows 端采用有界乱序缓冲，首次初始化纹理时最多暂存十八个压缩帧，播放阶段队列最多六帧。到达即解码，持续积压时每批最多解码六帧，提交这批最后一帧，丢失依赖帧时请求关键帧。Media Foundation 输出 NV12 纹理，D3D11 视频处理器转换颜色，共用青野超分的 GPU 着色器处理后由 DXGI 提交，无逐帧 CPU 纹理回读。静止时只在尺寸或设置改变时重绘，旋转复用显卡设备和交换链。媒体内容不写入磁盘。
 
 ## 自动发布
+
+发布前按行更新 [release-notes.txt](android/release-notes.txt)，每行一条面向用户的变化，应用最多展示四条。流水线将实际 APK 的包名、版本号、证书指纹与预期值比对，同时发布旧版兼容的 `QingyeCast.apk` 和浏览器下载用的带版本号文件。两份文件具有相同的 SHA-256。核对 GitHub 上两份文件的大小和摘要后才推进更新清单，重新运行旧任务不会回退清单。
 
 [GitHub Actions](../../.github/workflows/cast-android.yml) 监听 main 上安卓源码和工作流的变化，也可从 Actions 页面手动触发。通过单元测试、Lint、构建、签名和对齐验证后，发布独立的 Android Release 和校验文件，再更新 cast-updates 分支的 latest.json。版本号使用 10000 加工作流运行序号。保留工作流文件名，重新建立发布流程时确保版本号单调递增。签名只在发布步骤读取 QY_CAST_KEYSTORE 与 QY_CAST_PASSWORD 两个 Actions Secret。签名文件和明文密码不进仓库。
 
