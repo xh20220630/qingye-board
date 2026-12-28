@@ -169,7 +169,7 @@ internal class Link(val ip: String, pin: String) : Closeable {
 
     fun request(op: String, token: String, resume: String? = null): JSONObject {
         val req = JSONObject().put("op", op).put("token", token).put("phone", Build.MODEL.take(40))
-        if (op == "cast") req.put("media", 3).put("resume", resume)
+        if (op == "cast") req.put("media", 3).put("resume", resume).put("nack", true)
         socket.outputStream.write((req.toString() + "\n").toByteArray())
         socket.outputStream.flush()
         val input = socket.inputStream

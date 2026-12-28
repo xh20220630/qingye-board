@@ -83,6 +83,12 @@ internal fun targetRate(w: Int, h: Int, fps: Int, q: Quality): Int {
     return rate.roundToInt().coerceIn(4_000_000, q.mbps * 1_000_000)
 }
 
+// 重新投屏时先留出大关键帧与纠错包的空间，再按接收报告逐步探测带宽。
+internal fun initialRate(mode: VideoMode): Int {
+    val ceiling = if (mode.width.toLong() * mode.height > 5_000_000) 46_000_000 else 32_000_000
+    return min(mode.rate, max(mode.rate / 2, ceiling))
+}
+
 // 用持续拥塞决定是否换档。收到关键帧请求本身不能说明带宽不足。
 internal class RateControl {
     var tier = 0
@@ -130,11 +136,11 @@ internal class RateControl {
         } else {
             bad = max(0, bad - 1)
             good++
-            if (good >= 45 && tier > 0 && !hot && now - lastChange >= 30000 && current >= target)
+            if (good >= 28 && tier > 0 && !hot && now - lastChange >= 20000 && current >= target)
                 change(tier - 1, now)
             if (good >= 3 && now - lastRate >= 1000 && current < target) {
                 lastRate = now
-                return min(target, current + max(1_000_000, target / 12))
+                return min(target, current + max(1_000_000, target / 18))
             }
         }
         return current

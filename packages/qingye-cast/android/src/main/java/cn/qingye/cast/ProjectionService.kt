@@ -201,11 +201,17 @@ class ProjectionService : Service() {
                                 cfg.optInt("media", 1) >= 2,
                             )
                             .use { sender ->
+                                if (cfg.optBoolean("nack")) {
+                                    sender.enableRetries()
+                                    control.resend = sender::resend
+                                }
                                 try {
                                     stream(projection, control, sender, quality)
                                 } catch (e: IOException) {
                                     control.closed.set(true)
                                     throw e
+                                } finally {
+                                    control.resend = null
                                 }
                             }
                         if (stopping.get() || control.stopped) return
@@ -281,8 +287,9 @@ class ProjectionService : Service() {
                         appliedTier = controlRate.tier
                         val opened = Encoder.open(w, h, quality, appliedTier, sender.modern)
                         encoder = opened
-                        previousRate?.let(opened::bitrate)
                         val m = opened.mode
+                        opened.bitrate(previousRate ?: initialRate(m))
+                        sender.setRate(opened.rate)
                         val existing = display
                         if (existing == null) {
                             display =
@@ -312,8 +319,10 @@ class ProjectionService : Service() {
                 if (sender.needsKey() || requested) enc.keyframe()
                 val ratio = control.loss.getAndSet(-1)
                 val overloaded = control.slow.getAndSet(false) || sender.congested()
-                if (ratio >= 0 || overloaded)
+                if (ratio >= 0 || overloaded) {
                     enc.bitrate(controlRate.update(now, ratio, overloaded, enc.rate, enc.mode.rate))
+                    sender.setRate(enc.rate)
+                }
                 if (enc.step(sender)) frames++
                 if (now - measured >= 1000) {
                     val m = enc.mode
@@ -325,6 +334,7 @@ class ProjectionService : Service() {
                         when {
                             !sender.modern -> "\n电脑端版本较旧，升级后可启用高分辨率及丢包修复。"
                             controlRate.hot -> "\n手机温度偏高，已限制负载。"
+                            controlRate.tier > 0 -> "\n已降低负载，连接稳定后会逐级恢复画质。"
                             m.fps < quality.fps -> "\n当前编码档位上限 ${m.fps} FPS，可切换极速档。"
                             hz in 1..65 && quality.fps > 65 ->
                                 "\n当前手机屏幕模式为 ${hz} Hz，请检查系统和游戏的高帧率设置。"

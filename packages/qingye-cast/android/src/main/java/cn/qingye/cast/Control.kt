@@ -13,6 +13,7 @@ internal class Control(private val socket: Socket) : Closeable {
     val force = AtomicBoolean()
     val slow = AtomicBoolean()
     val closed = AtomicBoolean()
+    @Volatile var resend: ((Int, Int) -> Unit)? = null
     @Volatile
     var stopped = false
         private set
@@ -37,6 +38,11 @@ internal class Control(private val socket: Socket) : Closeable {
                         203 -> {
                             stopped = true
                             break
+                        }
+                        205 -> if (length == 16 && message[0].toInt() and 31 == 1) {
+                            val seq = ((message[12].toInt() and 255) shl 8) or (message[13].toInt() and 255)
+                            val mask = ((message[14].toInt() and 255) shl 8) or (message[15].toInt() and 255)
+                            resend?.invoke(seq, mask)
                         }
                         206 -> force.set(true)
                         204 -> slow.set(true)

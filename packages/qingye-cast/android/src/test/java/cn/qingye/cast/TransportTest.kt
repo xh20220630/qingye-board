@@ -3,10 +3,56 @@ package cn.qingye.cast
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.ByteBuffer
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
 
 class TransportTest {
+    @Test
+    fun startupKeepsBandwidthForRepairs() {
+        assertEquals(32_000_000, initialRate(VideoMode(1264, 2780, 120, 64_000_000)))
+        assertEquals(50_000_000, initialRate(VideoMode(3840, 2160, 120, 100_000_000)))
+        assertEquals(8_000_000, initialRate(VideoMode(1280, 720, 30, 8_000_000)))
+    }
+
+    @Test
+    fun repeatedStaleAndExcessiveRepairRequestsAreIgnored() {
+        val cache = RetryCache()
+        val dest = ByteBuffer.allocate(1600)
+        val bytes = byteArrayOf(1, 2, 3)
+        for (i in 0..20) cache.keep(i, bytes, bytes.size, 0)
+        bytes[0] = 9
+        assertTrue(cache.take(0, 1, dest))
+        assertEquals(1, dest.get().toInt())
+        assertFalse(cache.take(0, 2, dest))
+        for (i in 1..11) assertTrue(cache.take(i, 2, dest))
+        assertFalse(cache.take(12, 3, dest))
+        assertTrue(cache.take(12, 20_000_000, dest))
+        assertFalse(cache.take(13, 41_000_000, dest))
+        cache.keep(256, bytes, bytes.size, 42_000_000)
+        assertFalse(cache.take(0, 42_000_000, dest))
+    }
+
+    @Test
+    fun genericNackIsReadInNetworkOrder() {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            Socket(server.inetAddress, server.localPort).use { socket ->
+                server.accept().use { pc ->
+                    Control(socket).use { control ->
+                        val requests = ArrayBlockingQueue<Pair<Int, Int>>(2)
+                        control.resend = { seq, mask -> requests.add(seq to mask) }
+                        pc.getOutputStream().write(
+                            byteArrayOf(0,16,-127,-51,0,3,0,0,0,1,0,0,0,2,-1,-2,-128,1)
+                        )
+                        assertEquals(65534 to 32769, requests.poll(2, TimeUnit.SECONDS))
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun backpressureBetweenReportsIsNotLost() {
         val ctl = RateControl()

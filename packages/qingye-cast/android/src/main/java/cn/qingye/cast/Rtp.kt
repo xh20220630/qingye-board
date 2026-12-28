@@ -244,6 +244,48 @@ internal class SendQueue {
     fun poll(timeout: Long) = frames.poll(timeout, TimeUnit.MILLISECONDS)
 }
 
+internal class RetryCache {
+    private class Slot {
+        val bytes = ByteArray(1600)
+        var seq = -1
+        var length = 0
+        var sent = 0L
+    }
+
+    private val slots = Array(256) { Slot() }
+    private var start = 0L
+    private var left = 12
+
+    fun keep(seq: Int, bytes: ByteArray, length: Int, now: Long) {
+        val slot = slots[seq and 255]
+        synchronized(slot) {
+            bytes.copyInto(slot.bytes, endIndex = length)
+            slot.seq = seq
+            slot.length = length
+            slot.sent = now
+        }
+    }
+
+    // 只在反馈线程读取。原样补发一次密文，超过播放期限的包不再占用带宽。
+    fun take(seq: Int, now: Long, dest: ByteBuffer): Boolean {
+        if (now - start >= 20_000_000L) {
+            start = now
+            left = 12
+        }
+        if (left == 0) return false
+        val slot = slots[seq and 255]
+        synchronized(slot) {
+            if (slot.seq != seq || now - slot.sent !in 0L..40_000_000L) return false
+            dest.clear()
+            dest.put(slot.bytes, 0, slot.length)
+            dest.flip()
+            slot.seq = -1
+            left--
+        }
+        return true
+    }
+}
+
 internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val modern: Boolean) :
     Closeable {
     private val address = InetSocketAddress(ip, port)
@@ -256,17 +298,48 @@ internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val mo
     private val queue = SendQueue()
     private val pacer = Pacer()
     private val packet = ByteBuffer.allocateDirect(1600)
+    private val retryPacket = ByteBuffer.allocateDirect(1600)
+    @Volatile private var retries: RetryCache? = null
     @Volatile private var rate = 0
     @Volatile private var failure: Exception? = null
     @Volatile private var metrics: IntArray? = null
     @Volatile private var closing = false
     private var failedAt = 0L
 
+    fun setRate(value: Int) {
+        rate = value
+    }
+
+    fun enableRetries() {
+        if (modern) retries = RetryCache()
+    }
+
+    fun resend(first: Int, mask: Int) {
+        val cache = retries ?: return
+        var flags = (mask shl 1) or 1
+        var seq = first
+        while (flags != 0 && !closing) {
+            if (flags and 1 != 0 && cache.take(seq, System.nanoTime(), retryPacket)) {
+                try {
+                    socket.send(retryPacket, address)
+                } catch (_: IOException) {
+                    return
+                }
+            }
+            seq = (seq + 1) and 65535
+            flags = flags ushr 1
+        }
+    }
+
     private fun transmit(data: ByteArray, count: Int) {
         if (closing) throw InterruptedException()
+        val cache = if (data[1].toInt() == 100) retries else null
+        val inner = if (cache == null) 0 else
+            ((data[15].toInt() and 255) shl 8) or (data[16].toInt() and 255)
         val n = crypto.seal(data, count)
         val wait = pacer.delay(System.nanoTime(), n, rate)
         if (wait > 0) LockSupport.parkNanos(wait)
+        cache?.keep(inner, data, n, System.nanoTime())
         packet.clear()
         packet.put(data, 0, n)
         packet.flip()
