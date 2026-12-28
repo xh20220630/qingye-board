@@ -21,6 +21,19 @@ class CastTest {
     }
 
     @Test
+    fun highBitrateReductionsAreProportional() {
+        for (target in listOf(32_000_000, 68_000_000, 100_000_000)) {
+            val gradual = RateControl()
+            assertEquals(target, gradual.update(0, 3, false, target, target))
+            assertEquals(target / 100 * 84, gradual.update(500, 3, false, target, target))
+            val severe = RateControl()
+            assertEquals(target / 100 * 70, severe.update(0, 10, false, target, target))
+            val previous = target / 4
+            assertEquals(previous, severe.update(1500, 10, false, previous, target))
+        }
+    }
+
+    @Test
     fun rateControlIgnoresTransientLossAndRecovers() {
         val ctl = RateControl()
         val target = 36000000

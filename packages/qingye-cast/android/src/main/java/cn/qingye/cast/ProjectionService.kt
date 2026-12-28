@@ -242,6 +242,8 @@ class ProjectionService : Service() {
                     if (raw != lastSize || appliedTier != controlRate.tier) {
                         val w = (raw ushr 32).toInt()
                         val h = raw.toInt()
+                        // 降档或旋转时保留已探明的可用码率，避免编码器重建后立即冲回上限。
+                        val previousRate = encoder?.rate
                         // Android 14 的一次授权只能创建一个 VirtualDisplay，旋转时只替换编码表面。
                         display?.surface = null
                         encoder?.close()
@@ -249,6 +251,7 @@ class ProjectionService : Service() {
                         appliedTier = controlRate.tier
                         val opened = Encoder.open(w, h, quality, appliedTier, sender.modern)
                         encoder = opened
+                        previousRate?.let(opened::bitrate)
                         val m = opened.mode
                         if (display == null) {
                             display =

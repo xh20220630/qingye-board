@@ -124,7 +124,8 @@ internal class RateControl {
                 change(tier + 1, now)
             if (bad >= 2 && now - lastRate >= 1200) {
                 lastRate = now
-                return max(floor, current * (if (fraction >= 10) 70 else 84) / 100)
+                val percent = if (fraction >= 10) 70L else 84L
+                return (current * percent / 100).toInt().coerceIn(min(floor, current), current)
             }
         } else {
             bad = max(0, bad - 1)
