@@ -112,6 +112,14 @@ pub enum Scale {
     Uhd,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SenderFlow {
+    pub sent: u8,
+    pub tier: u8,
+    pub peak_ms: u16,
+    pub dropped: u32,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
     pub phase: Phase,
@@ -127,6 +135,10 @@ pub struct Snapshot {
     pub fps: u32,
     pub received: u32,
     pub encoded: Option<u8>,
+    pub flow: Option<SenderFlow>,
+    pub gpu_us: u32,
+    pub gpu_fast: bool,
+    pub skipped: u32,
     pub phone_hz: u8,
     pub capture_hz: u8,
     pub target_mbps: u32,
@@ -626,6 +638,7 @@ mod tests {
         let (mut link, next) = connect(Some(ticket))?;
         assert_eq!(next["media"], 3);
         assert_eq!(next["nack"], true);
+        assert_eq!(next["flow"], true);
         assert_ne!(first["key"], next["key"]);
         link.write_all(&[1])?;
         link.flush()?;

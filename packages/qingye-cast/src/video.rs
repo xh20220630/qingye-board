@@ -15,6 +15,7 @@ unsafe extern "C" {
         options: u32,
         sizes: *mut u32,
     ) -> i32;
+    fn cast_gpu_us(player: *mut c_void, fast: *mut u32) -> u32;
     fn cast_close(player: *mut c_void);
 }
 
@@ -51,6 +52,12 @@ impl Video {
             elapsed: 0,
         })
     }
+    pub fn gpu(&self) -> (u32, bool) {
+        let mut fast = 0;
+        let us = unsafe { cast_gpu_us(self.player.0, &mut fast) };
+        (us, fast != 0)
+    }
+
     pub fn refresh(&mut self) -> Result<bool> {
         let ret = unsafe {
             cast_frame(

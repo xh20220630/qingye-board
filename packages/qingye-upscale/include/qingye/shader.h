@@ -37,7 +37,7 @@ float4 cubicWeights(float x) {
     float x2=x*x, x3=x2*x;
     return float4(-.5*x+x2-.5*x3,1-2.5*x2+1.5*x3,.5*x+2*x2-1.5*x3,.5*x3-.5*x2);
 }
-float3 reconstruct(float2 uv) {
+float3 reconstruct(float2 uv, out float4 adjacent) {
     float2 z=uv/texel-.5;
     float2 f=frac(z), c=(floor(z)+.5)*texel;
     float4 wx=cubicWeights(f.x), wy=cubicWeights(f.y);
@@ -56,6 +56,12 @@ float3 reconstruct(float2 uv) {
         }
         v+=row*wy[j];
     }
+    // 复用同一批 4×4 样本，四个相邻像素的亮度无需再读纹理。
+    float4 rows0=lerp(float4(y[0],y[1],y[2],y[3]),float4(y[4],y[5],y[6],y[7]),f.y);
+    float4 rows1=lerp(float4(y[4],y[5],y[6],y[7]),float4(y[8],y[9],y[10],y[11]),f.y);
+    float4 rows2=lerp(float4(y[8],y[9],y[10],y[11]),float4(y[12],y[13],y[14],y[15]),f.y);
+    adjacent=lerp(float4(rows1.x,rows1.z,rows0.y,rows2.y),
+                  float4(rows1.y,rows1.w,rows0.z,rows2.z),f.x);
     // 对角线两侧的差异决定沿哪条边插值。纹理、交点和近水平线保留三次重建。
     float along=abs(y[0]-y[5])+abs(y[5]-y[10])+abs(y[10]-y[15])
         +abs(y[1]-y[6])+abs(y[4]-y[9])+abs(y[6]-y[11])+abs(y[9]-y[14]);
@@ -74,14 +80,16 @@ float4 enhance(Vertex v) : SV_TARGET {
     float2 p=origin+v.uv*extent;
     float footprint=max(pixel.x/texel.x,pixel.y/texel.y);
     float3 c;
-    [branch] if(footprint>1.12) c=reduce(p);
-    else if(footprint<.998) c=reconstruct(p);
-    else c=tap(p);
-
-    // 除了放大整帧也处理已经被手机播放器拉伸过的软边。只向亮度加细节，避免彩色轮廓。
     float2 d=max(texel,pixel);
-    float a=luma(tap(p-float2(d.x,0))), b=luma(tap(p+float2(d.x,0)));
-    float u=luma(tap(p-float2(0,d.y))), l=luma(tap(p+float2(0,d.y)));
+    float4 adjacent;
+    [branch] if(footprint<.998) c=reconstruct(p,adjacent);
+    else {
+        c=footprint>1.12 ? reduce(p) : tap(p);
+        adjacent=float4(luma(tap(p-float2(d.x,0))),luma(tap(p+float2(d.x,0))),
+                        luma(tap(p-float2(0,d.y))),luma(tap(p+float2(0,d.y))));
+    }
+    // 只增强亮度，避免彩色轮廓。
+    float a=adjacent.x, b=adjacent.y, u=adjacent.z, l=adjacent.w;
     float center=luma(c);
     float low=min(center,min(min(a,b),min(u,l)));
     float high=max(center,max(max(a,b),max(u,l)));
@@ -94,6 +102,29 @@ float4 enhance(Vertex v) : SV_TARGET {
     float detail=clamp((fine*.48+wide*.16)*strength,-limit,limit);
     detail=clamp(detail,(low-center)*.62-.004,(high-center)*.62+.004);
     return float4(saturate(c+detail),1);
+}
+// 高负载时合并双三次核中间两个同号权重，用双线性采样完成 9 点重建。
+float4 realtime(Vertex v) : SV_TARGET {
+    float2 p=origin+v.uv*extent;
+    float footprint=max(pixel.x/texel.x,pixel.y/texel.y);
+    if(footprint>1.12) return float4(reduce(p),1);
+    float2 z=p/texel-.5, f=frac(z), base=(floor(z)+.5)*texel;
+    float4 wx=cubicWeights(f.x), wy=cubicWeights(f.y);
+    float2 mid=float2(wx.y+wx.z,wy.y+wy.z);
+    float2 c=base+texel*float2(wx.z,wy.z)/mid;
+    float2 a=base-texel, b=base+texel*2;
+    float3 m=tap(c), left=tap(float2(a.x,c.y)), right=tap(float2(b.x,c.y));
+    float3 top=tap(float2(c.x,a.y)), bot=tap(float2(c.x,b.y));
+    float3 row0=wx.x*tap(a)+mid.x*top+wx.w*tap(float2(b.x,a.y));
+    float3 row1=wx.x*left+mid.x*m+wx.w*right;
+    float3 row2=wx.x*tap(float2(a.x,b.y))+mid.x*bot+wx.w*tap(b);
+    float3 rgb=wy.x*row0+mid.y*row1+wy.w*row2;
+    float3 lo=min(m,min(min(left,right),min(top,bot)));
+    float3 hi=max(m,max(max(left,right),max(top,bot)));
+    float span=luma(hi-lo);
+    float fine=luma(m-.25*(left+right+top+bot));
+    float gain=.22*smoothstep(.02,.10,span)*(1-.8*smoothstep(.25,.78,span));
+    return float4(saturate(clamp(rgb+clamp(fine*gain,-.028,.028),lo-.002,hi+.002)),1);
 }
 float4 resolve(Vertex v) : SV_TARGET {
     float2 p=origin+v.uv*extent;

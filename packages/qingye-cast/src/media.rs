@@ -22,6 +22,9 @@ struct Stats {
     lost: AtomicU32,
     pli: AtomicBool,
     shown: AtomicU32,
+    skipped: AtomicU32,
+    gpu_us: AtomicU32,
+    gpu_fast: AtomicBool,
     received: AtomicU32,
     repaired: AtomicU32,
     bytes: AtomicU32,
@@ -69,20 +72,71 @@ fn health(control: Duration, media: Duration) -> Health {
 }
 
 // RFC 4571 在已配对的 TLS 控制连接上分帧，避免为接收反馈再开一个 UDP 端口。
-fn feedback(tls: &mut Tls, source: u32, stats: &Stats, last: &mut (u32, u32)) -> Result<()> {
-    let highest = stats.highest.load(Relaxed);
-    let lost = stats.lost.load(Relaxed);
-    let expected = highest.wrapping_sub(last.0).max(1);
-    let fraction = (lost.saturating_sub(last.1).saturating_mul(256) / expected).min(255);
-    *last = (highest, lost);
-    let mut report = [0u8; 34];
-    report[..6].copy_from_slice(&[0, 32, 0x81, 201, 0, 7]);
-    report[6..10].copy_from_slice(&1u32.to_be_bytes());
-    report[10..14].copy_from_slice(&source.to_be_bytes());
-    report[14..18].copy_from_slice(&lost.min(0x7fffff).to_be_bytes());
-    report[14] = fraction as u8;
-    report[18..22].copy_from_slice(&highest.to_be_bytes());
-    tls.write_all(&report)?;
+fn sender_flow(packet: &[u8]) -> Option<super::SenderFlow> {
+    let [sent, tier, high, low, a, b, c, d] = *packet.get(12..)? else {
+        return None;
+    };
+    Some(super::SenderFlow {
+        sent,
+        tier,
+        peak_ms: u16::from_be_bytes([high, low]),
+        dropped: u32::from_be_bytes([a, b, c, d]),
+    })
+}
+
+#[derive(Default)]
+struct Recovery {
+    last: Option<Instant>,
+    attempts: u32,
+}
+
+impl Recovery {
+    fn request(&mut self, now: Instant, need_key: bool) -> bool {
+        if !need_key {
+            self.attempts = 0;
+            return false;
+        }
+        let delay = match self.attempts {
+            0 => 60,
+            1 => 80,
+            2 => 160,
+            _ => 240,
+        };
+        if self
+            .last
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(delay))
+        {
+            return false;
+        }
+        self.last = Some(now);
+        self.attempts = self.attempts.saturating_add(1);
+        true
+    }
+}
+
+fn feedback(
+    tls: &mut Tls,
+    source: u32,
+    stats: &Stats,
+    last: &mut (u32, u32),
+    periodic: bool,
+) -> Result<()> {
+    // 紧急请求不能缩短统计窗口，否则单个丢包会被放大为高丢包率。
+    if periodic {
+        let highest = stats.highest.load(Relaxed);
+        let lost = stats.lost.load(Relaxed);
+        let expected = highest.wrapping_sub(last.0).max(1);
+        let fraction = (lost.saturating_sub(last.1).saturating_mul(256) / expected).min(255);
+        *last = (highest, lost);
+        let mut report = [0u8; 34];
+        report[..6].copy_from_slice(&[0, 32, 0x81, 201, 0, 7]);
+        report[6..10].copy_from_slice(&1u32.to_be_bytes());
+        report[10..14].copy_from_slice(&source.to_be_bytes());
+        report[14..18].copy_from_slice(&lost.min(0x7fffff).to_be_bytes());
+        report[14] = fraction as u8;
+        report[18..22].copy_from_slice(&highest.to_be_bytes());
+        tls.write_all(&report)?;
+    }
     if stats.pli.swap(false, Relaxed) {
         let mut pli = [0, 12, 0x81, 206, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0];
         pli[10..].copy_from_slice(&source.to_be_bytes());
@@ -124,7 +178,7 @@ pub(super) fn receive(
     let socket =
         UdpSocket::bind((Ipv4Addr::UNSPECIFIED, VIDEO_PORT)).context("视频端口 43992 被占用")?;
     socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024)?;
-    socket.set_read_timeout(Some(Duration::from_millis(if nack { 3 } else { 6 })))?;
+    socket.set_read_timeout(Some(Duration::from_millis(if nack { 2 } else { 6 })))?;
     let source = u32::from_be_bytes(random()?) | 2;
     let key = random::<30>()?;
     let mut srtp = context(&key)?;
@@ -136,7 +190,7 @@ pub(super) fn receive(
     let primed = AtomicBool::new(false);
     // 短轮询让丢包后的关键帧请求不必等下一次手机心跳。
     tls.sock
-        .set_read_timeout(Some(Duration::from_millis(if nack { 4 } else { 20 })))?;
+        .set_read_timeout(Some(Duration::from_millis(if nack { 2 } else { 20 })))?;
     let (missing, requests) = mpsc::sync_channel(2);
     let (warm, ready) = mpsc::sync_channel(1);
     thread::scope(|scope| {
@@ -145,7 +199,9 @@ pub(super) fn receive(
             stream.retries = nack;
             let mut repair = crate::repair::Repair::default();
             let mut packet = [0u8; 2048];
-            let mut last_pli = Instant::now() - Duration::from_secs(1);
+            let mut recovery = Recovery::default();
+            let mut last_encoding = None;
+            let mut last_flow = None;
             while !exit.load(Relaxed) {
                 match socket.recv_from(&mut packet) {
                     Ok((len, addr))
@@ -161,6 +217,7 @@ pub(super) fn receive(
                             match plain[1] {
                                 100 | 101 => repair.ingest(&plain, last_valid, &mut stream),
                                 102 if plain.len() == 19 => {
+                                    last_encoding = Some(last_valid);
                                     let mut state = shared.state.lock().unwrap();
                                     state.view.phone_hz = plain[12];
                                     state.view.capture_hz = plain[13];
@@ -169,9 +226,16 @@ pub(super) fn receive(
                                         u32::from_be_bytes(plain[15..19].try_into().unwrap())
                                             / 1_000_000;
                                 }
-                                _ => {
+                                103 => {
+                                    if let Some(flow) = sender_flow(&plain) {
+                                        last_flow = Some(last_valid);
+                                        shared.state.lock().unwrap().view.flow = Some(flow);
+                                    }
+                                }
+                                96..=98 | 224 => {
                                     stream.packet(&plain);
                                 }
+                                _ => {}
                             }
                         }
                     }
@@ -181,6 +245,18 @@ pub(super) fn receive(
                     Err(e) => return Err(e.into()),
                 }
                 let now = Instant::now();
+                if last_encoding.is_some_and(|t| now.duration_since(t) >= Duration::from_secs(3)) {
+                    let mut state = shared.state.lock().unwrap();
+                    state.view.encoded = None;
+                    state.view.phone_hz = 0;
+                    state.view.capture_hz = 0;
+                    state.view.target_mbps = 0;
+                    last_encoding = None;
+                }
+                if last_flow.is_some_and(|t| now.duration_since(t) >= Duration::from_secs(3)) {
+                    shared.state.lock().unwrap().view.flow = None;
+                    last_flow = None;
+                }
                 stream.drain(now, |frame| {
                     stats.picture_in.store(true, Relaxed);
                     stats.received.fetch_add(1, Relaxed);
@@ -190,6 +266,7 @@ pub(super) fn receive(
                     } else {
                         queued.fetch_sub(1, Relaxed);
                         stats.overrun.store(true, Relaxed);
+                        stats.skipped.fetch_add(1, Relaxed);
                         false
                     }
                 });
@@ -199,12 +276,8 @@ pub(super) fn receive(
                 stats.highest.store(stream.highest(), Relaxed);
                 stats.repaired.store(repair.recovered, Relaxed);
                 stats.lost.store(stream.lost, Relaxed);
-                if stream.need_key && last_pli.elapsed() > Duration::from_millis(200) {
-                    if last_pli.elapsed() < Duration::from_millis(850) {
-                        stats.overrun.store(true, Relaxed);
-                    }
+                if recovery.request(now, stream.need_key) {
                     stats.pli.store(true, Relaxed);
-                    last_pli = now;
                 }
             }
             Ok(())
@@ -218,12 +291,17 @@ pub(super) fn receive(
                 let mut video = Video::new(shared.hwnd)?;
                 warm.send(())?;
                 let mut format = None;
+                let mut refresh_ms = 80;
                 while !exit.load(Relaxed) {
-                    let mut frame = match frames.recv_timeout(Duration::from_millis(80)) {
+                    let mut frame = match frames.recv_timeout(Duration::from_millis(refresh_ms)) {
                         Ok(f) => f,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
+                            refresh_ms = 80;
                             video.options = shared.options.load(Relaxed);
                             if video.refresh()? {
+                                let (us, fast) = video.gpu();
+                                stats.gpu_us.store(us, Relaxed);
+                                stats.gpu_fast.store(fast, Relaxed);
                                 let mut state = shared.state.lock().unwrap();
                                 state.view.output(video.sizes);
                                 format = None;
@@ -239,11 +317,19 @@ pub(super) fn receive(
                     for _ in 0..queued.load(Relaxed).min(5) {
                         let Ok(newer) = frames.try_recv() else { break };
                         queued.fetch_sub(1, Relaxed);
-                        video.push(frame, false)?;
+                        if !newer.key {
+                            video.push(frame, false)?;
+                        }
+                        stats.skipped.fetch_add(1, Relaxed);
                         frame = newer;
                     }
                     let f = frame.format;
-                    if video.push(frame, true)? {
+                    let shown = video.push(frame, true)?;
+                    refresh_ms = if shown { 80 } else { 8 };
+                    let (us, fast) = video.gpu();
+                    stats.gpu_us.store(us, Relaxed);
+                    stats.gpu_fast.store(fast, Relaxed);
+                    if shown {
                         primed.store(true, Relaxed);
                         stats.shown.fetch_add(1, Relaxed);
                         stats.picture_out.store(true, Relaxed);
@@ -267,7 +353,7 @@ pub(super) fn receive(
             if reply(
                 tls,
                 json!({"ssrc":source,"key":hex(&key),"port":VIDEO_PORT,
-                    "media": if ticket.is_some(){3}else{2},"resume":ticket,"nack":nack}),
+                    "media": if ticket.is_some(){3}else{2},"resume":ticket,"nack":nack,"flow":true}),
             )
             .is_err()
             {
@@ -328,11 +414,14 @@ pub(super) fn receive(
                     stats.overrun.store(true, Relaxed);
                     last_probe = now;
                 }
-                if report.elapsed() > Duration::from_millis(500) || stats.pli.load(Relaxed) {
-                    if feedback(tls, source, &stats, &mut last).is_err() {
+                let periodic = report.elapsed() >= Duration::from_millis(500);
+                if periodic || stats.pli.load(Relaxed) {
+                    if feedback(tls, source, &stats, &mut last, periodic).is_err() {
                         return Ok(End::Network("发往手机的网络反馈超时"));
                     }
-                    report = Instant::now();
+                    if periodic {
+                        report = Instant::now();
+                    }
                 }
                 let dt = tick.elapsed().as_secs_f32();
                 if dt >= 1.0 {
@@ -350,6 +439,9 @@ pub(super) fn receive(
                     state.view.lost = stats.lost.load(Relaxed);
                     state.view.received =
                         (stats.received.swap(0, Relaxed) as f32 / dt).round() as u32;
+                    state.view.gpu_us = stats.gpu_us.load(Relaxed);
+                    state.view.gpu_fast = stats.gpu_fast.load(Relaxed);
+                    state.view.skipped = stats.skipped.load(Relaxed);
                     state.view.repaired = stats.repaired.load(Relaxed);
                     state.view.retries = retries;
                     if waiting > Duration::from_secs(13) {
@@ -377,6 +469,32 @@ pub(super) fn receive(
         video?;
         control
     })
+}
+
+#[test]
+fn flow_requires_exact_payload() {
+    let mut bytes = vec![0; 12];
+    bytes.extend([110, 2, 0, 35, 0, 0, 3, 231]);
+    let f = sender_flow(&bytes).unwrap();
+    assert_eq!((f.sent, f.tier, f.peak_ms, f.dropped), (110, 2, 35, 999));
+    assert_eq!(sender_flow(&bytes[..19]), None);
+    bytes.push(0);
+    assert_eq!(sender_flow(&bytes), None);
+}
+
+#[test]
+fn recovery_starts_immediately_and_backs_off() {
+    let mut r = Recovery::default();
+    let t = Instant::now();
+    let at = |ms| t + Duration::from_millis(ms);
+    assert!(r.request(t, true));
+    assert!(!r.request(at(79), true));
+    assert!(r.request(at(80), true));
+    assert!(!r.request(at(170), true));
+    assert!(r.request(at(240), true));
+    assert!(!r.request(at(241), false));
+    assert!(!r.request(at(250), true));
+    assert!(r.request(at(300), true));
 }
 
 #[test]

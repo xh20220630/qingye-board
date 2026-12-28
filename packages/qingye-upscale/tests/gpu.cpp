@@ -38,7 +38,8 @@ int main() {
     check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
         nullptr,0,D3D11_SDK_VERSION,&dev,nullptr,&ctx));
     Upscaler scaler;
-    check(scaler.init(dev.Get()));
+    check(scaler.init(dev.Get(),true));
+    test(scaler.realtime!=nullptr);
     auto query=[&](D3D11_QUERY type) {
         D3D11_QUERY_DESC desc{type,0};
         ComPtr<ID3D11Query> q;
@@ -49,17 +50,20 @@ int main() {
         while((r=ctx->GetData(q,data,sizeof(*data),0))==S_FALSE) Sleep(1);
         check(r);
     };
-    auto run=[&](int w,int h,int outW,int outH, Mode mode, bool center) {
+    auto run=[&](int w,int h,int outW,int outH, Mode mode, bool center, bool fast=false) {
         ComPtr<ID3D11Texture2D> back;
         check(Upscaler::texture(dev.Get(),outW,outH,&back));
         check(scaler.prepare(dev.Get(),back.Get(),w,h,mode,center));
+        auto reused=scaler.intermediate;
+        check(scaler.prepare(dev.Get(),back.Get(),w,h,mode,center));
+        test(reused.Get()==scaler.intermediate.Get());
         std::vector<uint32_t> pixels(w*h);
         for(int y=0;y<h;y++) for(int x=0;x<w;x++){
             int v=x<w/3 ? 96 : (x*2+y)%48<24 ? 216:40;
             pixels[y*w+x]=0xff000000u+v*0x10101u;
         }
         ctx->UpdateSubresource(scaler.native.Get(),0,nullptr,pixels.data(),w*4,0);
-        for(int i=0;i<5;i++) scaler.draw(ctx.Get());
+        for(int i=0;i<5;i++) scaler.draw(ctx.Get(),fast);
         const int count=40;
         std::vector<ComPtr<ID3D11Query>> stamps;
         for(int i=0;i<=count;i++) stamps.push_back(query(D3D11_QUERY_TIMESTAMP));
@@ -67,7 +71,7 @@ int main() {
         ctx->Begin(range.Get());
         ctx->End(stamps[0].Get());
         for(int i=1;i<=count;i++) {
-            scaler.draw(ctx.Get());
+            scaler.draw(ctx.Get(),fast);
             ctx->End(stamps[i].Get());
         }
         ctx->End(range.Get());
@@ -84,6 +88,7 @@ int main() {
         test(ms.size()==count);
         std::sort(ms.begin(),ms.end());
         auto r=scaler.layout.render;
+        if(fast) std::printf("realtime ");
         std::printf("%dx%d %s-> %dx%d -> %dx%d  GPU P50 %.3f ms P95 %.3f ms\n",
             w,h,center?"crop ":"",r.w,r.h,outW,outH,ms[count/2],ms[count*95/100-1]);
         D3D11_TEXTURE2D_DESC d{}; back->GetDesc(&d);
@@ -113,5 +118,8 @@ int main() {
     run(1264,2780,2560,1350,Mode::Qhd,true);
     run(1162,2560,2560,1350,Mode::Uhd,false);
     run(2560,1440,2560,1440,Mode::Automatic,false);
+    run(1920,1080,3840,2160,Mode::Uhd,false,true);
+    run(1264,2780,2560,1350,Mode::Uhd,false,true);
+    run(1264,2780,2560,1350,Mode::Uhd,true,true);
     return 0;
 }

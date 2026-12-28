@@ -19,6 +19,81 @@ using Microsoft::WRL::ComPtr;
 #include <qingye/upscale.h>
 
 namespace {
+// 只读已完成的 GPU 时间戳，不等待渲染线程或提交额外的 Flush。
+struct GpuMeter {
+    struct Slot {
+        ComPtr<ID3D11Query> clock, start, end;
+        bool pending = false;
+        UINT generation = 0;
+    };
+    Slot slots[4];
+    bool enabled = false, fast = false;
+    UINT us = 0, samples = 0, generation = 0, slow = 0, cool = 0;
+
+    void init(ID3D11Device* device) {
+        D3D11_QUERY_DESC disjoint{D3D11_QUERY_TIMESTAMP_DISJOINT,0};
+        D3D11_QUERY_DESC stamp{D3D11_QUERY_TIMESTAMP,0};
+        for (auto& s : slots) {
+            if (FAILED(device->CreateQuery(&disjoint,&s.clock)) ||
+                FAILED(device->CreateQuery(&stamp,&s.start)) ||
+                FAILED(device->CreateQuery(&stamp,&s.end))) return;
+        }
+        enabled = true;
+    }
+
+    void reset() {
+        ++generation;
+        fast = false;
+        us = samples = slow = cool = 0;
+    }
+
+    void record(UINT elapsed, bool adaptive) {
+        us = us ? (us * 3 + elapsed + 2) / 4 : elapsed;
+        if (!adaptive) return;
+        // 给解码、色彩转换与提交留出余量。降负载要连续超时，恢复质量使用更长的观察期。
+        slow = !fast && elapsed > 5600 ? slow + 1 : 0;
+        cool = fast && us < 2200 ? cool + 1 : 0;
+        if (slow >= 3 || cool >= 60) {
+            fast = !fast;
+            ++generation;
+            slow = cool = 0;
+        }
+    }
+
+    Slot* begin(ID3D11DeviceContext* ctx, bool adaptive) {
+        if (!enabled) return nullptr;
+        Slot* freeSlot = nullptr;
+        constexpr UINT flags = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+        for (auto& s : slots) {
+            if (s.pending) {
+                D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
+                UINT64 a=0, b=0;
+                if (ctx->GetData(s.clock.Get(),&clock,sizeof(clock),flags) != S_OK ||
+                    ctx->GetData(s.start.Get(),&a,sizeof(a),flags) != S_OK ||
+                    ctx->GetData(s.end.Get(),&b,sizeof(b),flags) != S_OK) continue;
+                s.pending = false;
+                if (generation == s.generation && !clock.Disjoint && clock.Frequency && b > a) {
+                    const double cost = double(b - a) * 1e6 / double(clock.Frequency);
+                    if (cost < 1000000.) record(UINT(cost+.5),adaptive);
+                }
+            }
+            if (!freeSlot) freeSlot = &s;
+        }
+        if (samples++ % 6 != 0 || !freeSlot) return nullptr;
+        freeSlot->generation = generation;
+        ctx->Begin(freeSlot->clock.Get());
+        ctx->End(freeSlot->start.Get());
+        return freeSlot;
+    }
+
+    void end(ID3D11DeviceContext* ctx, Slot* slot) {
+        if (!slot) return;
+        ctx->End(slot->end.Get());
+        ctx->End(slot->clock.Get());
+        slot->pending = true;
+    }
+};
+
 struct Player {
     HWND window;
     UINT width = 0, height = 0;
@@ -34,15 +109,32 @@ struct Player {
     ComPtr<ID3D11VideoProcessor> processor;
     ComPtr<IDXGISwapChain2> chain;
     ComPtr<ID3D11VideoProcessorOutputView> output;
+    struct Input {
+        ID3D11Texture2D* texture = nullptr;
+        UINT slice = 0;
+        ComPtr<ID3D11VideoProcessorInputView> view;
+    };
+    Input inputs[16];
+    UINT nextInput = 0;
+    GpuMeter meter;
     qingye::Upscaler scaler;
     qingye::Plan layout{};
     bool ready = false, enhanced = false;
+    bool retryPresent = false;
     unsigned options = 1, applied = 0;
     UINT backWidth = 0, backHeight = 0;
 
     explicit Player(HWND hwnd) : window(hwnd) {}
 
+    void resetInputs() {
+        for (auto& input : inputs) input = {};
+        nextInput = 0;
+    }
+
     void releaseFormat() {
+        resetInputs();
+        meter.reset();
+        retryPresent = false;
         lastFrame.Reset();
         if (decoder) decoder->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
         decoder.Reset();
@@ -71,6 +163,7 @@ struct Player {
     }
 
     HRESULT selectOutput() {
+        resetInputs();
         for (DWORD i = 0; ; ++i) {
             ComPtr<IMFMediaType> type;
             CHECK(decoder->GetOutputAvailableType(0, i, &type));
@@ -100,7 +193,8 @@ struct Player {
         CHECK(manager->ResetDevice(device.Get(), token));
         CHECK(device.As(&videoDevice));
         CHECK(context.As(&video));
-        ready = SUCCEEDED(scaler.init(device.Get()));
+        ready = SUCCEEDED(scaler.init(device.Get(), true));
+        if (ready) meter.init(device.Get());
         return S_OK;
     }
 
@@ -154,6 +248,7 @@ struct Player {
     }
 
     HRESULT resize(UINT w, UINT h) {
+        if (!output || applied != options) meter.reset();
         constexpr UINT flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         output.Reset();
         scaler.unbind();
@@ -207,6 +302,8 @@ struct Player {
             }
         }
         if (!enhanced) {
+            scaler.intermediate.Reset();
+            scaler.native.Reset();
             auto crop=layout.crop;
             source={crop.x,crop.y,crop.x+crop.w,crop.y+crop.h};
             CHECK(videoDevice->CreateVideoProcessorOutputView(buffer.Get(), formats.Get(), &view, &output));
@@ -234,7 +331,7 @@ struct Player {
         }
         if (!output || applied != options || UINT(area.right) != backWidth || UINT(area.bottom) != backHeight) {
             CHECK(resize(area.right, area.bottom));
-        } else if (onlyChanged) {
+        } else if (onlyChanged && !retryPresent) {
             return S_FALSE;
         }
         ComPtr<IMFMediaBuffer> buffer;
@@ -246,15 +343,35 @@ struct Player {
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in{};
         in.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
         CHECK(image->GetSubresourceIndex(&in.Texture2D.ArraySlice));
-        ComPtr<ID3D11VideoProcessorInputView> view;
-        CHECK(videoDevice->CreateVideoProcessorInputView(texture.Get(), formats.Get(), &in, &view));
+        // 解码池循环使用同一组纹理。视图持有资源引用，只在当前输出格式内复用。
+        ID3D11VideoProcessorInputView* view = nullptr;
+        for (auto& cached : inputs) {
+            if (cached.texture == texture.Get() && cached.slice == in.Texture2D.ArraySlice) {
+                view = cached.view.Get();
+                break;
+            }
+        }
+        if (!view) {
+            auto& entry = inputs[nextInput++ % _countof(inputs)];
+            entry = {};
+            CHECK(videoDevice->CreateVideoProcessorInputView(texture.Get(), formats.Get(), &in, &entry.view));
+            entry.texture = texture.Get();
+            entry.slice = in.Texture2D.ArraySlice;
+            view = entry.view.Get();
+        }
         D3D11_VIDEO_PROCESSOR_STREAM stream{};
         stream.Enable = TRUE;
-        stream.pInputSurface = view.Get();
+        stream.pInputSurface = view;
         CHECK(video->VideoProcessorBlt(processor.Get(), output.Get(), 0, 1, &stream));
-        if (enhanced) scaler.draw(context.Get());
+        if (enhanced) {
+            auto* slot = meter.begin(context.Get(), scaler.realtime != nullptr);
+            scaler.draw(context.Get(), meter.fast);
+            meter.end(context.Get(), slot);
+        }
         HRESULT result = chain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
-        return result == DXGI_ERROR_WAS_STILL_DRAWING ? S_FALSE : result;
+        // 滑动刚结束时可能再也没有下一帧，交换链繁忙时保留最后一帧供空闲重绘。
+        retryPresent = result == DXGI_ERROR_WAS_STILL_DRAWING;
+        return retryPresent ? S_FALSE : result;
     }
 
     HRESULT push(const BYTE* bytes, DWORD size, LONGLONG time, LONGLONG duration, bool show) {
@@ -319,6 +436,12 @@ extern "C" HRESULT cast_frame(void* ptr, const BYTE* data, DWORD len, LONGLONG t
     sizes[2] = p->layout.viewport.w;
     sizes[3] = p->layout.viewport.h;
     return result;
+}
+
+extern "C" UINT cast_gpu_us(void* ptr, UINT* fast) {
+    const Player* p = static_cast<Player*>(ptr);
+    *fast = p->enhanced && p->meter.fast;
+    return p->enhanced ? p->meter.us : 0;
 }
 
 extern "C" void cast_close(void* ptr) {

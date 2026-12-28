@@ -15,7 +15,7 @@ use windows_sys::Win32::{
 
 pub(super) const TOOL: usize = 7;
 const BAR: f32 = 54.;
-const METRICS: f32 = 36.;
+const METRICS: f32 = 64.;
 const PICTURE: f32 = 52.;
 
 #[derive(Default)]
@@ -109,6 +109,16 @@ impl Panel {
         };
         let mut panel = Self::default();
         panel.parent = parent;
+        let mut args = std::env::args_os().skip(1);
+        if args.next().is_some_and(|arg| arg == "--cast") {
+            for arg in args {
+                if arg == "--4k" {
+                    panel.scale = Scale::Uhd;
+                } else if arg == "--stats" {
+                    panel.details = true;
+                }
+            }
+        }
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         panel.focus = Some(focus);
@@ -621,55 +631,112 @@ impl Panel {
 
     fn metrics(&self, window: &Window) -> Div {
         let v = &self.view;
-        let strip = row()
+        let wide = window.viewport_size().width >= px(940.);
+        let strip = div()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(5.))
             .flex_none()
             .w_full()
             .h(px(METRICS))
             .px(px(18.))
+            .border_b_1()
+            .border_color(border_soft())
             .bg(surface_color());
         if !v.sampled {
             return strip.child(label("正在采集性能数据…", 13., fg_secondary()));
         }
-        let mut details = vec![];
+        let mut path = vec![];
         if let Some(fps) = v.encoded {
-            details.push(format!("编码 {fps}"));
+            path.push(format!("编码 {fps}"));
         }
-        details.extend([
-            format!("接收 {}", v.received),
-            format!("显示 {} FPS", v.fps),
-        ]);
-        if window.viewport_size().width >= px(950.) {
-            if let Some((_, limit)) = v.format.split_once(" · ") {
-                details.push(limit.to_owned());
-            }
-            if v.phone_hz > 0 {
-                details.push(format!("手机 {} Hz", v.phone_hz));
-            }
-            if v.capture_hz > 0 {
-                details.push(format!("虚拟屏 {} Hz", v.capture_hz));
-            }
+        if let Some(flow) = v.flow {
+            path.push(format!("发出 {}", flow.sent));
         }
-        if v.retries > 0 && window.viewport_size().width >= px(870.) {
-            details.push(format!("请求补发 {} 包", v.retries));
+        path.push(format!("接收 {}", v.received));
+        path.push(format!("显示 {} FPS", v.fps));
+
+        let mut source = vec![];
+        if let Some((_, limit)) = v.format.split_once(" · ") {
+            source.push(limit.to_owned());
         }
-        strip
-            .child(label(details.join("    "), 13., fg_secondary()).truncate())
+        if v.phone_hz > 0 {
+            source.push(format!("手机 {} Hz", v.phone_hz));
+        }
+        if v.capture_hz > 0 {
+            source.push(format!("虚拟屏 {} Hz", v.capture_hz));
+        }
+        let mut pipeline = vec![];
+        if let Some(flow) = v.flow {
+            if flow.tier == 5 {
+                pipeline.push("温控限帧".to_string());
+            } else if flow.tier > 0 && wide {
+                pipeline.push("网络降档".to_string());
+            }
+            pipeline.push(format!("手机排队峰值 {} ms", flow.peak_ms));
+            pipeline.push(format!("发送前丢弃 {} 帧", flow.dropped));
+        }
+        if v.skipped > 0 {
+            pipeline.push(format!("电脑跳过 {} 帧", v.skipped));
+        }
+        let gpu = match (v.enhanced, v.gpu_us) {
+            (false, _) => "标准缩放".to_owned(),
+            (true, 0) => "超分 GPU —".to_owned(),
+            (true, us) => format!(
+                "超分 GPU {:.2} ms{}",
+                us as f32 / 1000.,
+                if v.gpu_fast { " · 轻量" } else { "" }
+            ),
+        };
+        let rates = row()
+            .w_full()
+            .child(
+                label(path.join("   →   "), 13., fg_color())
+                    .font_weight(FontWeight::MEDIUM)
+                    .flex_none(),
+            )
             .child(div().flex_1())
-            .child(label(format!("{:.1} Mbps", v.mbps), 13., fg_secondary()))
-            .child(label(
-                format!("校验修复 {} 包", v.repaired),
-                13.,
-                fg_secondary(),
-            ))
-            .child(label(
-                format!("未恢复 {} 包", v.lost),
-                13.,
-                if v.lost == 0 {
-                    fg_secondary()
-                } else {
-                    warning_text()
-                },
-            ))
+            .when(wide, |r| {
+                r.child(label(source.join("    "), 12., fg_secondary()).truncate())
+            })
+            .child(label(format!("{:.1} Mbps", v.mbps), 13., fg_secondary()).flex_none());
+        let network = if wide {
+            format!("请求补发 {} 包    校验修复 {} 包", v.retries, v.repaired)
+        } else {
+            format!("补发请求 {}    修复 {}", v.retries, v.repaired)
+        };
+        let status = row()
+            .w_full()
+            .child(
+                label(
+                    gpu,
+                    12.,
+                    if v.gpu_fast {
+                        warning_text()
+                    } else {
+                        fg_color()
+                    },
+                )
+                .flex_none(),
+            )
+            .child(div().mx(px(3.)).w(px(1.)).h(px(12.)).bg(border()))
+            .child(label(pipeline.join("    "), 12., fg_secondary()).truncate())
+            .child(div().flex_1())
+            .child(label(network, 12., fg_secondary()).flex_none())
+            .child(
+                label(
+                    format!("未恢复 {} 包", v.lost),
+                    12.,
+                    if v.lost == 0 {
+                        fg_secondary()
+                    } else {
+                        warning_text()
+                    },
+                )
+                .flex_none(),
+            );
+        strip.child(rates).child(status)
     }
 
     fn refresh(&self, retry: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {

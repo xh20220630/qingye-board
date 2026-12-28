@@ -53,9 +53,9 @@ struct Pass {
 // 由调用方提供独占的即时上下文。尺寸或画质变化时重建视图，逐帧路径不分配纹理、不回读。
 struct Upscaler {
     ComPtr<ID3D11VertexShader> vertex;
-    ComPtr<ID3D11PixelShader> detail, resolve;
+    ComPtr<ID3D11PixelShader> detail, resolve, realtime;
     ComPtr<ID3D11SamplerState> linear;
-    ComPtr<ID3D11Texture2D> native;
+    ComPtr<ID3D11Texture2D> native, intermediate;
     Pass first, second;
     Plan layout{};
     bool clearEdges=false;
@@ -68,7 +68,7 @@ struct Upscaler {
         return hr;
     }
 
-    HRESULT init(ID3D11Device* device) {
+    HRESULT init(ID3D11Device* device, bool adaptive=false) {
         ComPtr<ID3DBlob> vs,ps,fit;
         QY_TRY(compile("vsMain","vs_5_0",&vs));
         QY_TRY(compile("enhance","ps_5_0",&ps));
@@ -76,6 +76,11 @@ struct Upscaler {
         QY_TRY(device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&vertex));
         QY_TRY(device->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&detail));
         QY_TRY(device->CreatePixelShader(fit->GetBufferPointer(),fit->GetBufferSize(),nullptr,&resolve));
+        if(adaptive) {
+            ComPtr<ID3DBlob> quick;
+            if(SUCCEEDED(compile("realtime","ps_5_0",&quick)))
+                device->CreatePixelShader(quick->GetBufferPointer(),quick->GetBufferSize(),nullptr,&realtime);
+        }
         D3D11_SAMPLER_DESC s{};
         s.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         s.AddressU=s.AddressV=s.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -113,20 +118,26 @@ struct Upscaler {
             QY_TRY(texture(dev,w,h,&native));
         }
         const auto& image=layout.render;
-        if(image.sameSize(layout.viewport))
+        if(image.sameSize(layout.viewport)) {
+            intermediate.Reset();
             return first.bind(dev,native.Get(),back,layout.crop,layout.viewport);
-        ComPtr<ID3D11Texture2D> intermediate;
-        QY_TRY(texture(dev,image.w,image.h,&intermediate));
+        }
+        D3D11_TEXTURE2D_DESC prev{};
+        if(intermediate) intermediate->GetDesc(&prev);
+        if(int(prev.Width)!=image.w || int(prev.Height)!=image.h) {
+            intermediate.Reset();
+            QY_TRY(texture(dev,image.w,image.h,&intermediate));
+        }
         QY_TRY(first.bind(dev,native.Get(),intermediate.Get(),layout.crop,image));
         return second.bind(dev,intermediate.Get(),back,image,layout.viewport);
     }
 
-    void draw(ID3D11DeviceContext* ctx) const {
+    void draw(ID3D11DeviceContext* ctx, bool fast=false) const {
         ctx->IASetInputLayout(nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vertex.Get(),nullptr,0);
         ctx->PSSetSamplers(0,1,linear.GetAddressOf());
-        first.run(ctx,detail.Get(),clearEdges && !second.dst);
+        first.run(ctx,fast && realtime ? realtime.Get() : detail.Get(),clearEdges && !second.dst);
         if(second.dst) second.run(ctx,resolve.Get(),clearEdges);
     }
 };

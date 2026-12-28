@@ -24,6 +24,8 @@
 
 实时模式由 CPU 接收、校验和重排压缩包，硬件解码器输出 NV12 纹理。视频处理器在 GPU 上转换为 BGRA。根据局部边缘方向选择三次重建和沿斜线的插值权重，对亮度做双尺度增强，在平坦区域抑制噪点，限制边缘过冲。缩小时按覆盖面积抗锯齿。相同尺寸也处理已经被手机播放器放大的软边。
 
+投屏使用异步 D3D11 时间戳，连续三次采样超过 5.6 毫秒才启用轻量模式。轻量模式将双三次核中间的两个同号权重合成一次双线性采样，使用九次采样重建并限制边缘过冲。处理尺寸、比例和裁切保持不变。平滑耗时连续六十次低于 2.2 毫秒时恢复完整算法。单文件导出始终使用完整算法。
+
 整条投屏路径无需把每帧像素读回 CPU。单帧处理无需等待未来帧，不会凭空产生被压缩掉的真实细节。导出工具通过 Media Foundation 读写本地视频，有额外的像素传输和再次编码，其耗时不能用实时着色器的耗时估算。
 
 公开思路参考了[抖音大型直播实践](https://developer.volcengine.com/articles/7599493821579132979)的清晰度与设备适配、[火山引擎播放器](https://docs.volcengine.com/docs/VideoLIVE/Advancedfeatures-2?lang=en)的接收端超分，以及 [AMD FSR 1](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-spatial/) 和 [NVIDIA Image Scaling](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling) 的边缘感知缩放与锐化。这里使用项目自行实现的空间滤波器，无第三方模型、云端处理或厂商 SDK 依赖。

@@ -19,6 +19,8 @@ pub struct Frame {
 #[derive(Default)]
 pub struct Stream {
     next: u64,
+    ready: Option<Frame>,
+    restart: Option<u64>,
     pending: BTreeMap<u64, (Instant, Vec<u8>)>,
     pub retries: bool,
     requested: Option<u64>,
@@ -60,12 +62,20 @@ impl Stream {
         if gap >= 32768 {
             return false;
         }
-        let std::collections::btree_map::Entry::Vacant(slot) =
-            self.pending.entry(self.next + gap as u64)
-        else {
+        // 有序数据直接拼入帧，只有乱序包才分配缓冲并进入重排树。
+        if gap == 0 && self.ready.is_none() && !self.pending.contains_key(&self.next) {
+            self.next += 1;
+            self.ready = self.assemble(packet);
+            return true;
+        }
+        let sequence = self.next + gap as u64;
+        let std::collections::btree_map::Entry::Vacant(slot) = self.pending.entry(sequence) else {
             return false;
         };
         slot.insert((Instant::now(), packet.to_vec()));
+        if packet[1] == 97 && packet.len() == 17 {
+            self.restart = Some(sequence);
+        }
         true
     }
 
@@ -89,13 +99,49 @@ impl Stream {
         Some((self.next as u16, mask))
     }
 
+    // 新 GOP 的格式包、IDR 切片与帧尾全部到齐后，无需再等上一组缺失的包。
+    fn restart_ready(&self) -> bool {
+        let Some(start) = self.restart.filter(|&n| n > self.next) else {
+            return false;
+        };
+        if self
+            .pending
+            .last_key_value()
+            .is_some_and(|(_, (_, p))| p[1] & 128 == 0)
+        {
+            return false;
+        }
+        let mut run = self.pending.range(start..);
+        let Some((_, (_, header))) = run.next() else {
+            return false;
+        };
+        let mut idr = false;
+        for (expected, (&seq, (_, p))) in (start + 1..).zip(run) {
+            if seq != expected || p[1] & 127 != 96 || p[4..8] != header[4..8] {
+                return false;
+            }
+            idr |= p[12] & 31 == 5
+                || (p[12] & 31 == 28 && p.get(13).is_some_and(|v| v & 0x9f == 0x85));
+            if p[1] & 128 != 0 {
+                return idr;
+            }
+        }
+        false
+    }
+
     pub fn drain(&mut self, now: Instant, mut submit: impl FnMut(Frame) -> bool) {
+        if let Some(frame) = self.ready.take()
+            && !submit(frame)
+        {
+            self.resync();
+        }
         while let Some((&seq, (arrived, _))) = self.pending.first_key_value() {
             if seq != self.next {
                 // 以包原始到达时间计时，连续多个缺口不重复叠加等待。
                 let limit = if self.retries { 22 } else { 10 };
                 if self.pending.len() < 256
                     && now.saturating_duration_since(*arrived) < Duration::from_millis(limit)
+                    && !self.restart_ready()
                 {
                     break;
                 }
@@ -231,6 +277,43 @@ mod tests {
         s.drain(Instant::now() + Duration::from_millis(23), |_| panic!());
         assert_eq!(s.lost, 3);
         assert!(s.need_key);
+    }
+
+    #[test]
+    fn direct_path_never_skips_an_undelivered_frame() {
+        let mut stream = Stream::new();
+        stream.packet(&packet(0, 97, &[2, 208, 6, 64, 120]));
+        stream.packet(&packet(1, 224, &[101, 2]));
+        assert!(stream.pending.is_empty());
+        stream.packet(&packet(2, 224, &[65, 3]));
+        let mut seen = 0;
+        stream.drain(Instant::now(), |f| {
+            assert!(f.key);
+            seen += 1;
+            false
+        });
+        assert_eq!(seen, 1);
+        assert!(stream.need_key);
+    }
+
+    #[test]
+    fn complete_new_idr_bypasses_older_gap_only_when_ready() {
+        let mut stream = Stream::new();
+        stream.retries = true;
+        stream.packet(&packet(1, 224, &[65, 3]));
+        stream.packet(&packet(2, 97, &[2, 208, 6, 64, 120]));
+        stream.packet(&packet(4, 224, &[124, 69, 7, 8]));
+        stream.drain(Instant::now(), |_| panic!());
+        assert_eq!(stream.lost, 0);
+        stream.packet(&packet(3, 96, &[124, 133, 1, 2]));
+        let mut got = vec![];
+        stream.drain(Instant::now(), |f| {
+            got.push(f);
+            true
+        });
+        assert_eq!(stream.lost, 1);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].key && !stream.need_key);
     }
 
     #[test]
