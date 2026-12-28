@@ -1,0 +1,283 @@
+use super::{Shared, Tls, VIDEO_PORT, hex, random, reply, rtp::Stream, video::Video};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::json;
+use std::{
+    io::{ErrorKind, Read, Write},
+    net::{IpAddr, Ipv4Addr, UdpSocket},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use webrtc_srtp::{
+    context::Context as Srtp, option::srtp_replay_protection, protection_profile::ProtectionProfile,
+};
+
+#[derive(Default)]
+struct Stats {
+    highest: AtomicU32,
+    lost: AtomicU32,
+    pli: AtomicBool,
+    shown: AtomicU32,
+    received: AtomicU32,
+    repaired: AtomicU32,
+    enhanced: AtomicBool,
+    bytes: AtomicU32,
+    overrun: AtomicBool,
+}
+
+// RFC 4571 在已配对的 TLS 控制连接上分帧，避免为接收反馈再开一个 UDP 端口。
+fn feedback(tls: &mut Tls, source: u32, stats: &Stats, last: &mut (u32, u32)) -> Result<()> {
+    let highest = stats.highest.load(Relaxed);
+    let lost = stats.lost.load(Relaxed);
+    let expected = highest.wrapping_sub(last.0).max(1);
+    let fraction = (lost.saturating_sub(last.1).saturating_mul(256) / expected).min(255);
+    *last = (highest, lost);
+    let mut report = [0u8; 34];
+    report[..6].copy_from_slice(&[0, 32, 0x81, 201, 0, 7]);
+    report[6..10].copy_from_slice(&1u32.to_be_bytes());
+    report[10..14].copy_from_slice(&source.to_be_bytes());
+    report[14..18].copy_from_slice(&lost.min(0x7fffff).to_be_bytes());
+    report[14] = fraction as u8;
+    report[18..22].copy_from_slice(&highest.to_be_bytes());
+    tls.write_all(&report)?;
+    if stats.pli.swap(false, Relaxed) {
+        let mut pli = [0, 12, 0x81, 206, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0];
+        pli[10..].copy_from_slice(&source.to_be_bytes());
+        tls.write_all(&pli)?;
+    }
+    if stats.overrun.swap(false, Relaxed) {
+        tls.write_all(&[0, 12, 0x80, 204, 0, 2, 0, 0, 0, 1, b'S', b'L', b'O', b'W'])?;
+    }
+    tls.flush()?;
+    Ok(())
+}
+
+fn context(key: &[u8; 30]) -> Result<Srtp> {
+    Ok(Srtp::new(
+        &key[..16],
+        &key[16..],
+        ProtectionProfile::Aes128CmHmacSha1_80,
+        Some(srtp_replay_protection(256)),
+        None,
+    )?)
+}
+
+pub(super) fn receive(
+    shared: &Shared,
+    tls: &mut Tls,
+    peer: IpAddr,
+    stop: Arc<AtomicBool>,
+) -> Result<()> {
+    let socket =
+        UdpSocket::bind((Ipv4Addr::UNSPECIFIED, VIDEO_PORT)).context("视频端口 43992 被占用")?;
+    socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024)?;
+    socket.set_read_timeout(Some(Duration::from_millis(6)))?;
+    let source = u32::from_be_bytes(random()?) | 2;
+    let key = random::<30>()?;
+    let mut srtp = context(&key)?;
+    let stats = Stats::default();
+    let exit = AtomicBool::new(false);
+    // 只在解码器建好第一张纹理之前容纳额外的压缩参考帧，播放阶段仍限制为六帧。
+    let (send, frames) = mpsc::sync_channel::<crate::rtp::Frame>(18);
+    let queued = AtomicU32::new(0);
+    let primed = AtomicBool::new(false);
+    // 短轮询让丢包后的关键帧请求不必等下一次手机心跳。
+    tls.sock.set_read_timeout(Some(Duration::from_millis(20)))?;
+    let (warm, ready) = mpsc::sync_channel(1);
+    thread::scope(|scope| {
+        let udp = scope.spawn(|| -> Result<()> {
+            let mut stream = Stream::new();
+            let mut repair = crate::repair::Repair::default();
+            let mut packet = [0u8; 2048];
+            let mut last_pli = Instant::now() - Duration::from_secs(1);
+            let mut last_valid = Instant::now();
+            while !exit.load(Relaxed) {
+                match socket.recv_from(&mut packet) {
+                    Ok((len, addr))
+                        if addr.ip() == peer
+                            && (23..=1500).contains(&len)
+                            && packet[0] == 128
+                            && packet[8..12] == source.to_be_bytes() =>
+                    {
+                        if let Ok(plain) = srtp.decrypt_rtp(&packet[..len]) {
+                            last_valid = Instant::now();
+                            stats.bytes.fetch_add(len as u32, Relaxed);
+                            match plain[1] {
+                                100 | 101 => repair.ingest(&plain, last_valid, &mut stream),
+                                102 if plain.len() == 19 => {
+                                    let mut state = shared.state.lock().unwrap();
+                                    state.view.phone_hz = plain[12];
+                                    state.view.capture_hz = plain[13];
+                                    state.view.encoded = Some(plain[14]);
+                                    state.view.target_mbps =
+                                        u32::from_be_bytes(plain[15..19].try_into().unwrap())
+                                            / 1_000_000;
+                                }
+                                _ => {
+                                    stream.packet(&plain);
+                                }
+                            }
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
+                    Err(e) if e.raw_os_error() == Some(10040) => continue,
+                    Err(e) => return Err(e.into()),
+                }
+                let now = Instant::now();
+                stream.drain(now, |frame| {
+                    stats.received.fetch_add(1, Relaxed);
+                    let depth = queued.fetch_add(1, Relaxed);
+                    if (depth < 6 || !primed.load(Relaxed)) && send.try_send(frame).is_ok() {
+                        true
+                    } else {
+                        queued.fetch_sub(1, Relaxed);
+                        stats.overrun.store(true, Relaxed);
+                        false
+                    }
+                });
+                stats.highest.store(stream.highest(), Relaxed);
+                stats.repaired.store(repair.recovered, Relaxed);
+                stats.lost.store(stream.lost, Relaxed);
+                if stream.need_key && last_pli.elapsed() > Duration::from_millis(200) {
+                    stats.pli.store(true, Relaxed);
+                    last_pli = now;
+                }
+                ensure!(
+                    last_valid.elapsed() < Duration::from_secs(10),
+                    "没有收到手机视频，请检查防火墙 UDP 43992 和 Wi-Fi 隔离设置"
+                );
+            }
+            Ok(())
+        });
+        let decode = scope.spawn({
+            let exit = &exit;
+            let stats = &stats;
+            let queued = &queued;
+            let primed = &primed;
+            move || -> Result<()> {
+                let mut video = Video::new(shared.hwnd)?;
+                warm.send(())?;
+                let mut format = None;
+                while !exit.load(Relaxed) {
+                    let mut frame = match frames.recv_timeout(Duration::from_millis(80)) {
+                        Ok(f) => f,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(_) => break,
+                    };
+                    queued.fetch_sub(1, Relaxed);
+                    video.sharpen = shared.sharpen.load(Relaxed);
+                    // 不等下一帧。短时积压时仍解码参考帧，省去旧帧缩放和提交开销。
+                    while let Ok(newer) = frames.try_recv() {
+                        queued.fetch_sub(1, Relaxed);
+                        video.push(frame, false)?;
+                        frame = newer;
+                    }
+                    let f = frame.format;
+                    if video.push(frame, true)? {
+                        primed.store(true, Relaxed);
+                        stats.shown.fetch_add(1, Relaxed);
+                        stats.enhanced.store(video.enhanced, Relaxed);
+                        if format != Some(f) {
+                            shared.state.lock().unwrap().view.format =
+                                format!("{} × {} · 上限 {} FPS", f.w, f.h, f.fps);
+                            format = Some(f);
+                        }
+                    }
+                }
+                Ok(())
+            }
+        });
+        let control = (|| -> Result<()> {
+            // GPU 冷启动可能超过六帧。准备好设备再允许手机发送，避免首个关键帧之后立即积压。
+            ready
+                .recv_timeout(Duration::from_secs(3))
+                .context("等待显卡就绪超时")?;
+            reply(
+                tls,
+                json!({"ssrc":source,"key":hex(&key),"port":VIDEO_PORT,"media":2}),
+            )?;
+            let mut tick = Instant::now();
+            let mut report = Instant::now() - Duration::from_secs(1);
+            let mut last = (0, 0);
+            let start = Instant::now();
+            let mut heartbeat = start;
+            while !shared.quit.load(Relaxed)
+                && !stop.load(Relaxed)
+                && !udp.is_finished()
+                && !decode.is_finished()
+            {
+                let mut signal = [0u8; 1];
+                match tls.read(&mut signal) {
+                    Ok(0) => break,
+                    Ok(_) if signal[0] == 0 => break,
+                    Ok(_) => heartbeat = Instant::now(),
+                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                        ensure!(
+                            heartbeat.elapsed() < Duration::from_secs(3),
+                            "手机连接已中断"
+                        );
+                    }
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset
+                        ) =>
+                    {
+                        break;
+                    }
+                    Err(e) => return Err(e).context("手机连接已中断"),
+                }
+                if report.elapsed() > Duration::from_millis(500) || stats.pli.load(Relaxed) {
+                    feedback(tls, source, &stats, &mut last)?;
+                    report = Instant::now();
+                }
+                let dt = tick.elapsed().as_secs_f32();
+                if dt >= 1.0 {
+                    let mut state = shared.state.lock().unwrap();
+                    state.view.fps = (stats.shown.swap(0, Relaxed) as f32 / dt).round() as u32;
+                    state.view.mbps = stats.bytes.swap(0, Relaxed) as f32 * 8. / dt / 1e6;
+                    state.view.lost = stats.lost.load(Relaxed);
+                    state.view.received =
+                        (stats.received.swap(0, Relaxed) as f32 / dt).round() as u32;
+                    state.view.repaired = stats.repaired.load(Relaxed);
+                    state.view.enhanced = stats.enhanced.load(Relaxed);
+                    if state.view.format.is_empty() && start.elapsed() > Duration::from_secs(12) {
+                        bail!("未能显示首帧，请检查 UDP 43992、手机共享权限或改用 60 FPS")
+                    }
+                    tick = Instant::now();
+                }
+            }
+            Ok(())
+        })();
+        exit.store(true, Relaxed);
+        let _ = tls.sock.shutdown(std::net::Shutdown::Both);
+        let media = udp
+            .join()
+            .map_err(|_| anyhow::anyhow!("视频接收线程已退出"))?;
+        let video = decode
+            .join()
+            .map_err(|_| anyhow::anyhow!("视频解码线程已退出"))?;
+        media?;
+        video?;
+        control
+    })
+}
+
+#[test]
+fn media_accepts_only_session_packets_once() {
+    let key = random().unwrap();
+    let mut enc = context(&key).unwrap();
+    let mut dec = context(&key).unwrap();
+    let packet = [0x80, 224, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0x65, 7, 12];
+    let sealed = enc.encrypt_rtp(&packet).unwrap();
+    let mut changed = sealed.to_vec();
+    changed[12] ^= 1;
+    assert!(dec.decrypt_rtp(&changed).is_err());
+    assert_eq!(&dec.decrypt_rtp(&sealed).unwrap()[..], packet);
+    assert!(dec.decrypt_rtp(&sealed).is_err());
+}

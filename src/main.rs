@@ -6,6 +6,7 @@ mod brand_assets;
 mod capture;
 mod chat;
 mod image_import;
+mod instance;
 mod model;
 mod net;
 mod remote;
@@ -33,16 +34,28 @@ fn main() {
     if image_import::picker_mode() || remote::answer_prompt() || accounts::service_mode() {
         return;
     }
+    let preview = DEVELOPMENT && std::env::var("GXBOARD_DEV_VIEW").as_deref() == Ok("ui");
+    let instance = if preview {
+        None
+    } else {
+        match instance::Instance::claim() {
+            Ok(Some(first)) => Some(first),
+            Ok(None) => return,
+            Err(e) => {
+                eprintln!("工作台启动失败 · {e}");
+                return;
+            }
+        }
+    };
     #[cfg(all(debug_assertions, feature = "dev-tools"))]
     development::load_initial_theme();
     application()
         .with_assets(DesktopAssets)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             gpui_component::init(cx);
             gpui_component::set_locale("zh-CN");
             #[cfg(all(debug_assertions, feature = "dev-tools"))]
             development::init(cx);
-            let preview = DEVELOPMENT && std::env::var("GXBOARD_DEV_VIEW").as_deref() == Ok("ui");
             // 编辑器初始化会创建笔记库并加载偏好。独立预览只需要 GPUI 控件，跳过这部分磁盘操作。
             if !preview {
                 quiet_md_editor::embed::init(
@@ -93,6 +106,9 @@ fn main() {
                         return development::preview_root(window, cx);
                     }
                     let app = cx.new(GxboardApp::new);
+                    if let Some(instance) = instance {
+                        instance.connect(&app, window, cx);
+                    }
                     cx.new(|cx| gpui_component::Root::new(app, window, cx))
                 },
             )

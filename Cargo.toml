@@ -1,7 +1,7 @@
 # 根包保留桌面入口，默认构建只选它，避免测试专用特性进入日常构建。
 [workspace]
 resolver = "3"
-members = [".", "packages/quiet-md", "tests/gpui", "tools/xtask"]
+members = [".", "packages/quiet-md", "packages/qingye-cast", "tests/gpui", "tools/xtask"]
 # 两个上游源码包不含完整的测试资源和兄弟仓库，作为本地补丁参与编译，
 # 避免 --workspace --all-targets 尝试构建只能在上游仓库运行的测试。
 exclude = ["packages/gpui", "packages/gpui-component"]
@@ -55,6 +55,9 @@ async-channel = { version = "2", optional = true }
 anyhow.workspace = true
 lsp-types = "0.97"
 quiet-md-editor = { path = "packages/quiet-md" }
+qingye-cast = { path = "packages/qingye-cast" }
+qrcode = { version = "0.14", default-features = false }
+raw-window-handle = "0.6.2"
 russh-sftp = "4"
 # Windows 通过 ConPTY 驱动远端交互会话，解析器独立于文件和命令通道。
 portable-pty = "0.9"
@@ -89,7 +92,7 @@ uuid.workspace = true
 chrono = "0.4"
 regex.workspace = true
 rcgen = "0.14"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 sqlformat = "0.3"
 rquickjs = "0.15"
 tiny_http = "0.12"

@@ -341,6 +341,7 @@ pub struct FeatureState {
     pub api: ApiUi,
     pub ops: OpsUi,
     pub notes: NotesUi,
+    pub cast: super::cast::Desktop,
     pub toolbox: ToolboxUi,
     pub settings: SettingsUi,
     pub home: HomeUi,

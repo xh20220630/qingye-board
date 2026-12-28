@@ -1,4 +1,4 @@
-use super::{GxboardApp, state::InputId};
+use super::{GxboardApp, cast, state::InputId};
 use crate::theme::*;
 use crate::ui::workspace as ws;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -18,6 +18,10 @@ pub(super) fn image_link(path: &str, markdown: bool) -> Result<String, String> {
 
 impl GxboardApp {
     pub(super) fn pick_tool(&mut self, id: usize, cx: &mut Context<Self>) {
+        if id == cast::TOOL {
+            self.open_cast(cx);
+            return;
+        }
         self.features.toolbox.category = match id {
             1 | 2 => id,
             _ => 0,
@@ -44,9 +48,9 @@ impl GxboardApp {
         let tabs = crate::ui::text_tabs(
             "toolbox-pages",
             if current == 2 { 1 } else { 0 },
-            &["AI 工具集", "图床", "笔记"],
+            &["AI 工具集", "图床", "青野投屏", "笔记"],
         )
-        .on_click(cx.listener(|app, i: &usize, _, cx| app.pick_tool([0, 2, 1][*i], cx)));
+        .on_click(cx.listener(|app, i: &usize, _, cx| app.pick_tool([0, 2, cast::TOOL, 1][*i], cx)));
         div()
             .size_full()
             .flex()

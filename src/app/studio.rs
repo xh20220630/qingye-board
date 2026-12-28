@@ -310,6 +310,12 @@ const LINKS: &[QuickLink] = &[
         icon: "shield-check",
         dest: Destination::Ops(3),
     },
+    QuickLink {
+        key: "cast",
+        label: "青野投屏",
+        icon: "cast",
+        dest: Destination::Tool(cast::TOOL),
+    },
 ];
 const DEFAULT_TOOLS: [&str; 3] = ["sql", "api", "monitor"];
 fn chosen_tools(ids: &[String]) -> Vec<usize> {
@@ -333,7 +339,9 @@ fn chosen_tools(ids: &[String]) -> Vec<usize> {
 
 impl GxboardApp {
     fn open_local_tool(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.go(Route::Tools, cx);
+        if i != cast::TOOL {
+            self.go(Route::Tools, cx);
+        }
         self.pick_tool(i, cx)
     }
     pub(super) fn pick_sqlite(&mut self, cx: &mut Context<Self>) {
@@ -476,6 +484,9 @@ impl GxboardApp {
                     .item(command(&owner, "send", "接口请求", |a, cx| {
                         a.quick_action(1, cx)
                     }))
+                    .item(command(&owner, "cast", "青野投屏", |a, cx| {
+                        a.open_local_tool(cast::TOOL, cx);
+                    }))
                     .item(command(&owner, "notebook-pen", "笔记", |a, cx| {
                         a.open_local_tool(1, cx);
                         a.note_new(cx);
@@ -595,6 +606,13 @@ impl GxboardApp {
                 })
             }
         }
+        list.push(Resource {
+            id: "tool:cast".into(),
+            title: "青野投屏".into(),
+            detail: "工具箱".into(),
+            kind: 4,
+            target: Destination::Tool(cast::TOOL),
+        });
         list.push(Resource {
             id: "tool:data-url".into(),
             title: "图床".into(),
@@ -990,6 +1008,7 @@ impl GxboardApp {
             "notes markdown",
             D::Tool(1),
         );
+        add("青野投屏", "工具箱", "cast", "手机投屏 安卓 cast", D::Tool(cast::TOOL));
         add("图床", "工具箱", "cloud-upload", "webdav 图片", D::Tool(2));
         add("AI 工具集", "工具箱", "sparkles", "工具目录", D::Tool(0));
         for n in &self.state.notes {

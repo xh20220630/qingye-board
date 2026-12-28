@@ -24,6 +24,7 @@ mod db_export;
 mod db_grid;
 mod db_transport;
 mod designer;
+mod cast;
 mod dialogs;
 mod feedback;
 mod files;

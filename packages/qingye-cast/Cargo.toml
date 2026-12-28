@@ -1,0 +1,21 @@
+[package]
+name = "qingye-cast"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+ring = "0.17"
+socket2 = "0.6"
+if-addrs = "0.14"
+subtle = "2"
+webrtc-srtp = "0.17.5"
+tempfile = "3"

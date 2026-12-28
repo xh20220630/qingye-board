@@ -15,7 +15,7 @@ enum Saved {
     Legacy(String),
 }
 
-fn transform(input: &[u8], protect: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn transform(input: &[u8], protect: bool) -> Result<Vec<u8>, String> {
     let data = CRYPT_INTEGER_BLOB {
         cbData: input.len().try_into().map_err(|_| "凭据过长")?,
         pbData: input.as_ptr().cast_mut(),
