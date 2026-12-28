@@ -1,0 +1,64 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.0.1'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.20'
+    }
+}
+
+apply plugin: 'com.android.application'
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+if (hasProperty('castBuildDir')) layout.buildDirectory.set(file(castBuildDir))
+
+android {
+    namespace 'cn.qingye.cast'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'cn.qingye.cast'
+        minSdk 26
+        targetSdk 36
+        versionCode providers.gradleProperty('castVersionCode').getOrElse('2').toInteger()
+        versionName providers.gradleProperty('castVersionName').getOrElse('1.1.0')
+        externalNativeBuild {
+            cmake {
+                if (project.hasProperty('castDeps')) {
+                    arguments "-DFETCHCONTENT_SOURCE_DIR_SRTP=" + file(project.castDeps + '/libsrtp-2.7.0').absolutePath.replace('\\', '/')
+                }
+            }
+        }
+    }
+    buildTypes {
+        // 本地试用包沿用调试签名以便覆盖安装。正式发布仍由发布者单独签名。
+        create('preview') {
+            initWith release
+            signingConfig signingConfigs.debug
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+            if (project.hasProperty('castBuildDir')) buildStagingDirectory file(project.castBuildDir + '-cxx')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    if (project.hasProperty('castDeps')) implementation files(project.castDeps + '/zxing.jar')
+    else implementation 'com.google.zxing:core:3.5.4'
+    testImplementation 'junit:junit:4.13.2'
+}

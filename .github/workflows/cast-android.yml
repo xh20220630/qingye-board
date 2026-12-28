@@ -1,0 +1,71 @@
+name: 青野投屏 Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/qingye-cast/android/**
+      - .github/workflows/cast-android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cast-android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: packages/qingye-cast/android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          echo "CODE=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "VERSION=1.1.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: Test and build
+        run: |
+          bash gradlew --no-daemon --console=plain testDebugUnitTest lintRelease assembleRelease \
+            -PcastVersionCode="$CODE" -PcastVersionName="$VERSION"
+      - name: Sign and verify
+        env:
+          QY_CAST_KEYSTORE: ${{ secrets.QY_CAST_KEYSTORE }}
+          QY_CAST_PASSWORD: ${{ secrets.QY_CAST_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/cast.jks"
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$QY_CAST_KEYSTORE" | base64 --decode > "$store"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" sign --ks "$store" --ks-key-alias qingye-cast \
+            --ks-pass env:QY_CAST_PASSWORD --key-pass env:QY_CAST_PASSWORD \
+            --out QingyeCast.apk build/outputs/apk/release/QingyeCast-release-unsigned.apk
+          "$bt/apksigner" verify --verbose --print-certs QingyeCast.apk
+          "$bt/zipalign" -c -P 16 4 QingyeCast.apk
+          sha256sum QingyeCast.apk > QingyeCast.apk.sha256
+      - name: Publish Android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest=$(cut -d ' ' -f 1 QingyeCast.apk.sha256)
+          gh release create "cast-android-v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "青野投屏 Android $VERSION" --latest=false \
+            --notes "安卓客户端，支持应用内检查更新。首次安装请下载 QingyeCast.apk。版本号 $CODE。" \
+            "QingyeCast.apk#android-$CODE-$digest" QingyeCast.apk.sha256

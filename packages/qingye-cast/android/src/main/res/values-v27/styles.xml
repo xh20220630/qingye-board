@@ -1,0 +1,6 @@
+<resources>
+    <style name="CastTheme" parent="CastBase">
+        <item name="android:navigationBarColor">#F6F7F8</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
