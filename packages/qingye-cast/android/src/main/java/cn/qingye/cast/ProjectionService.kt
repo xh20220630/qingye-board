@@ -199,6 +199,7 @@ class ProjectionService : Service() {
                                 cfg.getString("key").unhex(),
                                 cfg.getLong("ssrc").toInt(),
                                 cfg.optInt("media", 1) >= 2,
+                                cfg.optBoolean("flow"),
                             )
                             .use { sender ->
                                 if (cfg.optBoolean("nack")) {
@@ -308,6 +309,7 @@ class ProjectionService : Service() {
                             existing.surface = opened.surface
                         }
                         lastSize = raw
+                        sender.resetWindow()
                         opened.keyframe()
                         frames = 0
                         measured = now
@@ -318,7 +320,7 @@ class ProjectionService : Service() {
                 val requested = control.force.getAndSet(false)
                 if (sender.needsKey() || requested) enc.keyframe()
                 val ratio = control.loss.getAndSet(-1)
-                val overloaded = control.slow.getAndSet(false) || sender.congested()
+                val overloaded = control.slow.getAndSet(false) or sender.congested()
                 if (ratio >= 0 || overloaded) {
                     enc.bitrate(controlRate.update(now, ratio, overloaded, enc.rate, enc.mode.rate))
                     sender.setRate(enc.rate)
@@ -329,12 +331,14 @@ class ProjectionService : Service() {
                     val fps = ((frames * 1000.0 / (now - measured)) + 0.5).toInt()
                     val hz = (screen.mode.refreshRate + 0.5f).toInt()
                     val vd = ((display?.display?.refreshRate ?: 0f) + 0.5f).toInt()
-                    sender.telemetry(hz, vd, fps, enc.rate)
+                    sender.telemetry(hz, vd, fps, enc.rate, appliedTier, now - measured)
                     val note =
                         when {
                             !sender.modern -> "\n电脑端版本较旧，升级后可启用高分辨率及丢包修复。"
                             controlRate.hot -> "\n手机温度偏高，已限制负载。"
-                            controlRate.tier > 0 -> "\n已降低负载，连接稳定后会逐级恢复画质。"
+                            appliedTier > 0 && m.fps == 120 ->
+                                "\n网络繁忙，已调低分辨率，保留 120 FPS 上限。"
+                            appliedTier > 0 -> "\n已降低负载，连接稳定后会逐级恢复画质。"
                             m.fps < quality.fps -> "\n当前编码档位上限 ${m.fps} FPS，可切换极速档。"
                             hz in 1..65 && quality.fps > 65 ->
                                 "\n当前手机屏幕模式为 ${hz} Hz，请检查系统和游戏的高帧率设置。"

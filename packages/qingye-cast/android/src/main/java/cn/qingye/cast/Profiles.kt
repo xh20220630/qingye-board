@@ -47,21 +47,16 @@ internal fun modes(q: Quality, tier: Int, modern: Boolean): List<Candidate> {
                 0 -> 3840
                 1 -> 2560
                 2 -> 1920
-                3 -> 1600
+                3, THERMAL_TIER -> 1600
                 else -> 1280
             },
         )
-    val rates =
-        listOf(120, 90, 60, 30).filter {
-            it <= q.fps &&
-                it <=
-                    when (tier) {
-                        0,
-                        1 -> 120
-                        2 -> 90
-                        else -> 60
-                    }
-        }
+    val cap = when (tier) {
+        THERMAL_TIER -> 60
+        4 -> 90
+        else -> 120
+    }
+    val rates = listOf(120, 90, 60, 30).filter { it <= min(q.fps, cap) }
     val sizes = edges.filter { (w, h) -> w <= limit && h <= q.short }
     val candidates = sizes.flatMap { (w, h) -> rates.map { Candidate(w, h, it) } }
     return candidates
@@ -69,8 +64,9 @@ internal fun modes(q: Quality, tier: Int, modern: Boolean): List<Candidate> {
         .sortedBy {
             when (q) {
                 Quality.FAST -> -it.fps
-                Quality.AUTO ->
-                    if (it.edge >= 1920 && it.fps >= 60) -it.fps else if (it.fps >= 60) 0 else 1
+                Quality.AUTO, Quality.QHD, Quality.UHD ->
+                    if (it.edge >= min(1920, limit) && it.fps >= 60) -it.fps
+                    else if (it.fps >= 60) 0 else 1
                 else -> if (it.fps < 60) 1 else 0
             }
         }
@@ -89,23 +85,34 @@ internal fun initialRate(mode: VideoMode): Int {
     return min(mode.rate, max(mode.rate / 2, ceiling))
 }
 
-// 用持续拥塞决定是否换档。收到关键帧请求本身不能说明带宽不足。
+private const val THERMAL_TIER = 5
+
 internal class RateControl {
     var tier = 0
         private set
+    val hot get() = tier == THERMAL_TIER
 
     private var bad = 0
     private var good = 0
+    private var atFloorSince = -1L
     private var lastChange = -30000L
     private var lastSample = -500L
     private var lastRate = -2000L
     private var pressure = false
-    var hot = false
-        private set
+    private var peakLoss = -1
+    private var beforeHeat = 0
+    private var lastHot = 0L
 
     fun thermal(severe: Boolean, now: Long) {
-        hot = severe
-        if (severe && tier < 3) change(3, now)
+        if (severe) {
+            lastHot = now
+            if (!hot) {
+                beforeHeat = tier
+                change(THERMAL_TIER, now)
+            }
+        } else if (hot && now - lastHot >= 10000) {
+            change(max(2, beforeHeat), now)
+        }
     }
 
     private fun change(next: Int, now: Long) {
@@ -113,34 +120,49 @@ internal class RateControl {
         lastChange = now
         good = 0
         bad = 0
+        atFloorSince = -1
     }
 
     fun update(now: Long, fraction: Int, overloaded: Boolean, current: Int, target: Int): Int {
-        // 拥塞通知和接收报告可能相隔几毫秒，保留本周期出现过的背压。
+        // 背压和接收报告不同步，一个采样周期内以最差的一次为准。
         pressure = pressure || overloaded
-        if (now - lastSample < 400 || (fraction < 0 && !pressure)) return current
+        peakLoss = max(peakLoss, fraction)
+        if (now - lastSample < 400 || (peakLoss < 0 && !pressure)) return current
+        if (now - lastSample > 1500) {
+            good = 0
+            bad = 0
+            atFloorSince = -1
+        }
         lastSample = now
         val slow = pressure
+        val loss = peakLoss
         pressure = false
+        peakLoss = -1
         val floor = min(target, max(4_000_000, target * 2 / 5))
-        if (fraction >= 3 || slow) {
+        if (loss >= 3 || slow) {
             good = 0
-            bad = (bad + if (fraction >= 10) 2 else 1).coerceAtMost(16)
-            if (bad >= 9 && tier < 4 && now - lastChange >= 10000 && (current <= floor || slow))
-                change(tier + 1, now)
-            if (bad >= 2 && now - lastRate >= 1200) {
+            bad = (bad + if (loss >= 10) 2 else 1).coerceAtMost(16)
+            // 只有连续在码率下限仍跟不上才重建编码器。滚动与大关键帧常造成单次突峰。
+            if (current <= floor && tier < 4) {
+                if (atFloorSince < 0) atFloorSince = now
+                val hold = if (tier == 3) 8000L else 3500L
+                if (now - atFloorSince >= hold && now - lastChange >= 8000)
+                    change(tier + 1, now)
+            } else atFloorSince = -1
+            if (bad >= 2 && now - lastRate >= 750 && current > floor) {
                 lastRate = now
-                val percent = if (fraction >= 10) 70L else 84L
-                return (current * percent / 100).toInt().coerceIn(min(floor, current), current)
+                val percent = if (loss >= 10) 70L else 84L
+                return max(floor, (current * percent / 100).toInt())
             }
         } else {
+            atFloorSince = -1
             bad = max(0, bad - 1)
             good++
-            if (good >= 28 && tier > 0 && !hot && now - lastChange >= 20000 && current >= target)
+            if (good >= 20 && tier > 0 && !hot && now - lastChange >= 12000 && current >= target)
                 change(tier - 1, now)
             if (good >= 3 && now - lastRate >= 1000 && current < target) {
                 lastRate = now
-                return min(target, current + max(1_000_000, target / 18))
+                return min(target, current + max(1_000_000, target / 16))
             }
         }
         return current

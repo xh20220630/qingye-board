@@ -107,11 +107,11 @@ class TransportTest {
 
     @Test
     fun backpressureRecoversOnlyOnKeyframe() {
-        val queue = SendQueue()
+        val queue = SendQueue { 0L }
         val delta = Sample(VideoMode(2560, 1440, 120, 60_000_000), 1, emptyList(), false)
-        repeat(4) { queue.offer(delta) }
+        repeat(6) { queue.offer(delta) }
         assertTrue(queue.congested.get() && queue.requestKey.get())
-        repeat(3) { assertEquals(delta, queue.poll(0)) }
+        repeat(5) { assertEquals(delta, queue.poll(0)) }
         queue.offer(delta)
         assertNull(queue.poll(0))
         val key = delta.copy(key = true)
@@ -129,5 +129,94 @@ class TransportTest {
         repeat(1000) { now += pacer.delay(now, 1150, 60_000_000) }
         assertTrue(now - start in 95_000_000L..105_000_000L)
         assertEquals(0L, pacer.delay(now + 1_000_000_000L, 1150, 60_000_000))
+    }
+
+    @Test
+    fun burstWithinBudgetDoesNotBreakTheChain() {
+        var now = 0L
+        val queue = SendQueue { now }
+        val frame = Sample(VideoMode(2560, 1440, 120, 60_000_000), 1, emptyList(), false, 0)
+        repeat(4) { queue.offer(frame) }
+        assertTrue(queue.congested.get())
+        assertFalse(queue.requestKey.get())
+        now = 22_000_000L
+        repeat(4) { assertEquals(frame, queue.poll(0)) }
+        assertEquals(22, queue.peakMs.get())
+        assertEquals(0, queue.dropped.get())
+        queue.offer(frame)
+        now = 50_000_000L
+        queue.offer(frame.copy(units = listOf(Nal(byteArrayOf(1), 0, 1))))
+        assertFalse(queue.requestKey.get())
+        queue.offer(frame)
+        assertTrue(queue.requestKey.get())
+        val key = frame.copy(key = true, queuedNs = now)
+        queue.offer(key)
+        assertFalse(queue.requestKey.get())
+        assertEquals(key, queue.poll(0))
+        assertEquals(3, queue.dropped.get())
+    }
+
+    @Test
+    fun keyRequestsAreCoalescedUntilAnIdrArrives() {
+        val sync = SyncRequest()
+        sync.request()
+        assertTrue(sync.due(0))
+        sync.request()
+        assertFalse(sync.due(25))
+        assertTrue(sync.due(80))
+        sync.received(85)
+        assertFalse(sync.due(90))
+        sync.request()
+        assertFalse(sync.due(120))
+        assertTrue(sync.due(145))
+        sync.received(148)
+        assertFalse(sync.due(500))
+    }
+
+    @Test
+    fun flowIsIndependentOfTheMediaSequence() {
+        val output = mutableListOf<ByteArray>()
+        val repair = RepairPackets(1) { data, count -> output.add(data.copyOf(count)) }
+        repair.telemetry(120, 60, 117, 30000000)
+        repair.flow(110, 2, 35, 999)
+        assertEquals(19, output[0].size)
+        val bytes = ByteBuffer.wrap(output[1])
+        assertEquals(20, bytes.limit())
+        assertEquals(103, bytes.get(1).toInt())
+        assertEquals(110, bytes.get(12).toInt())
+        assertEquals(2, bytes.get(13).toInt())
+        assertEquals(35, bytes.getShort(14).toInt())
+        assertEquals(999, bytes.getInt(16))
+    }
+
+    @Test
+    fun highRefreshOnlyStepsDownAfterSustainedPressureOrHeat() {
+        for (preset in listOf(Quality.AUTO, Quality.FAST, Quality.QHD, Quality.UHD)) {
+            for (tier in 0..3) assertEquals(120, modes(preset, tier, true).first().fps)
+            assertEquals(90, modes(preset, 4, true).first().fps)
+        }
+        val ctl = RateControl()
+        val target = 50_000_000
+        var bitrate = target
+        for (i in 0..7) bitrate = ctl.update(i * 500L, 20, false, bitrate, target)
+        assertEquals(target * 2 / 5, bitrate)
+        assertEquals(0, ctl.tier)
+        for (i in 8..39) bitrate = ctl.update(i * 500L, 10, false, bitrate, target)
+        assertTrue(ctl.tier in 1..3)
+        ctl.thermal(true, 20000)
+        assertTrue(ctl.hot)
+        ctl.thermal(false, 29999)
+        assertTrue(ctl.hot)
+        ctl.thermal(false, 30000)
+        assertFalse(ctl.hot)
+        assertEquals(120, modes(Quality.AUTO, ctl.tier, true).first().fps)
+    }
+
+    @Test
+    fun recoveryPacingIsFasterButStillBounded() {
+        val pacer = Pacer()
+        var now = 1_000_000_000L
+        repeat(1000) { now += pacer.delay(now, 1150, 60_000_000, true) }
+        assertTrue(now in 1_070_000_000L..1_080_000_000L)
     }
 }

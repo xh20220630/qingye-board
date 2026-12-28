@@ -17,6 +17,30 @@ private fun hardware(info: MediaCodecInfo): Boolean =
     if (Build.VERSION.SDK_INT >= 29) info.isHardwareAccelerated
     else !info.name.startsWith("OMX.google.") && !info.name.startsWith("c2.android.")
 
+// 被限频的请求必须等到真正出现 IDR 才能撤销，避免一次丢帧一直等到下个 GOP。
+internal class SyncRequest {
+    private var pending = false
+    private var next = 0L
+    private var interval = 80L
+
+    fun request() {
+        pending = true
+    }
+
+    fun received(now: Long) {
+        pending = false
+        next = now + 60
+        interval = 80
+    }
+
+    fun due(now: Long): Boolean {
+        if (!pending || now < next) return false
+        next = now + interval
+        interval = min(240L, interval * 2)
+        return true
+    }
+}
+
 internal class Encoder
 private constructor(val mode: VideoMode, private val codec: MediaCodec, val surface: Surface) :
     Closeable {
@@ -120,7 +144,7 @@ private constructor(val mode: VideoMode, private val codec: MediaCodec, val surf
     private val info = MediaCodec.BufferInfo()
     private var sps: Nal? = null
     private var pps: Nal? = null
-    private var lastIdr = -1000L
+    private val sync = SyncRequest()
     var rate = mode.rate
         private set
 
@@ -134,10 +158,10 @@ private constructor(val mode: VideoMode, private val codec: MediaCodec, val surf
         }
     }
 
-    fun keyframe() {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastIdr < 180) return
-        lastIdr = now
+    fun keyframe() = sync.request()
+
+    private fun requestSyncIfDue() {
+        if (!sync.due(android.os.SystemClock.elapsedRealtime())) return
         runCatching {
             codec.setParameters(
                 Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }
@@ -157,6 +181,7 @@ private constructor(val mode: VideoMode, private val codec: MediaCodec, val surf
     }
 
     fun step(sender: Sender): Boolean {
+        requestSyncIfDue()
         val slot = codec.dequeueOutputBuffer(info, 6000)
         if (slot == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             val fmt = codec.outputFormat
@@ -179,6 +204,7 @@ private constructor(val mode: VideoMode, private val codec: MediaCodec, val surf
         learn(units)
         if (units.none { it.kind in 1..5 }) return false
         val key = units.any { it.kind == 5 }
+        if (key) sync.received(android.os.SystemClock.elapsedRealtime())
         val payload =
             if (key) listOfNotNull(sps, pps) + units.filterNot { it.kind == 7 || it.kind == 8 }
             else units

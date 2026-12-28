@@ -6,10 +6,13 @@ import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.DatagramChannel
-import java.util.concurrent.ArrayBlockingQueue
+import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.concurrent.thread
 
 internal class Srtp(key: ByteArray, source: Int) : Closeable {
@@ -193,21 +196,30 @@ internal class RepairPackets(private val ssrc: Int, private val emit: (ByteArray
         header.putInt(15, rate)
         send(102, 19)
     }
+
+    fun flow(sent: Int, tier: Int, peakMs: Int, discarded: Int) {
+        wire[12] = sent.coerceIn(0, 255).toByte()
+        wire[13] = tier.toByte()
+        header.putShort(14, peakMs.coerceIn(0, 65535).toShort())
+        header.putInt(16, discarded)
+        send(103, 20)
+    }
 }
 
-// 每次只放行一小批包，避免大帧瞬间填满无线队列。迟到后丢弃时间债，禁止补发式突发。
+// 系统迟唤醒后最多抵扣一批的时间，不能攒下整帧的突发额度。
 internal class Pacer {
     private var due = 0L
     private var bytes = 0
 
-    fun delay(now: Long, size: Int, rate: Int): Long {
+    fun delay(now: Long, size: Int, rate: Int, catchUp: Boolean = false): Long {
         bytes += size
         if (bytes < 10_000) return 0
-        val wait = (due - now).coerceIn(0L, 4_000_000L)
-        val wireRate = maxOf(20_000_000, rate + rate / 2)
-        due = now + wait + bytes * 8_000_000_000L / wireRate
+        val wireRate = maxOf(20_000_000L, rate.toLong() * (if (catchUp) 20 else 15) / 10)
+        val interval = bytes * 8_000_000_000L / wireRate
+        val offset = if (due == 0L) 0L else (due - now).coerceIn(-interval / 2, 4_000_000L)
+        due = now + offset + interval
         bytes = 0
-        return wait
+        return maxOf(0L, offset)
     }
 }
 
@@ -216,32 +228,68 @@ internal data class Sample(
     val timeUs: Long,
     val units: List<Nal>,
     val key: Boolean,
-)
+    val queuedNs: Long = System.nanoTime(),
+) {
+    fun disposable() =
+        units.any { it.kind == 1 } &&
+            units.all { it.kind == 1 && (it.buf[it.start].toInt() and 0x60) == 0 }
+}
 
-internal class SendQueue {
-    private val frames = ArrayBlockingQueue<Sample>(3)
-    private var resync = false
+internal class SendQueue(private val clock: () -> Long = System::nanoTime) {
+    private val frames = ArrayDeque<Sample>()
+    private val lock = ReentrantLock()
+    private val readable = lock.newCondition()
+    private val writable = lock.newCondition()
     val congested = AtomicBoolean()
     val requestKey = AtomicBoolean()
+    val dropped = AtomicInteger()
+    val peakMs = AtomicInteger()
+    @Volatile var catchingUp = false
+        private set
 
-    // 单生产者。发生溢出时不发送缺少参考帧的 P 帧，等下一个独立帧再恢复。
-    fun offer(frame: Sample) {
-        if (frame.key) {
-            if (resync || frames.remainingCapacity() == 0) frames.clear()
-            resync = false
-            requestKey.set(false)
-        } else if (resync) {
-            requestKey.set(true)
-            return
-        }
-        if (!frames.offer(frame)) {
-            resync = true
-            requestKey.set(true)
-            congested.set(true)
-        }
+    private fun clear() {
+        dropped.addAndGet(frames.size)
+        frames.clear()
+        writable.signal()
     }
 
-    fun poll(timeout: Long) = frames.poll(timeout, TimeUnit.MILLISECONDS)
+    fun offer(frame: Sample): Unit = lock.withLock {
+        val oldest = frames.peekFirst()
+        val age = if (oldest == null) 0 else clock() - oldest.queuedNs
+        if (frames.size >= 3 || age >= 18_000_000L) congested.set(true)
+        if (frame.key) {
+            if (requestKey.get() || frames.size >= 2 || age >= 12_000_000L ||
+                (oldest != null && oldest.mode != frame.mode)) clear()
+            requestKey.set(false)
+        } else {
+            if (requestKey.get()) {
+                dropped.incrementAndGet()
+                return
+            }
+            if (frames.size >= 5) writable.await(2, TimeUnit.MILLISECONDS)
+            val waited = frames.peekFirst()?.let { clock() - it.queuedNs } ?: 0
+            if (frames.size >= 5 || waited >= 45_000_000L) {
+                // 只有 nal_ref_idc 为零的帧可以独立丢掉。其余帧保留已排队的有效前缀，等待 IDR 接续。
+                if (!frame.disposable()) requestKey.set(true)
+                dropped.incrementAndGet()
+                return
+            }
+        }
+        frames.addLast(frame)
+        catchingUp = frames.size >= 2
+        readable.signal()
+    }
+
+    fun poll(timeout: Long): Sample? = lock.withLock {
+        var left = TimeUnit.MILLISECONDS.toNanos(timeout)
+        while (frames.isEmpty() && left > 0) left = readable.awaitNanos(left)
+        val frame = frames.pollFirst() ?: return null
+        val ms = ((clock() - frame.queuedNs) / 1_000_000L).toInt()
+        peakMs.accumulateAndGet(ms) { a, b -> maxOf(a, b) }
+        catchingUp = frames.isNotEmpty()
+        writable.signal()
+        frame
+    }
 }
 
 internal class RetryCache {
@@ -286,8 +334,14 @@ internal class RetryCache {
     }
 }
 
-internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val modern: Boolean) :
-    Closeable {
+internal class Sender(
+    ip: String,
+    port: Int,
+    key: ByteArray,
+    source: Int,
+    val modern: Boolean,
+    private val reportFlow: Boolean = false,
+) : Closeable {
     private val address = InetSocketAddress(ip, port)
     private val socket =
         DatagramChannel.open().apply {
@@ -297,6 +351,8 @@ internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val mo
     private val crypto = Srtp(key, source)
     private val queue = SendQueue()
     private val pacer = Pacer()
+    private val sent = AtomicInteger()
+    private var sendingKey = false
     private val packet = ByteBuffer.allocateDirect(1600)
     private val retryPacket = ByteBuffer.allocateDirect(1600)
     @Volatile private var retries: RetryCache? = null
@@ -337,7 +393,7 @@ internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val mo
         val inner = if (cache == null) 0 else
             ((data[15].toInt() and 255) shl 8) or (data[16].toInt() and 255)
         val n = crypto.seal(data, count)
-        val wait = pacer.delay(System.nanoTime(), n, rate)
+        val wait = pacer.delay(System.nanoTime(), n, rate, sendingKey || queue.catchingUp)
         if (wait > 0) LockSupport.parkNanos(wait)
         cache?.keep(inner, data, n, System.nanoTime())
         packet.clear()
@@ -367,14 +423,23 @@ internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val mo
     private val writer =
         thread(name = "qingye-media") {
             try {
+                runCatching {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
+                }
                 var lastMetrics: IntArray? = null
                 while (!closing) {
                     val frame = queue.poll(600)
                     if (frame == null) packets.heartbeat()
-                    else packets.frame(frame.mode, frame.timeUs, frame.units, frame.key)
+                    else {
+                        sendingKey = frame.key
+                        packets.frame(frame.mode, frame.timeUs, frame.units, frame.key)
+                        sendingKey = false
+                        sent.incrementAndGet()
+                    }
                     val sample = metrics
                     if (sample != null && sample !== lastMetrics) {
                         repair?.telemetry(sample[0], sample[1], sample[2], sample[3])
+                        if (reportFlow) repair?.flow(sample[4], sample[5], sample[6], sample[7])
                         lastMetrics = sample
                     }
                 }
@@ -390,13 +455,22 @@ internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val mo
         failure?.let { throw it }
     }
 
-    fun needsKey() = queue.requestKey.getAndSet(false)
+    fun needsKey() = queue.requestKey.get()
 
     fun congested() = queue.congested.getAndSet(false)
 
-    fun telemetry(screen: Int, capture: Int, encoded: Int, rate: Int) {
+    fun resetWindow() {
+        sent.set(0)
+        queue.peakMs.set(0)
+    }
+
+    fun telemetry(screen: Int, capture: Int, encoded: Int, rate: Int, tier: Int, elapsedMs: Long) {
         this.rate = rate
-        metrics = intArrayOf(screen, capture, encoded, rate)
+        val fps = ((sent.getAndSet(0) * 1000L + elapsedMs / 2) / elapsedMs).toInt()
+        metrics =
+            intArrayOf(
+                screen, capture, encoded, rate, fps, tier, queue.peakMs.getAndSet(0), queue.dropped.get()
+            )
     }
 
     fun send(mode: VideoMode, timeUs: Long, units: List<Nal>, key: Boolean) {
