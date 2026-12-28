@@ -1,17 +1,18 @@
 [
   {
-    "tag_name": "cast-android-v1.1.7",
+    "tag_name": "cast-android-v1.1.8",
     "assets": [
       {
         "name": "QingyeCast.apk",
-        "label": "android-10007-95324f06149823e0e167f4017cdf02f14975652315379c54a479c8ea70048c75",
+        "label": "android-10008-55ae17eea5fafa8443480aff5a5561fd671fa9aaab1088a9d2a26e706c250c17",
         "size": 1501734
       }
     ],
     "changes": [
-      "下载时显示实时进度和文件大小",
-      "自动拦截同版和旧版安装包",
-      "取消安装后可继续，无需重新下载"
+      "快速滑动时优先保留高帧率",
+      "优化大帧发送，减少排队卡顿",
+      "缩短丢包后等待画面的时间",
+      "配合新版工作台查看发送帧率"
     ]
   }
 ]
