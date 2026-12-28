@@ -1,1 +1,17 @@
-[{"assets":[{"label":"android-10006-c92f1fa1a8c29e4fa404230139eaab47ea7603c7d92900b03378386d896afe33","name":"QingyeCast.apk","size":2383648}],"tag_name":"cast-android-v1.1.6"}]
+[
+  {
+    "tag_name": "cast-android-v1.1.7",
+    "assets": [
+      {
+        "name": "QingyeCast.apk",
+        "label": "android-10007-95324f06149823e0e167f4017cdf02f14975652315379c54a479c8ea70048c75",
+        "size": 1501734
+      }
+    ],
+    "changes": [
+      "下载时显示实时进度和文件大小",
+      "自动拦截同版和旧版安装包",
+      "取消安装后可继续，无需重新下载"
+    ]
+  }
+]
