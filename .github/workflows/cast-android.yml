@@ -67,7 +67,26 @@ jobs:
         run: |
           set -euo pipefail
           digest=$(cut -d ' ' -f 1 QingyeCast.apk.sha256)
-          gh release create "cast-android-v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "青野投屏 Android $VERSION" --latest=false \
-            --notes "安卓客户端，支持应用内检查更新。首次安装请下载 QingyeCast.apk。版本号 $CODE。" \
-            "QingyeCast.apk#android-$CODE-$digest" QingyeCast.apk.sha256
+          tag="cast-android-v$VERSION"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "青野投屏 Android $VERSION" --latest=false \
+              --notes "安卓客户端，支持应用内检查更新。首次安装请下载 QingyeCast.apk。版本号 $CODE。" \
+              "QingyeCast.apk#android-$CODE-$digest" QingyeCast.apk.sha256
+          fi
+          gh auth setup-git
+          channel="$RUNNER_TEMP/cast-updates"
+          git init -q -b cast-updates "$channel"
+          cd "$channel"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code --heads origin cast-updates >/dev/null; then
+            git pull --ff-only origin cast-updates
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,assets \
+            --jq '[{tag_name:.tagName,assets:[.assets[] | select(.name=="QingyeCast.apk") | {name,label,size}]}]' > latest.json
+          jq -e --arg code "$CODE" '.[0].assets[0].label | startswith("android-"+$code+"-")' latest.json
+          git add latest.json
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -m "Android $VERSION"
+          git push origin HEAD:refs/heads/cast-updates

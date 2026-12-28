@@ -136,9 +136,17 @@ internal class Updates(private val activity: Activity) {
     }
 
     fun check(): Release? {
-        val data = ByteArrayOutputStream()
-        read("https://api.github.com/repos/$REPO/releases?per_page=30", 2 * 1024 * 1024, data)
-        val latest = releases(data.toString("UTF-8")).maxByOrNull { it.code } ?: throw IOException()
+        // 独立的静态清单不占用局域网共享出口的 GitHub API 配额。
+        val latest = listOf(
+            "https://raw.githubusercontent.com/$REPO/cast-updates/latest.json",
+            "https://api.github.com/repos/$REPO/releases?per_page=30",
+        ).firstNotNullOfOrNull { endpoint ->
+            runCatching {
+                val data = ByteArrayOutputStream()
+                read(endpoint, 2 * 1024 * 1024, data)
+                releases(data.toString("UTF-8")).maxByOrNull { it.code }
+            }.getOrNull()
+        } ?: throw IOException()
         prefs
             .edit()
             .putLong("checked", System.currentTimeMillis())

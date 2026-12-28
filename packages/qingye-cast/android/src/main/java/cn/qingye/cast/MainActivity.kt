@@ -206,7 +206,10 @@ class MainActivity : Activity() {
                             { if (it == null) "当前已是最新版本" else "发现新版本 " + it.name },
                             { "暂时无法访问 GitHub，请检查网络后重试" },
                         )
-                if (!Status.active) render()
+                if (!Status.active) {
+                    render()
+                    if (manual) (content.parent as? ScrollView)?.smoothScrollTo(0, 0)
+                }
             }
         }
     }
