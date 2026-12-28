@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -24,12 +25,30 @@ private const val NOTICE = 4
 
 internal fun Activity.dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
-private val ink = Color.rgb(28, 35, 35)
-private val muted = Color.rgb(82, 95, 96)
-private val green = Color.rgb(12, 110, 79)
-
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
+    private val dark by lazy {
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+    private val ink
+        get() = if (dark) 0xfff4f6f5.toInt() else 0xff192625.toInt()
+
+    private val muted
+        get() = if (dark) 0xffb1bdbe.toInt() else 0xff556264.toInt()
+
+    private val green
+        get() = if (dark) 0xff6de2ba.toInt() else 0xff087253.toInt()
+
+    private val warning
+        get() = if (dark) 0xffffca8e.toInt() else 0xff97520f.toInt()
+
+    private val paper
+        get() = if (dark) 0xff222628.toInt() else Color.WHITE
+
+    private val soft
+        get() = if (dark) 0xff303638.toInt() else 0xffe8eeed.toInt()
+
     private val pairs by lazy { Pairs(this) }
     private val main = Handler(Looper.getMainLooper())
     private val scanNet = Executors.newSingleThreadExecutor()
@@ -50,6 +69,8 @@ class MainActivity : Activity() {
     private var pairing = false
     private var message = ""
     private var active = false
+    private var recovering = false
+    private var selected: String? = null
     private var lastSeen = ""
     private val prefs by lazy { getSharedPreferences("view", MODE_PRIVATE) }
     private var quality = Quality.AUTO
@@ -69,7 +90,7 @@ class MainActivity : Activity() {
         content =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(22), dp(22), dp(22), dp(25))
+                setPadding(dp(22), dp(10), dp(22), dp(25))
             }
         setContentView(
             ScrollView(this).apply {
@@ -83,7 +104,8 @@ class MainActivity : Activity() {
                     )
                     i
                 }
-                addView(content, FrameLayout.LayoutParams(-1, -2))
+                val width = if (resources.configuration.screenWidthDp > 520) dp(520) else -1
+                addView(content, FrameLayout.LayoutParams(width, -2, Gravity.CENTER_HORIZONTAL))
             }
         )
     }
@@ -137,7 +159,11 @@ class MainActivity : Activity() {
         object : Runnable {
             override fun run() {
                 if (!running) return
-                if (active != Status.active || (!active && lastSeen != Status.text)) {
+                if (
+                    active != Status.active ||
+                        recovering != Status.recovering ||
+                        (!active && lastSeen != Status.text)
+                ) {
                     if (!Status.active) message = Status.text
                     render()
                 } else if (active) updateText?.text = Status.text
@@ -259,171 +285,322 @@ class MainActivity : Activity() {
         addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(gap) })
     }
 
-    private fun panel() =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background =
-                GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor(Color.WHITE)
-                }
+    private fun rounded(color: Int, radius: Int = 16) =
+        GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setColor(color)
         }
 
-    private fun action(
-        title: String,
-        icon: Int,
-        primary: Boolean = false,
-        fn: () -> Unit,
-    ): TextView {
-        val color = if (primary) Color.WHITE else ink
-        return text(title, 16, color, true).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(54)
+    private fun group() =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(paper, 20)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+
+    private fun line() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+
+    private fun LinearLayout.expand(v: View) = addView(v, LinearLayout.LayoutParams(0, -2, 1f))
+
+    private fun symbol(icon: Int, color: Int) =
+        getDrawable(icon)?.mutate()?.apply { setTint(color) }
+
+    private fun iconButton(label: String, icon: Int, fn: () -> Unit) =
+        ImageButton(this).apply {
+            contentDescription = label
+            setImageDrawable(symbol(icon, ink))
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            background = RippleDrawable(ColorStateList.valueOf(0x33888888), null, rounded(ink, 24))
+            setOnClickListener { fn() }
+        }
+
+    private fun action(title: String, icon: Int, primary: Boolean = false, fn: () -> Unit): View {
+        val color = if (!primary) ink else if (dark) 0xff142120.toInt() else Color.WHITE
+        return line().apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(if (primary) 54 else 48)
             isFocusable = true
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            compoundDrawablePadding = dp(12)
-            setCompoundDrawablesWithIntrinsicBounds(
-                getDrawable(icon)?.mutate()?.apply { setTint(color) },
-                null,
-                null,
-                null,
-            )
+            contentDescription = title
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             background =
                 RippleDrawable(
-                    ColorStateList.valueOf(0x33888888),
-                    GradientDrawable().apply {
-                        setColor(if (primary) ink else Color.rgb(236, 240, 239))
-                        cornerRadius = dp(12).toFloat()
-                    },
+                    ColorStateList.valueOf(0x40888888),
+                    rounded(if (primary) ink else soft, 14),
                     null,
                 )
+            addView(
+                text(title, 16, color, true).apply {
+                    gravity = Gravity.CENTER
+                    compoundDrawablePadding = dp(9)
+                    setCompoundDrawablesWithIntrinsicBounds(symbol(icon, color), null, null, null)
+                }
+            )
             setOnClickListener { fn() }
         }
     }
 
+    private fun option(title: String, value: String, icon: Int, fn: () -> Unit) =
+        line().apply {
+            isFocusable = true
+            minimumHeight = dp(62)
+            setPadding(dp(16), dp(10), dp(12), dp(10))
+            background = RippleDrawable(ColorStateList.valueOf(0x24888888), rounded(paper), null)
+            addView(
+                text(title, 15, ink, true).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    compoundDrawablePadding = dp(10)
+                    setCompoundDrawablesWithIntrinsicBounds(symbol(icon, ink), null, null, null)
+                }
+            )
+            expand(
+                text(value, 14, muted).apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), 0, 0, 0)
+                    compoundDrawablePadding = dp(6)
+                    setCompoundDrawablesWithIntrinsicBounds(
+                        null,
+                        null,
+                        symbol(R.drawable.ic_next, muted),
+                        null,
+                    )
+                }
+            )
+            setOnClickListener { fn() }
+        }
+
+    private fun pickQuality() {
+        AlertDialog.Builder(this)
+            .setTitle("投屏画质")
+            .setSingleChoiceItems(
+                Quality.entries.map { it.label }.toTypedArray(),
+                quality.ordinal,
+            ) { d, i ->
+                quality = Quality.entries[i]
+                preferRefreshRate()
+                prefs.edit().putInt("quality", i).apply()
+                d.dismiss()
+                render()
+            }
+            .show()
+    }
+
+    private fun deviceOptions(host: Host) {
+        val dialog = AlertDialog.Builder(this).setTitle(host.name).create()
+        dialog.setView(
+            group().apply {
+                row(text("上次连接地址  " + host.ip, 14, muted), 0)
+                row(
+                    action("移除这台电脑", R.drawable.ic_unlink) {
+                        dialog.dismiss()
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("移除 " + host.name + "？")
+                            .setMessage("只移除这部手机上的记录。下次使用需要重新扫码。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("移除") { _, _ ->
+                                pairs.forget(host.id)
+                                selected = null
+                                message = ""
+                                render()
+                            }
+                            .show()
+                    },
+                    18,
+                )
+            }
+        )
+        dialog.show()
+    }
+
+    private fun scene(height: Int) =
+        ImageView(this).apply {
+            setImageResource(R.drawable.cast_scene)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            maxHeight = dp(height)
+        }
+
+    private fun deviceCard(saved: Host) =
+        group().apply {
+            val online = nearby[saved.id]
+            val host = saved.copy(ip = online?.ip ?: saved.ip)
+            row(
+                line().apply {
+                    expand(
+                        LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            row(text(host.name, 20, ink, true), 0)
+                            val state = if (online == null) "上次连接" else "在线"
+                            row(
+                                text(
+                                    state + "  ·  " + host.ip,
+                                    14,
+                                    if (online == null) muted else green,
+                                ),
+                                2,
+                            )
+                        }
+                    )
+                    addView(
+                        iconButton("管理 " + host.name, R.drawable.ic_more) { deviceOptions(host) }
+                    )
+                },
+                0,
+            )
+            row(action("开始投屏", R.drawable.ic_play, true) { start(host) }, 18)
+        }
+
     private fun render() {
         if (isDestroyed || isFinishing) return
         active = Status.active
+        recovering = Status.recovering
         lastSeen = Status.text
+        updateText = null
+        val linked = pairs.saved()
+        val compact = resources.configuration.screenHeightDp < 740
         content.removeAllViews()
         content.row(
-            text("青野投屏", 28, ink, true).apply {
-                setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_cast, 0, 0, 0)
-                compoundDrawablePadding = dp(12)
-                gravity = Gravity.CENTER_VERTICAL
+            line().apply {
+                addView(
+                    ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_cast) },
+                    LinearLayout.LayoutParams(dp(32), dp(32)),
+                )
+                expand(text("青野投屏", 21, ink, true).apply { setPadding(dp(10), 0, 0, 0) })
+                if (!active && linked.isNotEmpty())
+                    addView(iconButton("扫码添加电脑", R.drawable.ic_scan, ::scan))
+                minimumHeight = dp(50)
             },
-            6,
+            0,
+        )
+        val available = updates.available()
+        if (available != null && !active) {
+            content.row(
+                action(
+                    if (updateBusy) "正在处理更新…" else "更新至 " + available.name,
+                    R.drawable.ic_update,
+                ) {
+                    downloadUpdate(available)
+                }
+            )
+        }
+        if (updateNotice.isNotEmpty() && !active) content.row(text(updateNotice, 14, muted))
+        val empty = linked.isEmpty()
+        content.row(
+            scene(if (compact) 108 else if (empty || active) 176 else 148),
+            if (compact) 10 else 24,
         )
         if (active) {
             content.row(
-                panel().apply {
-                    row(text("正在共享屏幕", 14, green, true), 0)
-                    row(text(Status.device, 23, ink, true))
-                    updateText = text(Status.text, 14, muted)
-                    row(updateText!!)
+                text(if (recovering) "正在恢复连接" else "正在共享屏幕", 24, ink, true).apply {
+                    gravity = Gravity.CENTER
+                },
+                18,
+            )
+            content.row(
+                text(Status.device, 15, if (recovering) warning else green, true).apply {
+                    gravity = Gravity.CENTER
+                },
+                4,
+            )
+            content.row(
+                group().apply {
+                    updateText = text(Status.text, 15, muted).apply { gravity = Gravity.CENTER }
+                    row(updateText!!, 0)
                     row(
-                        action("停止投屏", R.drawable.ic_stop, true) {
+                        action(if (recovering) "取消重连" else "停止投屏", R.drawable.ic_stop, true) {
                             startService(
                                 Intent(this@MainActivity, ProjectionService::class.java)
                                     .setAction("cn.qingye.cast.STOP")
                             )
                         },
-                        22,
-                    )
-                },
-                28,
-            )
-            content.row(text("可以切换到要展示的应用。随时从通知栏或电脑端停止共享。", 14, muted))
-            return
-        }
-        if (message.isNotEmpty()) content.row(text(message, 15, green, true), 18)
-        val available = updates.available()
-        if (available != null)
-            content.row(
-                action("更新至 " + available.name, R.drawable.ic_update) { downloadUpdate(available) }
-            )
-        if (updateNotice.isNotEmpty()) content.row(text(updateNotice, 14, muted))
-        val linked = pairs.saved()
-        val unpaired = nearby.values.filter { h -> linked.none { it.id == h.id } }
-        content.row(text("我的电脑", 17, ink, true), 24)
-        if (linked.isEmpty()) {
-            content.row(
-                panel().apply {
-                    row(text("先在电脑打开青野投屏", 19, ink, true), 0)
-                    row(text("进入青野工具箱，打开「青野投屏」。两台设备连接同一局域网后，扫描电脑上的二维码。", 15, muted))
-                    row(
-                        action(if (pairing) "配对中…" else "扫码配对", R.drawable.ic_scan, true, ::scan),
                         20,
                     )
-                }
+                },
+                22,
+            )
+            val hint = if (recovering) "请保持 Wi-Fi 连接，恢复后将继续本次共享。" else "可以切换到其他应用，随时从通知栏结束共享。"
+            content.row(text(hint, 14, muted).apply { gravity = Gravity.CENTER }, 16)
+            return
+        }
+
+        if (message.isNotEmpty() && message != "投屏已结束") {
+            val problem =
+                (message == Status.text && Status.failed) ||
+                    message.contains("失败") ||
+                    message.contains("权限") ||
+                    message.contains("过期")
+            content.row(
+                text(message, 14, if (problem) warning else muted, true).apply {
+                    gravity = Gravity.CENTER
+                },
+                14,
             )
         }
-        for (saved in linked) {
-            val online = nearby[saved.id]
-            val host = saved.copy(ip = online?.ip ?: saved.ip)
+        if (empty) {
             content.row(
-                panel().apply {
-                    row(text(host.name, 21, ink, true), 0)
-                    row(
-                        text(
-                            (if (online == null) "上次地址" else "在线") + "  ·  " + host.ip,
-                            14,
-                            if (online == null) muted else green,
-                        ),
-                        6,
-                    )
-                    row(action("开始投屏", R.drawable.ic_play, true) { start(host) })
-                    row(
-                        action("移除电脑", R.drawable.ic_unlink) {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("移除 " + host.name + "？")
-                                .setMessage("移除后，这台手机需要重新扫码配对。")
-                                .setNegativeButton("取消", null)
-                                .setPositiveButton("移除") { _, _ ->
-                                    pairs.forget(host.id)
-                                    render()
-                                }
-                                .show()
-                        },
-                        8,
-                    )
-                }
+                text("连接你的电脑", 25, ink, true).apply { gravity = Gravity.CENTER },
+                if (compact) 12 else 18,
             )
+            content.row(
+                text("在同一局域网的电脑上打开「青野投屏」\n扫描窗口中的配对码", 15, muted).apply { gravity = Gravity.CENTER },
+                8,
+            )
+            content.row(
+                action(if (pairing) "正在配对…" else "扫码配对", R.drawable.ic_scan, true, ::scan),
+                if (compact) 16 else 24,
+            )
+        } else {
+            val host = linked.find { it.id == selected } ?: linked.first()
+            content.row(
+                line().apply {
+                    expand(text("我的电脑", 16, ink, true))
+                    if (linked.size > 1)
+                        addView(
+                            iconButton("切换电脑", R.drawable.ic_screen) {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("切换电脑")
+                                    .setSingleChoiceItems(
+                                        linked.map { it.name }.toTypedArray(),
+                                        linked.indexOf(host),
+                                    ) { d, i ->
+                                        selected = linked[i].id
+                                        message = ""
+                                        d.dismiss()
+                                        render()
+                                    }
+                                    .show()
+                            }
+                        )
+                },
+                if (compact) 12 else 20,
+            )
+            content.row(deviceCard(host), 9)
         }
-        if (linked.isNotEmpty())
-            content.row(
-                action(if (pairing) "配对中…" else "扫码添加电脑", R.drawable.ic_scan, false, ::scan)
-            )
-        content.row(text("投屏画质", 17, ink, true), 22)
-        content.row(
-            action(quality.label, R.drawable.ic_sliders) {
-                AlertDialog.Builder(this)
-                    .setTitle("画面长边与帧率上限")
-                    .setSingleChoiceItems(
-                        Quality.entries.map { it.label }.toTypedArray(),
-                        quality.ordinal,
-                    ) { d, i ->
-                        quality = Quality.entries[i]
-                        preferRefreshRate()
-                        prefs.edit().putInt("quality", i).apply()
-                        d.dismiss()
-                        render()
-                    }
-                    .show()
+        val mode = quality.label.substringBefore(" · ")
+        val detail = if (quality == Quality.AUTO) "自动" else mode + " · " + quality.fps + " FPS"
+        content.row(option("投屏画质", detail, R.drawable.ic_sliders, ::pickQuality), 16)
+        val hint =
+            when (quality) {
+                Quality.FAST -> "优先帧率，实际帧率取决于系统和应用。"
+                Quality.QHD,
+                Quality.UHD -> "保留屏幕原始比例，画质最高为手机原生分辨率。"
+                Quality.AUTO -> "按设备和网络调整画质，最高 120 FPS。"
+                else -> "仅共享画面，实际帧率取决于手机和网络。"
             }
-        )
-        content.row(text("2K 和 4K 按屏幕原始比例采集，不放大低分辨率画面。实际帧率受系统、游戏和编码能力影响。仅共享画面。", 13, muted))
-        content.row(text("附近的电脑", 17, ink, true), 22)
-        for (host in unpaired) content.row(
-            action(host.name + "   ·   扫码配对", R.drawable.ic_screen, false, ::scan)
-        )
-        if (unpaired.isEmpty()) content.row(text("正在自动查找。未发现新电脑时也可以直接扫码。", 14, muted))
+        content.row(text(hint, 13, muted).apply { setPadding(dp(5), 0, 0, 0) }, 7)
+        val unpaired = nearby.values.filter { h -> linked.none { it.id == h.id } }
+        if (empty || unpaired.isNotEmpty()) {
+            content.row(text("附近的电脑", 16, ink, true), if (compact) 14 else 23)
+            for (host in unpaired) content.row(
+                option(host.name, "扫码配对", R.drawable.ic_screen, ::scan),
+                8,
+            )
+            if (unpaired.isEmpty()) content.row(text("正在局域网中查找…", 14, muted), 7)
+        }
         content.row(
-            action("检查更新  ·  v" + updates.version, R.drawable.ic_update) { checkForUpdate(true) },
-            24,
+            option("检查更新", "v" + updates.version, R.drawable.ic_update) { checkForUpdate(true) },
+            if (compact) 14 else 22,
         )
-        content.row(text("打开应用时定期检查 GitHub 新版本，安装前会请你确认。", 13, muted))
     }
 
     private fun scan() {
@@ -498,12 +675,17 @@ class MainActivity : Activity() {
             pairing = true
             message = "正在验证电脑身份…"
             connector.execute {
-                val info =
-                    runCatching { "已配对 " + pairs.pair(raw, hosts).name }
-                        .getOrElse { it.message ?: "配对失败，请重新扫码" }
+                val result = runCatching { pairs.pair(raw, hosts) }
                 main.post {
                     pairing = false
-                    message = info
+                    message =
+                        result.fold(
+                            {
+                                selected = it.id
+                                "配对成功，可以开始投屏"
+                            },
+                            { it.message ?: "配对失败，请重新扫码" },
+                        )
                     render()
                 }
             }

@@ -167,8 +167,9 @@ internal class Link(val ip: String, pin: String) : Closeable {
         }
     }
 
-    fun request(op: String, token: String): JSONObject {
+    fun request(op: String, token: String, resume: String? = null): JSONObject {
         val req = JSONObject().put("op", op).put("token", token).put("phone", Build.MODEL.take(40))
+        if (op == "cast") req.put("media", 3).put("resume", resume)
         socket.outputStream.write((req.toString() + "\n").toByteArray())
         socket.outputStream.flush()
         val input = socket.inputStream
@@ -178,6 +179,7 @@ internal class Link(val ip: String, pin: String) : Closeable {
             check(b >= 0) { "连接被电脑关闭" }
             if (b == 10) {
                 val reply = JSONObject(data.toString("UTF-8"))
+                if (reply.optBoolean("retry")) throw java.io.IOException("等待上一条连接释放")
                 if (reply.has("error")) error(reply.getString("error"))
                 return reply
             }

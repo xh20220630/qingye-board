@@ -1,11 +1,16 @@
 package cn.qingye.cast
 
 import java.io.Closeable
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
+import java.io.IOException
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.DatagramChannel
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.LockSupport
+import kotlin.concurrent.thread
 
 internal class Srtp(key: ByteArray, source: Int) : Closeable {
     companion object {
@@ -190,17 +195,94 @@ internal class RepairPackets(private val ssrc: Int, private val emit: (ByteArray
     }
 }
 
+// 每次只放行一小批包，避免大帧瞬间填满无线队列。迟到后丢弃时间债，禁止补发式突发。
+internal class Pacer {
+    private var due = 0L
+    private var bytes = 0
+
+    fun delay(now: Long, size: Int, rate: Int): Long {
+        bytes += size
+        if (bytes < 10_000) return 0
+        val wait = (due - now).coerceIn(0L, 4_000_000L)
+        val wireRate = maxOf(20_000_000, rate + rate / 2)
+        due = now + wait + bytes * 8_000_000_000L / wireRate
+        bytes = 0
+        return wait
+    }
+}
+
+internal data class Sample(
+    val mode: VideoMode,
+    val timeUs: Long,
+    val units: List<Nal>,
+    val key: Boolean,
+)
+
+internal class SendQueue {
+    private val frames = ArrayBlockingQueue<Sample>(3)
+    private var resync = false
+    val congested = AtomicBoolean()
+    val requestKey = AtomicBoolean()
+
+    // 单生产者。发生溢出时不发送缺少参考帧的 P 帧，等下一个独立帧再恢复。
+    fun offer(frame: Sample) {
+        if (frame.key) {
+            if (resync || frames.remainingCapacity() == 0) frames.clear()
+            resync = false
+            requestKey.set(false)
+        } else if (resync) {
+            requestKey.set(true)
+            return
+        }
+        if (!frames.offer(frame)) {
+            resync = true
+            requestKey.set(true)
+            congested.set(true)
+        }
+    }
+
+    fun poll(timeout: Long) = frames.poll(timeout, TimeUnit.MILLISECONDS)
+}
+
 internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val modern: Boolean) :
     Closeable {
+    private val address = InetSocketAddress(ip, port)
+    private val socket =
+        DatagramChannel.open().apply {
+            configureBlocking(false)
+            socket().sendBufferSize = 256 * 1024
+        }
     private val crypto = Srtp(key, source)
-    private val socket = DatagramSocket()
-    private val datagram = DatagramPacket(ByteArray(0), 0, InetAddress.getByName(ip), port)
-    private var lastSend = 0L
+    private val queue = SendQueue()
+    private val pacer = Pacer()
+    private val packet = ByteBuffer.allocateDirect(1600)
+    @Volatile private var rate = 0
+    @Volatile private var failure: Exception? = null
+    @Volatile private var metrics: IntArray? = null
+    @Volatile private var closing = false
+    private var failedAt = 0L
 
     private fun transmit(data: ByteArray, count: Int) {
+        if (closing) throw InterruptedException()
         val n = crypto.seal(data, count)
-        datagram.setData(data, 0, n)
-        socket.send(datagram)
+        val wait = pacer.delay(System.nanoTime(), n, rate)
+        if (wait > 0) LockSupport.parkNanos(wait)
+        packet.clear()
+        packet.put(data, 0, n)
+        packet.flip()
+        try {
+            if (socket.send(packet, address) == n) {
+                failedAt = 0
+                return
+            }
+        } catch (_: IOException) {
+            if (closing) return
+        }
+        // 单包发送失败留给校验包修复，持续失败时交给会话层恢复。
+        queue.congested.set(true)
+        val now = System.nanoTime()
+        if (failedAt == 0L) failedAt = now
+        if (now - failedAt >= 1_000_000_000L) throw IOException("无线网络暂时无法发送视频")
     }
 
     private val repair = if (modern) RepairPackets(source, ::transmit) else null
@@ -209,28 +291,49 @@ internal class Sender(ip: String, port: Int, key: ByteArray, source: Int, val mo
             if (repair != null) repair.add(data, count) else transmit(data, count)
         }
 
-    init {
-        socket.sendBufferSize = 1024 * 1024
-    }
-
-    fun keepAlive() {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastSend > 800) {
-            packets.heartbeat()
-            lastSend = now
+    private val writer =
+        thread(name = "qingye-media") {
+            try {
+                var lastMetrics: IntArray? = null
+                while (!closing) {
+                    val frame = queue.poll(600)
+                    if (frame == null) packets.heartbeat()
+                    else packets.frame(frame.mode, frame.timeUs, frame.units, frame.key)
+                    val sample = metrics
+                    if (sample != null && sample !== lastMetrics) {
+                        repair?.telemetry(sample[0], sample[1], sample[2], sample[3])
+                        lastMetrics = sample
+                    }
+                }
+            } catch (e: Exception) {
+                if (!closing) failure = e
+            } finally {
+                crypto.close()
+                socket.close()
+            }
         }
+
+    fun check() {
+        failure?.let { throw it }
     }
 
-    fun telemetry(screen: Int, capture: Int, encoded: Int, rate: Int) =
-        repair?.telemetry(screen, capture, encoded, rate)
+    fun needsKey() = queue.requestKey.getAndSet(false)
+
+    fun congested() = queue.congested.getAndSet(false)
+
+    fun telemetry(screen: Int, capture: Int, encoded: Int, rate: Int) {
+        this.rate = rate
+        metrics = intArrayOf(screen, capture, encoded, rate)
+    }
 
     fun send(mode: VideoMode, timeUs: Long, units: List<Nal>, key: Boolean) {
-        packets.frame(mode, timeUs, units, key)
-        lastSend = android.os.SystemClock.elapsedRealtime()
+        if (rate == 0) rate = mode.rate
+        queue.offer(Sample(mode, timeUs, units, key))
     }
 
     override fun close() {
-        socket.close()
-        crypto.close()
+        closing = true
+        writer.interrupt()
+        writer.join(400)
     }
 }

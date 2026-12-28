@@ -1,0 +1,11 @@
+<resources>
+    <style name="CastBase" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#16191B</item>
+        <item name="android:statusBarColor">#16191B</item>
+        <item name="android:navigationBarColor">#16191B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#6DE2BA</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <style name="CastTheme" parent="CastBase"/>
+</resources>

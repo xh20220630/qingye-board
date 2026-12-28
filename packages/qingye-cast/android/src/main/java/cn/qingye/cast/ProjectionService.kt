@@ -10,15 +10,16 @@ import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.util.DisplayMetrics
 import android.view.Display
-import java.io.DataInputStream
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 internal object Status {
     @Volatile var active = false
     @Volatile var text = ""
     @Volatile var device = ""
+    @Volatile var recovering = false
+    @Volatile var failed = false
 }
 
 private const val STOP = "cn.qingye.cast.STOP"
@@ -30,7 +31,9 @@ class ProjectionService : Service() {
     private val stopping = AtomicBoolean(false)
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var size = 0L
-    @Volatile private var current: Link? = null
+    private var display: VirtualDisplay? = null
+    private val controlRate = RateControl()
+    private var previousRate: Int? = null
     private var worker: Thread? = null
 
     override fun onBind(intent: Intent?) = null
@@ -54,6 +57,8 @@ class ProjectionService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        Status.failed = false
+        Status.recovering = false
         Status.device = host.name
         Status.text = "正在连接 " + host.name
         Status.active = true
@@ -123,21 +128,7 @@ class ProjectionService : Service() {
                     var result = "投屏已结束"
                     try {
                         Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-                        Link(ip, id).use { link ->
-                            current = link
-                            if (!stopping.get()) {
-                                val config = link.request("cast", Pairs(this).token(id))
-                                Pairs(this).recent(host)
-                                Sender(
-                                        ip,
-                                        config.getInt("port"),
-                                        config.getString("key").unhex(),
-                                        config.getLong("ssrc").toInt(),
-                                        config.optInt("media", 1) >= 2,
-                                    )
-                                    .use { stream(projection, link, it, quality) }
-                            }
-                        }
+                        share(projection, host, quality)
                     } catch (e: Exception) {
                         if (!stopping.get())
                             result =
@@ -148,7 +139,8 @@ class ProjectionService : Service() {
                                     else -> "投屏中断 · " + (e.message ?: "请重新连接")
                                 }
                     } finally {
-                        current = null
+                        runCatching { display?.release() }
+                        display = null
                         stopping.set(true)
                         runCatching { projection.stop() }
                         finish(result)
@@ -162,6 +154,8 @@ class ProjectionService : Service() {
 
     private fun finish(message: String) {
         handler.post {
+            Status.failed = message != "投屏已结束"
+            Status.recovering = false
             Status.text = message
             Status.active = false
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -171,7 +165,6 @@ class ProjectionService : Service() {
 
     private fun stopCapture() {
         stopping.set(true)
-        current?.close()
         if (worker == null) stopSelf()
     }
 
@@ -180,54 +173,91 @@ class ProjectionService : Service() {
         super.onDestroy()
     }
 
-    private fun stream(projection: MediaProjection, link: Link, sender: Sender, quality: Quality) {
-        val loss = AtomicInteger(-1)
-        val force = AtomicBoolean(false)
-        val slow = AtomicBoolean(false)
-        val closed = AtomicBoolean(false)
-        val control =
-            thread(name = "qingye-feedback") {
-                try {
-                    val input = DataInputStream(link.socket.inputStream)
-                    val message = ByteArray(512)
-                    while (!stopping.get()) {
-                        val length = input.readUnsignedShort()
-                        if (length !in 8..message.size) break
-                        input.readFully(message, 0, length)
-                        when (message[1].toInt() and 255) {
-                            201 -> if (length >= 32) loss.set(message[12].toInt() and 255)
-                            206 -> force.set(true)
-                            204 -> slow.set(true)
-                        }
+    private fun share(projection: MediaProjection, host: Host, quality: Quality) {
+        val pairs = Pairs(this)
+        val token = pairs.token(host.id)
+        var ticket: String? = null
+        var deadline = 0L
+        var attempts = 0
+        while (!stopping.get()) {
+            var connectedAt = 0L
+            try {
+                Link(host.ip, host.id).use { link ->
+                    if (stopping.get()) return
+                    val cfg = link.request("cast", token, ticket)
+                    if (stopping.get()) return
+                    val resumable = cfg.optInt("media", 1) >= 3
+                    ticket = if (resumable) cfg.getString("resume") else null
+                    pairs.recent(host)
+                    Control(link.socket).use { control ->
+                        connectedAt = SystemClock.elapsedRealtime()
+                        Status.recovering = false
+                        Status.text = "正在准备画面"
+                        Sender(
+                                host.ip,
+                                cfg.getInt("port"),
+                                cfg.getString("key").unhex(),
+                                cfg.getLong("ssrc").toInt(),
+                                cfg.optInt("media", 1) >= 2,
+                            )
+                            .use { sender ->
+                                try {
+                                    stream(projection, control, sender, quality)
+                                } catch (e: IOException) {
+                                    control.closed.set(true)
+                                    throw e
+                                }
+                            }
+                        if (stopping.get() || control.stopped) return
+                        if (!resumable) error("连接已断开，请在手机上重新开始投屏")
+                        throw IOException("控制连接已断开")
                     }
-                } catch (_: java.io.IOException) {} finally {
-                    closed.set(true)
                 }
+            } catch (e: IOException) {
+                if (stopping.get()) return
+                if (
+                    ticket == null ||
+                        e is javax.net.ssl.SSLHandshakeException ||
+                        e is javax.net.ssl.SSLPeerUnverifiedException
+                )
+                    throw e
+                val now = SystemClock.elapsedRealtime()
+                if (deadline == 0L || (connectedAt > 0 && now - connectedAt >= 3000)) {
+                    deadline = now + 11_000
+                    attempts = 0
+                }
+                if (now >= deadline) error("未能恢复连接，请检查 Wi-Fi 后重新开始投屏")
+                Status.recovering = true
+                Status.text = "正在重新连接 · 第 " + (++attempts) + " 次尝试"
+                val wait = minOf(1000L, 250L * attempts, deadline - now)
+                val end = now + wait
+                while (!stopping.get() && SystemClock.elapsedRealtime() < end) Thread.sleep(50)
+                if (SystemClock.elapsedRealtime() >= deadline) error("未能恢复连接，请检查 Wi-Fi 后重新开始投屏")
             }
-        val out = link.socket.outputStream
+        }
+    }
+
+    private fun stream(
+        projection: MediaProjection,
+        control: Control,
+        sender: Sender,
+        quality: Quality,
+    ) {
         val screen =
             getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
                 ?: error("无法获取当前屏幕")
         val metrics = DisplayMetrics()
-        var display: VirtualDisplay? = null
         var encoder: Encoder? = null
         var lastSize = 0L
         var nextCheck = 0L
-        var heartbeat = 0L
         var measured = SystemClock.elapsedRealtime()
         var frames = 0
-        val controlRate = RateControl()
         var appliedTier = -1
         val power = getSystemService(PowerManager::class.java)
         try {
-            while (!stopping.get() && !closed.get()) {
+            while (!stopping.get() && !control.closed.get()) {
                 val now = SystemClock.elapsedRealtime()
-                if (now - heartbeat >= 100) {
-                    out.write(1)
-                    out.flush()
-                    heartbeat = now
-                }
-                sender.keepAlive()
+                sender.check()
                 if (now >= nextCheck) {
                     nextCheck = now + 350
                     screen.getRealMetrics(metrics)
@@ -243,7 +273,7 @@ class ProjectionService : Service() {
                         val w = (raw ushr 32).toInt()
                         val h = raw.toInt()
                         // 降档或旋转时保留已探明的可用码率，避免编码器重建后立即冲回上限。
-                        val previousRate = encoder?.rate
+                        previousRate = encoder?.rate ?: previousRate
                         // Android 14 的一次授权只能创建一个 VirtualDisplay，旋转时只替换编码表面。
                         display?.surface = null
                         encoder?.close()
@@ -253,7 +283,8 @@ class ProjectionService : Service() {
                         encoder = opened
                         previousRate?.let(opened::bitrate)
                         val m = opened.mode
-                        if (display == null) {
+                        val existing = display
+                        if (existing == null) {
                             display =
                                 projection.createVirtualDisplay(
                                     "青野投屏",
@@ -266,8 +297,8 @@ class ProjectionService : Service() {
                                     handler,
                                 ) ?: error("屏幕共享已结束")
                         } else {
-                            display.resize(m.width, m.height, metrics.densityDpi)
-                            display.surface = opened.surface
+                            existing.resize(m.width, m.height, metrics.densityDpi)
+                            existing.surface = opened.surface
                         }
                         lastSize = raw
                         opened.keyframe()
@@ -277,9 +308,10 @@ class ProjectionService : Service() {
                     }
                 }
                 val enc = encoder ?: continue
-                if (force.getAndSet(false)) enc.keyframe()
-                val ratio = loss.getAndSet(-1)
-                val overloaded = slow.getAndSet(false)
+                val requested = control.force.getAndSet(false)
+                if (sender.needsKey() || requested) enc.keyframe()
+                val ratio = control.loss.getAndSet(-1)
+                val overloaded = control.slow.getAndSet(false) || sender.congested()
                 if (ratio >= 0 || overloaded)
                     enc.bitrate(controlRate.update(now, ratio, overloaded, enc.rate, enc.mode.rate))
                 if (enc.step(sender)) frames++
@@ -305,14 +337,9 @@ class ProjectionService : Service() {
                 }
             }
         } finally {
-            runCatching {
-                out.write(0)
-                out.flush()
-            }
-            link.close()
-            runCatching { display?.release() }
+            previousRate = encoder?.rate ?: previousRate
+            runCatching { display?.surface = null }
             encoder?.close()
-            control.join(500)
         }
     }
 }

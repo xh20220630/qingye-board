@@ -93,6 +93,7 @@ internal class RateControl {
     private var lastChange = -30000L
     private var lastSample = -500L
     private var lastRate = -2000L
+    private var pressure = false
     var hot = false
         private set
 
@@ -109,18 +110,17 @@ internal class RateControl {
     }
 
     fun update(now: Long, fraction: Int, overloaded: Boolean, current: Int, target: Int): Int {
-        if (now - lastSample < 400 || (fraction < 0 && !overloaded)) return current
+        // 拥塞通知和接收报告可能相隔几毫秒，保留本周期出现过的背压。
+        pressure = pressure || overloaded
+        if (now - lastSample < 400 || (fraction < 0 && !pressure)) return current
         lastSample = now
+        val slow = pressure
+        pressure = false
         val floor = min(target, max(4_000_000, target * 2 / 5))
-        if (fraction >= 3 || overloaded) {
+        if (fraction >= 3 || slow) {
             good = 0
             bad = (bad + if (fraction >= 10) 2 else 1).coerceAtMost(16)
-            if (
-                bad >= 9 &&
-                    tier < 4 &&
-                    now - lastChange >= 10000 &&
-                    (current <= floor || overloaded)
-            )
+            if (bad >= 9 && tier < 4 && now - lastChange >= 10000 && (current <= floor || slow))
                 change(tier + 1, now)
             if (bad >= 2 && now - lastRate >= 1200) {
                 lastRate = now
