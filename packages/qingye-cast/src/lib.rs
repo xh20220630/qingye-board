@@ -19,7 +19,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed},
     },
     thread,
     time::{Duration, Instant},
@@ -102,6 +102,16 @@ pub enum Phase {
     Reconnecting,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Scale {
+    Standard,
+    #[default]
+    Automatic,
+    Qhd,
+    Uhd,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
     pub phase: Phase,
@@ -122,10 +132,21 @@ pub struct Snapshot {
     pub target_mbps: u32,
     pub repaired: u32,
     pub enhanced: bool,
+    pub render_size: [u32; 2],
+    pub display_size: [u32; 2],
+    pub retries: u32,
     pub mbps: f32,
     pub lost: u32,
     pub notice: String,
     pub error: bool,
+}
+
+impl Snapshot {
+    fn output(&mut self, [rw, rh, dw, dh]: [u32; 4]) {
+        self.render_size = [rw, rh];
+        self.display_size = [dw, dh];
+        self.enhanced = rw > 0;
+    }
 }
 
 struct Session {
@@ -265,7 +286,7 @@ struct Shared {
     store: Store,
     quit: AtomicBool,
     pending: AtomicUsize,
-    sharpen: AtomicBool,
+    options: AtomicU32,
     hwnd: isize,
 }
 pub struct Receiver(Arc<Shared>);
@@ -333,7 +354,7 @@ impl Receiver {
             tls: Arc::new(tls),
             quit: AtomicBool::new(false),
             pending: AtomicUsize::new(0),
-            sharpen: AtomicBool::new(true),
+            options: AtomicU32::new(Scale::Automatic as u32),
             hwnd,
         });
         let server = shared.clone();
@@ -378,7 +399,19 @@ impl Receiver {
         Ok(Self(shared))
     }
     pub fn set_enhancement(&self, on: bool) {
-        self.0.sharpen.store(on, Relaxed);
+        self.set_output(
+            if on {
+                Scale::Automatic
+            } else {
+                Scale::Standard
+            },
+            false,
+        );
+    }
+    pub fn set_output(&self, scale: Scale, center: bool) {
+        self.0
+            .options
+            .store(scale as u32 | ((center as u32) << 2), Relaxed);
     }
     pub fn snapshot(&self) -> Snapshot {
         let state = self.0.state.lock().unwrap();
@@ -520,10 +553,10 @@ impl Shared {
                     return reply(&mut tls, json!({"error":e.to_string(),"retry":retry}));
                 }
             };
-            state.view.enhanced = self.sharpen.load(Relaxed);
             (stop, state.active.as_ref().and_then(|s| s.ticket.clone()))
         };
-        let result = media::receive(self, &mut tls, peer.ip(), stop, ticket);
+        let nack = ticket.is_some() && value["nack"] == true;
+        let result = media::receive(self, &mut tls, peer.ip(), stop, ticket, nack);
         self.state.lock().unwrap().finish(result);
         Ok(())
     }
@@ -572,7 +605,7 @@ mod tests {
             writeln!(
                 link,
                 "{}",
-                json!({"op":"cast","token":token,"media":3,"resume":resume})
+                json!({"op":"cast","token":token,"media":3,"resume":resume,"nack":true})
             )?;
             link.flush()?;
             let mut line = String::new();
@@ -592,9 +625,17 @@ mod tests {
         wait(Phase::Reconnecting);
         let (mut link, next) = connect(Some(ticket))?;
         assert_eq!(next["media"], 3);
+        assert_eq!(next["nack"], true);
         assert_ne!(first["key"], next["key"]);
         link.write_all(&[1])?;
         link.flush()?;
+        media::check_loopback_retry(&mut link, &next)?;
+        let start = Instant::now();
+        while !server.snapshot().sampled && start.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(server.snapshot().retries, 2);
+        assert_eq!(server.snapshot().lost, 0);
         server.disconnect();
         let mut bye = false;
         while !bye {

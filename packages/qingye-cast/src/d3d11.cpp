@@ -16,7 +16,7 @@
 using Microsoft::WRL::ComPtr;
 #define CHECK(call) do { const HRESULT hr_ = (call); if (FAILED(hr_)) return hr_; } while (false)
 
-#include "scale.h"
+#include <qingye/upscale.h>
 
 namespace {
 struct Player {
@@ -27,23 +27,26 @@ struct Player {
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IMFDXGIDeviceManager> manager;
     ComPtr<IMFTransform> decoder;
+    ComPtr<IMFSample> lastFrame;
     ComPtr<ID3D11VideoContext> video;
     ComPtr<ID3D11VideoDevice> videoDevice;
     ComPtr<ID3D11VideoProcessorEnumerator> formats;
     ComPtr<ID3D11VideoProcessor> processor;
     ComPtr<IDXGISwapChain2> chain;
     ComPtr<ID3D11VideoProcessorOutputView> output;
-    Scaler scaler;
-    bool ready = false, sharpen = true, enhanced = false;
+    qingye::Upscaler scaler;
+    qingye::Plan layout{};
+    bool ready = false, enhanced = false;
+    unsigned options = 1, applied = 0;
     UINT backWidth = 0, backHeight = 0;
 
     explicit Player(HWND hwnd) : window(hwnd) {}
 
     void releaseFormat() {
+        lastFrame.Reset();
         if (decoder) decoder->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
         decoder.Reset();
-        scaler.target.Reset();
-        scaler.source.Reset();
+        scaler.unbind();
         scaler.native.Reset();
         output.Reset();
         processor.Reset();
@@ -53,7 +56,7 @@ struct Player {
     ~Player() {
         releaseFormat();
         chain.Reset();
-        scaler = Scaler{};
+        scaler = qingye::Upscaler{};
         video.Reset();
         videoDevice.Reset();
         manager.Reset();
@@ -107,12 +110,12 @@ struct Player {
         width = w;
         height = h;
         CHECK(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&decoder)));
-        ComPtr<ICodecAPI> options;
-        CHECK(decoder.As(&options));
+        ComPtr<ICodecAPI> codec;
+        CHECK(decoder.As(&codec));
         VARIANT low{};
         low.vt = VT_UI4;
         low.ulVal = 1;
-        CHECK(options->SetValue(&CODECAPI_AVLowLatencyMode, &low));
+        CHECK(codec->SetValue(&CODECAPI_AVLowLatencyMode, &low));
         CHECK(decoder->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)manager.Get()));
         ComPtr<IMFMediaType> type;
         CHECK(MFCreateMediaType(&type));
@@ -153,7 +156,7 @@ struct Player {
     HRESULT resize(UINT w, UINT h) {
         constexpr UINT flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         output.Reset();
-        scaler.target.Reset();
+        scaler.unbind();
         if (chain) {
             if (w != backWidth || h != backHeight)
                 CHECK(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, flags));
@@ -183,40 +186,61 @@ struct Player {
         CHECK(chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
         D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
         view.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-        double scale = std::min(double(w) / width, double(h) / height);
-        LONG x = LONG((w - scale * width) * .5), y = LONG((h - scale * height) * .5);
-        RECT dest{x, y, LONG(w) - x, LONG(h) - y};
+        const auto mode = static_cast<qingye::Mode>(options & 3);
+        const bool center = (options & 4) != 0;
+        layout = qingye::plan(width,height,w,h,qingye::Mode::Standard,center);
+        auto box = layout.viewport;
+        RECT dest{box.x, box.y, box.x+box.w, box.y+box.h};
+        RECT source{0, 0, LONG(width), LONG(height)};
         enhanced = false;
-        if (ready && sharpen) {
-            HRESULT hr = scaler.prepare(device.Get(), context.Get(), buffer.Get(), width, height, dest);
+        if (ready && mode != qingye::Mode::Standard) {
+            HRESULT hr = scaler.prepare(device.Get(),buffer.Get(),width,height,mode,center);
             if (SUCCEEDED(hr)) hr = videoDevice->CreateVideoProcessorOutputView(
                 scaler.native.Get(), formats.Get(), &view, &output);
             if (SUCCEEDED(hr)) {
                 enhanced = true;
+                layout = scaler.layout;
                 dest = {0, 0, LONG(width), LONG(height)};
             } else {
-                ready = false;
-                scaler.target.Reset();
+                scaler.unbind();
+                scaler.native.Reset();
             }
         }
-        if (!enhanced)
+        if (!enhanced) {
+            auto crop=layout.crop;
+            source={crop.x,crop.y,crop.x+crop.w,crop.y+crop.h};
             CHECK(videoDevice->CreateVideoProcessorOutputView(buffer.Get(), formats.Get(), &view, &output));
+        }
+        video->VideoProcessorSetStreamSourceRect(processor.Get(), 0, TRUE, &source);
         video->VideoProcessorSetStreamDestRect(processor.Get(), 0, TRUE, &dest);
+        applied=options;
         backWidth = w;
         backHeight = h;
         return S_OK;
     }
 
-    HRESULT present(IMFSample* sample) {
+    HRESULT present(bool onlyChanged = false) {
+        if (!lastFrame) return S_FALSE;
         RECT area{};
         if (!GetClientRect(window, &area)) return E_HANDLE;
         if (!area.right || !area.bottom) return S_FALSE;
-        if (!output || enhanced != (sharpen && ready) || UINT(area.right) != backWidth || UINT(area.bottom) != backHeight)
+        if ((options & 3) == unsigned(qingye::Mode::Automatic)) {
+            MONITORINFO display{};
+            display.cbSize = sizeof(display);
+            if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &display)) {
+                const auto& r = display.rcMonitor;
+                options = (options & ~3u) | unsigned(qingye::displayMode(r.right - r.left, r.bottom - r.top));
+            }
+        }
+        if (!output || applied != options || UINT(area.right) != backWidth || UINT(area.bottom) != backHeight) {
             CHECK(resize(area.right, area.bottom));
+        } else if (onlyChanged) {
+            return S_FALSE;
+        }
         ComPtr<IMFMediaBuffer> buffer;
         ComPtr<IMFDXGIBuffer> image;
         ComPtr<ID3D11Texture2D> texture;
-        CHECK(sample->GetBufferByIndex(0, &buffer));
+        CHECK(lastFrame->GetBufferByIndex(0, &buffer));
         CHECK(buffer.As(&image));
         CHECK(image->GetResource(IID_PPV_ARGS(&texture)));
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in{};
@@ -265,7 +289,9 @@ struct Player {
             if (!current) return E_UNEXPECTED;
             latest = current;
         }
-        return show && latest ? present(latest.Get()) : S_FALSE;
+        if (!show || !latest) return S_FALSE;
+        lastFrame = std::move(latest);
+        return present();
     }
 };
 }
@@ -282,11 +308,16 @@ extern "C" HRESULT cast_configure(void* ptr, UINT w, UINT h, UINT fps) {
     return static_cast<Player*>(ptr)->configure(w, h, fps);
 }
 
-extern "C" HRESULT cast_frame(void* ptr, const BYTE* data, DWORD len, LONGLONG time, LONGLONG duration, int show, int sharpen, int* enhanced) {
+extern "C" HRESULT cast_frame(void* ptr, const BYTE* data, DWORD len, LONGLONG time, LONGLONG duration,
+                              int show, unsigned options, UINT* sizes) {
     Player* p = static_cast<Player*>(ptr);
-    p->sharpen = sharpen != 0;
-    HRESULT result = p->push(data, len, time, duration, show != 0);
-    *enhanced = p->enhanced ? 1 : 0;
+    p->options = options;
+    // 静止时复用最后一张解码纹理响应缩放或全屏变化，不重复计入投屏帧率。
+    HRESULT result = data ? p->push(data, len, time, duration, show != 0) : p->present(true);
+    sizes[0] = p->enhanced ? p->layout.render.w : 0;
+    sizes[1] = p->enhanced ? p->layout.render.h : 0;
+    sizes[2] = p->layout.viewport.w;
+    sizes[3] = p->layout.viewport.h;
     return result;
 }
 

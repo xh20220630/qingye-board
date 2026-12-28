@@ -1,8 +1,9 @@
 fn main() {
     println!("cargo:rerun-if-changed=src/d3d11.cpp");
-    println!("cargo:rerun-if-changed=src/scale.h");
+    println!("cargo:rerun-if-changed=../qingye-upscale/include/qingye");
     cc::Build::new()
         .cpp(true)
+        .include("../qingye-upscale/include")
         .flag_if_supported("/utf-8")
         .flag_if_supported("/std:c++17")
         .flag_if_supported("/EHsc")

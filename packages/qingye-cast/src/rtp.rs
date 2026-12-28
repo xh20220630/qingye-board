@@ -19,8 +19,9 @@ pub struct Frame {
 #[derive(Default)]
 pub struct Stream {
     next: u64,
-    pending: BTreeMap<u64, Vec<u8>>,
-    waiting: Option<Instant>,
+    pending: BTreeMap<u64, (Instant, Vec<u8>)>,
+    pub retries: bool,
+    requested: Option<u64>,
     pub lost: u32,
     pub need_key: bool,
     format: Option<Format>,
@@ -64,23 +65,45 @@ impl Stream {
         else {
             return false;
         };
-        slot.insert(packet.to_vec());
+        slot.insert((Instant::now(), packet.to_vec()));
         true
     }
+
+    pub fn missing(&mut self, now: Instant) -> Option<(u16, u16)> {
+        let (&head, (arrived, _)) = self.pending.first_key_value()?;
+        if !self.retries
+            || head <= self.next
+            || self.requested.is_some_and(|n| self.next <= n)
+            || now.saturating_duration_since(*arrived) < Duration::from_millis(2)
+        {
+            return None;
+        }
+        let last = (*self.pending.last_key_value()?.0).min(self.next + 17);
+        let mut mask = 0;
+        for seq in self.next + 1..last {
+            if !self.pending.contains_key(&seq) {
+                mask |= 1 << (seq - self.next - 1);
+            }
+        }
+        self.requested = Some(last - 1);
+        Some((self.next as u16, mask))
+    }
+
     pub fn drain(&mut self, now: Instant, mut submit: impl FnMut(Frame) -> bool) {
-        while let Some((&seq, _)) = self.pending.first_key_value() {
+        while let Some((&seq, (arrived, _))) = self.pending.first_key_value() {
             if seq != self.next {
-                let since = *self.waiting.get_or_insert(now);
-                if self.pending.len() < 256 && now.duration_since(since) < Duration::from_millis(10)
+                // 以包原始到达时间计时，连续多个缺口不重复叠加等待。
+                let limit = if self.retries { 22 } else { 10 };
+                if self.pending.len() < 256
+                    && now.saturating_duration_since(*arrived) < Duration::from_millis(limit)
                 {
                     break;
                 }
                 self.lost = self.lost.saturating_add((seq - self.next) as u32);
                 self.resync();
             }
-            self.waiting = None;
             self.next = seq + 1;
-            let (_, packet) = self.pending.pop_first().unwrap();
+            let (_, (_, packet)) = self.pending.pop_first().unwrap();
             if let Some(frame) = self.assemble(&packet)
                 && !submit(frame)
             {
@@ -185,6 +208,31 @@ mod tests {
         p.extend(payload);
         p
     }
+    #[test]
+    fn nack_is_bounded_and_recovers_before_deadline() {
+        let mut s = Stream::new();
+        s.retries = true;
+        s.next = 65534;
+        s.packet(&packet(0, 98, &[1]));
+        s.packet(&packet(2, 98, &[1]));
+        let now = s.pending.first_key_value().unwrap().1.0;
+        assert!(s.missing(now).is_none());
+        assert_eq!(s.missing(now + Duration::from_millis(3)), Some((65534, 5)));
+        assert!(s.missing(now + Duration::from_millis(4)).is_none());
+        for n in [65535, 1, 65534] {
+            s.packet(&packet(n, 98, &[1]));
+        }
+        s.drain(now + Duration::from_millis(16), |_| panic!());
+        assert_eq!(s.lost, 0);
+        assert_eq!(s.next, 65539);
+        for n in [4, 6, 8] {
+            s.packet(&packet(n, 98, &[1]));
+        }
+        s.drain(Instant::now() + Duration::from_millis(23), |_| panic!());
+        assert_eq!(s.lost, 3);
+        assert!(s.need_key);
+    }
+
     #[test]
     fn reorder_rollover_and_recover_only_at_idr() {
         let mut s = Stream::new();

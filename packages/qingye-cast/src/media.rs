@@ -24,7 +24,6 @@ struct Stats {
     shown: AtomicU32,
     received: AtomicU32,
     repaired: AtomicU32,
-    enhanced: AtomicBool,
     bytes: AtomicU32,
     overrun: AtomicBool,
     media_seen: AtomicBool,
@@ -106,17 +105,26 @@ fn context(key: &[u8; 30]) -> Result<Srtp> {
     )?)
 }
 
+fn nack_packet(source: u32, first: u16, mask: u16) -> [u8; 18] {
+    let mut packet = [0, 16, 0x81, 205, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    packet[10..14].copy_from_slice(&source.to_be_bytes());
+    packet[14..16].copy_from_slice(&first.to_be_bytes());
+    packet[16..].copy_from_slice(&mask.to_be_bytes());
+    packet
+}
+
 pub(super) fn receive(
     shared: &Shared,
     tls: &mut Tls,
     peer: IpAddr,
     stop: Arc<AtomicBool>,
     ticket: Option<String>,
+    nack: bool,
 ) -> Result<End> {
     let socket =
         UdpSocket::bind((Ipv4Addr::UNSPECIFIED, VIDEO_PORT)).context("视频端口 43992 被占用")?;
     socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024)?;
-    socket.set_read_timeout(Some(Duration::from_millis(6)))?;
+    socket.set_read_timeout(Some(Duration::from_millis(if nack { 3 } else { 6 })))?;
     let source = u32::from_be_bytes(random()?) | 2;
     let key = random::<30>()?;
     let mut srtp = context(&key)?;
@@ -127,11 +135,14 @@ pub(super) fn receive(
     let queued = AtomicU32::new(0);
     let primed = AtomicBool::new(false);
     // 短轮询让丢包后的关键帧请求不必等下一次手机心跳。
-    tls.sock.set_read_timeout(Some(Duration::from_millis(20)))?;
+    tls.sock
+        .set_read_timeout(Some(Duration::from_millis(if nack { 4 } else { 20 })))?;
+    let (missing, requests) = mpsc::sync_channel(2);
     let (warm, ready) = mpsc::sync_channel(1);
     thread::scope(|scope| {
         let udp = scope.spawn(|| -> Result<()> {
             let mut stream = Stream::new();
+            stream.retries = nack;
             let mut repair = crate::repair::Repair::default();
             let mut packet = [0u8; 2048];
             let mut last_pli = Instant::now() - Duration::from_secs(1);
@@ -182,6 +193,9 @@ pub(super) fn receive(
                         false
                     }
                 });
+                if let Some((first, mask)) = stream.missing(now) {
+                    let _ = missing.try_send((now, first, mask));
+                }
                 stats.highest.store(stream.highest(), Relaxed);
                 stats.repaired.store(repair.recovered, Relaxed);
                 stats.lost.store(stream.lost, Relaxed);
@@ -207,13 +221,23 @@ pub(super) fn receive(
                 while !exit.load(Relaxed) {
                     let mut frame = match frames.recv_timeout(Duration::from_millis(80)) {
                         Ok(f) => f,
-                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            video.options = shared.options.load(Relaxed);
+                            if video.refresh()? {
+                                let mut state = shared.state.lock().unwrap();
+                                state.view.output(video.sizes);
+                                format = None;
+                            }
+                            continue;
+                        }
                         Err(_) => break,
                     };
                     queued.fetch_sub(1, Relaxed);
-                    video.sharpen = shared.sharpen.load(Relaxed);
+                    video.options = shared.options.load(Relaxed);
                     // 不等下一帧。短时积压时仍解码参考帧，省去旧帧缩放和提交开销。
-                    while let Ok(newer) = frames.try_recv() {
+                    // 连续滚动时即使队列从未清空，也要定期提交画面。
+                    for _ in 0..queued.load(Relaxed).min(5) {
+                        let Ok(newer) = frames.try_recv() else { break };
                         queued.fetch_sub(1, Relaxed);
                         video.push(frame, false)?;
                         frame = newer;
@@ -223,12 +247,12 @@ pub(super) fn receive(
                         primed.store(true, Relaxed);
                         stats.shown.fetch_add(1, Relaxed);
                         stats.picture_out.store(true, Relaxed);
-                        stats.enhanced.store(video.enhanced, Relaxed);
-                        if format != Some(f) {
+                        if format != Some((f, video.sizes)) {
                             let mut state = shared.state.lock().unwrap();
+                            state.view.output(video.sizes);
                             state.view.format = format!("{} × {} · 上限 {} FPS", f.w, f.h, f.fps);
                             state.view.phase = Phase::Live;
-                            format = Some(f);
+                            format = Some((f, video.sizes));
                         }
                     }
                 }
@@ -243,7 +267,7 @@ pub(super) fn receive(
             if reply(
                 tls,
                 json!({"ssrc":source,"key":hex(&key),"port":VIDEO_PORT,
-                    "media": if ticket.is_some(){3}else{2},"resume":ticket}),
+                    "media": if ticket.is_some(){3}else{2},"resume":ticket,"nack":nack}),
             )
             .is_err()
             {
@@ -256,6 +280,7 @@ pub(super) fn receive(
             let mut heartbeat = start;
             let mut media = start;
             let mut pending = Some(start);
+            let mut retries = 0u32;
             let mut last_probe = start - Duration::from_secs(1);
             while !shared.quit.load(Relaxed)
                 && !stop.load(Relaxed)
@@ -271,6 +296,19 @@ pub(super) fn receive(
                     Err(_) => return Ok(End::Network("手机控制连接中断")),
                 }
                 let now = Instant::now();
+                for (sent, first, mask) in requests.try_iter().take(2) {
+                    if sent.elapsed() > Duration::from_millis(15) {
+                        continue;
+                    }
+                    if tls
+                        .write_all(&nack_packet(source, first, mask))
+                        .and_then(|_| tls.flush())
+                        .is_err()
+                    {
+                        return Ok(End::Network("请求手机补发超时"));
+                    }
+                    retries = retries.saturating_add(1 + mask.count_ones());
+                }
                 if stats.media_seen.swap(false, Relaxed) {
                     media = now;
                 }
@@ -313,7 +351,7 @@ pub(super) fn receive(
                     state.view.received =
                         (stats.received.swap(0, Relaxed) as f32 / dt).round() as u32;
                     state.view.repaired = stats.repaired.load(Relaxed);
-                    state.view.enhanced = stats.enhanced.load(Relaxed);
+                    state.view.retries = retries;
                     if waiting > Duration::from_secs(13) {
                         bail!("未能恢复画面，请在手机上选择均衡档后重试")
                     }
@@ -355,6 +393,46 @@ fn static_screen_does_not_trigger_video_timeout() {
         frame_wait(&mut pending, t + gap, false, true),
         Duration::ZERO
     );
+}
+
+#[cfg(test)]
+pub(super) fn check_loopback_retry(link: &mut impl Read, config: &serde_json::Value) -> Result<()> {
+    let source = config["ssrc"].as_u64().unwrap() as u32;
+    let raw = config["key"].as_str().unwrap();
+    let key = std::array::from_fn(|i| u8::from_str_radix(&raw[2 * i..2 * i + 2], 16).unwrap());
+    let mut sender = context(&key)?;
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    socket.connect((Ipv4Addr::LOCALHOST, VIDEO_PORT))?;
+    let mut saved = Vec::new();
+    // 跳过 1、3 号保活包。没有校验包，接收端只能经 TLS 请求补发。
+    for seq in 0u8..5 {
+        let mut p = [
+            0x80, 100, 0, seq, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 98, 0, seq, 0, 0, 0, 0, 0, 0, 0, 0,
+            1,
+        ];
+        p[8..12].copy_from_slice(&source.to_be_bytes());
+        p[21..25].copy_from_slice(&source.to_be_bytes());
+        let sealed = sender.encrypt_rtp(&p)?;
+        if seq == 1 || seq == 3 {
+            saved.push(sealed);
+        } else {
+            socket.send(&sealed)?;
+        }
+    }
+    for _ in 0..6 {
+        let mut size = [0u8; 2];
+        link.read_exact(&mut size)?;
+        let mut message = vec![0; u16::from_be_bytes(size) as usize];
+        link.read_exact(&mut message)?;
+        if message[1] == 205 {
+            assert_eq!(message, nack_packet(source, 1, 2)[2..]);
+            for packet in saved {
+                socket.send(&packet)?;
+            }
+            return Ok(());
+        }
+    }
+    bail!("未收到补发请求")
 }
 
 #[test]

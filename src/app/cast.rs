@@ -1,14 +1,23 @@
 use super::GxboardApp;
 use crate::{theme::*, ui};
 use gpui::{prelude::*, *};
-use qingye_cast::{Phase, Receiver, Snapshot};
+use qingye_cast::{Phase, Receiver, Scale, Snapshot};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::{ptr::null_mut, sync::Arc, time::Duration};
-use windows_sys::Win32::{Foundation::RECT, UI::WindowsAndMessaging::*};
+use std::{
+    ptr::null_mut,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::{
+    Foundation::{POINT, RECT},
+    UI::WindowsAndMessaging::*,
+};
 
 pub(super) const TOOL: usize = 7;
 const BAR: f32 = 54.;
 const METRICS: f32 = 36.;
+const PICTURE: f32 = 52.;
+
 #[derive(Default)]
 pub(super) struct Desktop {
     opening: bool,
@@ -83,7 +92,10 @@ struct Panel {
     qr: Option<Arc<Image>>,
     error: Option<String>,
     confirm: bool,
-    natural: bool,
+    scale: Scale,
+    center: bool,
+    tune: bool,
+    hide_bar: bool,
     show_code: bool,
     details: bool,
     focus: Option<FocusHandle>,
@@ -108,12 +120,19 @@ impl Panel {
         let handle = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {
+                let mut last_hover = Instant::now();
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
                     if handle
                         .update_in(cx, |panel, window, cx| {
+                            let hidden = panel.fullscreen_video(window, &mut last_hover);
+                            if hidden != panel.hide_bar {
+                                panel.hide_bar = hidden;
+                                panel.layout(window.scale_factor());
+                                cx.notify();
+                            }
                             let Some(server) = &panel.receiver else {
                                 return;
                             };
@@ -122,6 +141,12 @@ impl Panel {
                                 snapshot.expires_in = 0;
                             }
                             if snapshot != panel.view {
+                                if snapshot.phase == Phase::Idle && panel.view.phase != Phase::Idle
+                                {
+                                    panel.center = false;
+                                    panel.tune = false;
+                                    server.set_output(panel.scale, false);
+                                }
                                 if snapshot.qr != panel.view.qr {
                                     panel.qr = None;
                                 }
@@ -134,6 +159,8 @@ impl Panel {
                                 if panel.view.phase != snapshot.phase
                                     || panel.view.phone != snapshot.phone
                                 {
+                                    panel.hide_bar = false;
+                                    last_hover = Instant::now();
                                     panel.view = snapshot;
                                     panel.layout(window.scale_factor());
                                 } else {
@@ -184,11 +211,31 @@ impl Panel {
             Ok(server) => {
                 self.view = server.snapshot();
                 self.qr = None;
-                server.set_enhancement(!self.natural);
+                server.set_output(self.scale, self.center);
                 self.receiver = Some(server)
             }
             Err(e) => self.error = Some(format!("{e:#}")),
         }
+    }
+    fn fullscreen_video(&self, window: &Window, last_hover: &mut Instant) -> bool {
+        if !window.is_fullscreen() || self.view.phase != Phase::Live || self.tune || self.details {
+            *last_hover = Instant::now();
+            return false;
+        }
+        let mut cursor = POINT::default();
+        let mut rect = RECT::default();
+        let hot_zone = if self.hide_bar { 8. } else { BAR };
+        let at_top = unsafe {
+            GetCursorPos(&mut cursor) != 0
+                && GetWindowRect(self.parent as _, &mut rect) != 0
+                && (rect.left..rect.right).contains(&cursor.x)
+                && (0..(hot_zone * window.scale_factor()).ceil() as i32)
+                    .contains(&(cursor.y - rect.top))
+        };
+        if at_top {
+            *last_hover = Instant::now();
+        }
+        last_hover.elapsed() >= Duration::from_millis(1400)
     }
     fn layout(&self, scale: f32) {
         if self.child == 0 {
@@ -198,12 +245,20 @@ impl Panel {
             let mut rect = RECT::default();
             if self.view.phone.is_some() && GetClientRect(self.parent as _, &mut rect) != 0 {
                 let height = BAR
-                    + if self.details && self.view.phase == Phase::Live {
+                    + if self.view.phase != Phase::Live {
+                        0.
+                    } else if self.tune {
+                        PICTURE
+                    } else if self.details {
                         METRICS
                     } else {
                         0.
                     };
-                let top = (height * scale).round() as i32;
+                let top = if self.hide_bar {
+                    0
+                } else {
+                    (height * scale).round() as i32
+                };
                 let visibility = if self.view.phase == Phase::Live {
                     SWP_SHOWWINDOW
                 } else {
@@ -373,12 +428,12 @@ impl Panel {
         }
         let mut tools = row().flex_none().gap(px(4.));
         if live {
-            let sharp = if self.natural {
-                "开启清晰增强"
-            } else if !view.enhanced {
-                "显卡未启用增强，当前为标准缩放"
-            } else {
-                "关闭清晰增强"
+            let mode = match self.scale {
+                Scale::Standard => "标准",
+                _ if !view.enhanced => "标准缩放",
+                Scale::Automatic => "自动超分",
+                Scale::Qhd => "2K 超分",
+                Scale::Uhd => "4K 超分",
             };
             tools = tools
                 .child(
@@ -391,24 +446,28 @@ impl Panel {
                             "查看性能数据"
                         },
                     )
-                    .when(self.details, |b| b.bg(border_soft()))
+                    .when(self.details && !self.tune, |b| b.bg(border_soft()))
                     .on_click(cx.listener(|panel, _, window, cx| {
-                        panel.details = !panel.details;
+                        panel.details = panel.tune || !panel.details;
+                        panel.tune = false;
                         panel.layout(window.scale_factor());
                         cx.notify();
                     })),
                 )
                 .child(
-                    ui::mini(
-                        "cast-sharp",
-                        if self.natural { "image" } else { "sparkles" },
-                        sharp,
-                    )
-                    .on_click(cx.listener(|panel, _, _, cx| {
-                        panel.natural = !panel.natural;
-                        if let Some(r) = &panel.receiver {
-                            r.set_enhancement(!panel.natural)
-                        }
+                    (if compact {
+                        ui::mini("cast-picture", "sparkles", "调整超分与画面范围")
+                    } else {
+                        ui::action_button("cast-picture", "sparkles", mode, false)
+                            .h(px(32.))
+                            .px(px(10.))
+                            .text_size(px(13.))
+                    })
+                    .when(self.tune, |b| b.bg(border_soft()))
+                    .tooltip("调整电脑端超分和画面范围")
+                    .on_click(cx.listener(|panel, _, window, cx| {
+                        panel.tune = !panel.tune;
+                        panel.layout(window.scale_factor());
                         cx.notify();
                     })),
                 );
@@ -420,10 +479,17 @@ impl Panel {
                 if fullscreen {
                     "退出全屏 · Esc"
                 } else {
-                    "全屏"
+                    "全屏 · 鼠标移到顶部显示工具栏"
                 },
             )
-            .on_click(cx.listener(|_, _, window, _| window.toggle_fullscreen())),
+            .on_click(cx.listener(|panel, _, window, cx| {
+                panel.tune = false;
+                panel.details = false;
+                panel.hide_bar = false;
+                panel.layout(window.scale_factor());
+                window.toggle_fullscreen();
+                cx.notify();
+            })),
         );
         bar = bar.child(tools);
         if connected {
@@ -447,6 +513,110 @@ impl Panel {
             );
         }
         bar
+    }
+
+    fn picture(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let mut bar = row()
+            .w_full()
+            .h(px(PICTURE))
+            .flex_none()
+            .px(px(14.))
+            .gap(px(5.))
+            .bg(surface_color())
+            .border_b_1()
+            .border_color(border_soft());
+        for (id, name, icon, value, hint) in [
+            (
+                "cast-standard",
+                "标准",
+                "image",
+                Scale::Standard,
+                "使用显卡标准缩放",
+            ),
+            (
+                "cast-auto",
+                "自动",
+                "sparkles",
+                Scale::Automatic,
+                "根据显示器分辨率自动选择处理尺寸",
+            ),
+            (
+                "cast-qhd",
+                "2K",
+                "monitor",
+                Scale::Qhd,
+                "在 2560 × 1440 范围内按比例重建",
+            ),
+            (
+                "cast-uhd",
+                "4K",
+                "monitor",
+                Scale::Uhd,
+                "在 3840 × 2160 范围内按比例重建，显卡负载更高",
+            ),
+        ] {
+            bar = bar.child(
+                ui::action_button(id, icon, name, self.scale == value)
+                    .h(px(32.))
+                    .px(px(9.))
+                    .text_size(px(13.))
+                    .tooltip(hint)
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.scale = value;
+                        if let Some(r) = &panel.receiver {
+                            r.set_output(value, panel.center)
+                        }
+                        cx.notify()
+                    })),
+            );
+        }
+        bar = bar
+            .child(div().w(px(1.)).h(px(16.)).mx(px(6.)).bg(border()))
+            .child(
+                ui::action_button(
+                    "cast-crop",
+                    if self.center { "minimize" } else { "maximize" },
+                    if self.center {
+                        "恢复整屏"
+                    } else {
+                        "放大中间视频"
+                    },
+                    false,
+                )
+                .h(px(32.))
+                .px(px(10.))
+                .text_size(px(13.))
+                .tooltip("只放大画面中央的 16∶9 区域，边缘会裁切")
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.center = !panel.center;
+                    if let Some(r) = &panel.receiver {
+                        r.set_output(panel.scale, panel.center)
+                    }
+                    cx.notify()
+                })),
+            )
+            .child(div().flex_1());
+        let [w, h] = self.view.render_size;
+        let [dw, dh] = self.view.display_size;
+        let text = if !self.view.enhanced && self.scale != Scale::Standard {
+            "已回退到标准缩放".into()
+        } else if self.view.enhanced && window.viewport_size().width >= px(840.) {
+            format!("处理 {w} × {h}    显示 {dw} × {dh}")
+        } else if self.view.enhanced {
+            format!("处理 {w} × {h}")
+        } else {
+            format!("显示 {dw} × {dh}")
+        };
+        bar.child(label(text, 13., fg_secondary()).truncate())
+            .child(
+                ui::mini("cast-tune-close", "x", "收起画面设置").on_click(cx.listener(
+                    |panel, _, w, cx| {
+                        panel.tune = false;
+                        panel.layout(w.scale_factor());
+                        cx.notify()
+                    },
+                )),
+            )
     }
 
     fn metrics(&self, window: &Window) -> Div {
@@ -479,12 +649,15 @@ impl Panel {
                 details.push(format!("虚拟屏 {} Hz", v.capture_hz));
             }
         }
+        if v.retries > 0 && window.viewport_size().width >= px(870.) {
+            details.push(format!("请求补发 {} 包", v.retries));
+        }
         strip
             .child(label(details.join("    "), 13., fg_secondary()).truncate())
             .child(div().flex_1())
             .child(label(format!("{:.1} Mbps", v.mbps), 13., fg_secondary()))
             .child(label(
-                format!("已修复 {} 包", v.repaired),
+                format!("校验修复 {} 包", v.repaired),
                 13.,
                 fg_secondary(),
             ))
@@ -762,7 +935,10 @@ impl Render for Panel {
             .when_some(self.focus.as_ref(), |d, f| d.track_focus(f))
             .on_key_down(cx.listener(|panel, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "escape" {
-                    if panel.confirm {
+                    if panel.tune {
+                        panel.tune = false;
+                        panel.layout(w.scale_factor());
+                    } else if panel.confirm {
                         panel.confirm = false
                     } else if panel.show_code {
                         panel.show_code = false
@@ -775,9 +951,11 @@ impl Render for Panel {
                     cx.notify();
                 }
             }))
-            .child(self.top(window, cx));
+            .when(!self.hide_bar, |page| page.child(self.top(window, cx)));
         if self.view.phase == Phase::Live {
-            if self.details {
+            if self.tune {
+                page = page.child(self.picture(window, cx))
+            } else if self.details {
                 page = page.child(self.metrics(window))
             }
             return page

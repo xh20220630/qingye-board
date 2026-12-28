@@ -12,8 +12,8 @@ unsafe extern "C" {
         time: i64,
         duration: i64,
         show: i32,
-        sharpen: i32,
-        enhanced: *mut i32,
+        options: u32,
+        sizes: *mut u32,
     ) -> i32;
     fn cast_close(player: *mut c_void);
 }
@@ -26,8 +26,8 @@ impl Drop for Player {
 }
 
 pub struct Video {
-    pub sharpen: bool,
-    pub enhanced: bool,
+    pub options: u32,
+    pub sizes: [u32; 4],
     player: Player,
     format: Option<Format>,
     stamp: u32,
@@ -43,13 +43,29 @@ impl Video {
             "无法启动 D3D11 视频设备，请检查显卡驱动和媒体组件（{ret:08X}）"
         );
         Ok(Self {
-            sharpen: true,
-            enhanced: false,
+            options: 1,
+            sizes: [0; 4],
             player: Player(raw),
             format: None,
             stamp: 0,
             elapsed: 0,
         })
+    }
+    pub fn refresh(&mut self) -> Result<bool> {
+        let ret = unsafe {
+            cast_frame(
+                self.player.0,
+                ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                self.options,
+                self.sizes.as_mut_ptr(),
+            )
+        };
+        ensure!(ret >= 0, "重绘投屏画面失败（{ret:08X}）");
+        Ok(ret == 0)
     }
     pub fn push(&mut self, frame: Frame, show: bool) -> Result<bool> {
         let f = frame.format;
@@ -66,7 +82,6 @@ impl Video {
         }
         self.elapsed += frame.stamp.wrapping_sub(self.stamp) as i64 * 1000 / 9;
         self.stamp = frame.stamp;
-        let mut enhanced = 0;
         let ret = unsafe {
             cast_frame(
                 self.player.0,
@@ -75,15 +90,14 @@ impl Video {
                 self.elapsed,
                 10_000_000 / f.fps as i64,
                 i32::from(show),
-                i32::from(self.sharpen),
-                &mut enhanced,
+                self.options,
+                self.sizes.as_mut_ptr(),
             )
         };
         ensure!(
             ret >= 0,
             "H.264 解码或显示失败（{ret:08X}），请尝试降低画质重新投屏"
         );
-        self.enhanced = enhanced != 0;
         Ok(ret == 0)
     }
 }
