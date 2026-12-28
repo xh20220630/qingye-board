@@ -29,6 +29,7 @@ use subtle::ConstantTimeEq;
 const PORT: u16 = 43991;
 const VIDEO_PORT: u16 = 43992;
 const PAIR_LIFE: Duration = Duration::from_secs(120);
+const RESUME_WINDOW: Duration = Duration::from_secs(12);
 type Tls = StreamOwned<ServerConnection, TcpStream>;
 pub type Protect = fn(&[u8], bool) -> Result<Vec<u8>, String>;
 
@@ -91,14 +92,28 @@ impl Store {
     }
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Starting,
+    Live,
+    Buffering,
+    Reconnecting,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Snapshot {
+    pub phase: Phase,
     pub name: String,
     pub qr: String,
     pub addresses: String,
     pub paired: Vec<String>,
+    pub credential_count: usize,
+    pub expires_in: u64,
     pub phone: Option<String>,
     pub format: String,
+    pub sampled: bool,
     pub fps: u32,
     pub received: u32,
     pub encoded: Option<u8>,
@@ -113,12 +128,19 @@ pub struct Snapshot {
     pub error: bool,
 }
 
+struct Session {
+    stop: Arc<AtomicBool>,
+    owner: String,
+    ticket: Option<String>,
+    until: Option<Instant>,
+}
+
 struct State {
     identity: Identity,
     expires: Instant,
     secret: String,
     view: Snapshot,
-    active: Option<Arc<AtomicBool>>,
+    active: Option<Session>,
 }
 
 impl State {
@@ -136,6 +158,104 @@ impl State {
     fn update_phones(&mut self) {
         self.view.paired = self.identity.phones.values().cloned().collect();
         self.view.paired.sort();
+        // 同一手机重新扫码会留下多个令牌。同名设备只合并展示，不按机型撤销凭据。
+        self.view.paired.dedup();
+    }
+
+    fn expire_session(&mut self, now: Instant) {
+        if let Some(session) = &self.active
+            && let Some(until) = session.until
+        {
+            let stopped = session.stop.load(Relaxed);
+            if stopped || now >= until {
+                self.active = None;
+                self.view.phase = Phase::Idle;
+                self.view.phone = None;
+                self.view.error = !stopped;
+                if stopped {
+                    self.view.notice = "投屏已结束".into();
+                }
+            }
+        }
+    }
+
+    fn begin(
+        &mut self,
+        owner: String,
+        phone: String,
+        resume: Option<&str>,
+        resumable: bool,
+    ) -> Result<Arc<AtomicBool>> {
+        let now = Instant::now();
+        self.expire_session(now);
+        let ticket = if let Some(ticket) = resume {
+            let session = self
+                .active
+                .as_ref()
+                .context("这次共享已结束，请在手机上重新开始投屏")?;
+            ensure!(
+                session.owner == owner
+                    && session.ticket.as_deref() == Some(ticket)
+                    && !session.stop.load(Relaxed),
+                "这次共享已结束，请在手机上重新开始投屏"
+            );
+            ensure!(session.until.is_some(), "原连接仍在释放");
+            Some(ticket.to_owned())
+        } else {
+            ensure!(self.active.is_none(), "电脑正在投屏，请先结束当前连接");
+            if resumable {
+                Some(hex(&random::<16>()?))
+            } else {
+                None
+            }
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        self.active = Some(Session {
+            owner,
+            ticket,
+            until: None,
+            stop: stop.clone(),
+        });
+        self.view = Snapshot {
+            phase: Phase::Starting,
+            phone: Some(phone),
+            paired: std::mem::take(&mut self.view.paired),
+            name: std::mem::take(&mut self.view.name),
+            addresses: std::mem::take(&mut self.view.addresses),
+            qr: std::mem::take(&mut self.view.qr),
+            ..Default::default()
+        };
+        Ok(stop)
+    }
+
+    fn finish(&mut self, result: Result<media::End>) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        if !active.stop.load(Relaxed) {
+            match result {
+                Ok(media::End::Network(reason)) => {
+                    self.view.notice = reason.into();
+                    if active.ticket.is_some() {
+                        active.until = Some(Instant::now() + RESUME_WINDOW);
+                        self.view.phase = Phase::Reconnecting;
+                        return;
+                    }
+                    self.view.error = true;
+                }
+                Err(e) => {
+                    self.view.error = true;
+                    self.view.notice = format!("{e:#}");
+                }
+                Ok(media::End::Stopped) => {}
+            }
+        }
+        if !self.view.error {
+            self.view.notice = "投屏已结束".into();
+        }
+        self.view.phase = Phase::Idle;
+        self.view.phone = None;
+        self.active = None;
     }
 }
 
@@ -242,6 +362,7 @@ impl Receiver {
                             s.pending.fetch_sub(1, Relaxed);
                         });
                     }
+                    server.state.lock().unwrap().expire_session(Instant::now());
                     if checked.elapsed() >= Duration::from_secs(3) {
                         let ips = addresses();
                         let mut state = server.state.lock().unwrap();
@@ -260,12 +381,23 @@ impl Receiver {
         self.0.sharpen.store(on, Relaxed);
     }
     pub fn snapshot(&self) -> Snapshot {
-        self.0.state.lock().unwrap().view.clone()
+        let state = self.0.state.lock().unwrap();
+        let mut snapshot = state.view.clone();
+        snapshot.credential_count = state.identity.phones.len();
+        if snapshot.phase == Phase::Idle {
+            snapshot.expires_in = state
+                .expires
+                .saturating_duration_since(Instant::now())
+                .as_secs();
+        }
+        snapshot
     }
     pub fn disconnect(&self) {
-        if let Some(stop) = &self.0.state.lock().unwrap().active {
-            stop.store(true, Relaxed);
+        let mut state = self.0.state.lock().unwrap();
+        if let Some(session) = &state.active {
+            session.stop.store(true, Relaxed);
         }
+        state.expire_session(Instant::now());
     }
     pub fn refresh(&self) -> Result<()> {
         let mut state = self.0.state.lock().unwrap();
@@ -317,7 +449,7 @@ impl Shared {
         );
         let value: Value = serde_json::from_str(&request)?;
         let token = value["token"].as_str().unwrap_or_default();
-        let (stop, phone) = {
+        let (stop, ticket) = {
             let mut state = self.state.lock().unwrap();
             if self.quit.load(Relaxed) {
                 return Ok(());
@@ -362,47 +494,37 @@ impl Shared {
                 drop(state);
                 return reply(&mut tls, json!({"name":name,"token":key}));
             }
+            let owner = hash(token.as_bytes());
             let Some(phone) = state
                 .identity
                 .phones
-                .get(&hash(token.as_bytes()))
+                .get(&owner)
                 .cloned()
                 .filter(|_| value["op"] == "cast")
             else {
                 drop(state);
                 return reply(&mut tls, json!({"error":"这台手机尚未配对，请重新扫码"}));
             };
-            if state.active.is_some() {
-                drop(state);
-                return reply(&mut tls, json!({"error":"电脑正在投屏，请先结束当前连接"}));
-            }
-            let stop = Arc::new(AtomicBool::new(false));
-            state.active = Some(stop.clone());
-            state.view.phone = Some(phone.clone());
-            state.view.format.clear();
-            state.view.notice.clear();
-            state.view.error = false;
-            state.view.fps = 0;
-            state.view.received = 0;
-            state.view.encoded = None;
-            state.view.repaired = 0;
+            let resume = value["resume"].as_str();
+            let retry = state.active.as_ref().is_some_and(|s| {
+                s.owner == owner
+                    && resume.is_some()
+                    && s.ticket.as_deref() == resume
+                    && !s.stop.load(Relaxed)
+                    && s.until.is_none()
+            });
+            let stop = match state.begin(owner, phone, resume, value["media"] == 3) {
+                Ok(stop) => stop,
+                Err(e) => {
+                    drop(state);
+                    return reply(&mut tls, json!({"error":e.to_string(),"retry":retry}));
+                }
+            };
             state.view.enhanced = self.sharpen.load(Relaxed);
-            state.view.lost = 0;
-            state.view.mbps = 0.;
-            (stop, phone)
+            (stop, state.active.as_ref().and_then(|s| s.ticket.clone()))
         };
-        let result = media::receive(self, &mut tls, peer.ip(), stop.clone());
-        let mut state = self.state.lock().unwrap();
-        state.view.phone = None;
-        state.active = None;
-        if let Err(e) = result
-            && !stop.load(Relaxed)
-        {
-            state.view.error = true;
-            state.view.notice = format!("{e:#}");
-        } else {
-            state.view.notice = format!("已断开 {phone}");
-        }
+        let result = media::receive(self, &mut tls, peer.ip(), stop, ticket);
+        self.state.lock().unwrap().finish(result);
         Ok(())
     }
 }
@@ -411,6 +533,131 @@ impl Shared {
 mod tests {
     use super::*;
     use rustls::{ClientConfig, ClientConnection, RootCertStore};
+
+    #[test]
+    #[ignore = "需要 Windows D3D11 和空闲的投屏视频端口"]
+    fn interrupted_tls_session_resumes_with_new_media_and_respects_stop() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let addr = tcp.local_addr()?;
+        let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let store = Store {
+            file: dir.path().join("identity"),
+            protect: |bytes, _| Ok(bytes.to_vec()),
+        };
+        let mut identity = store.load()?;
+        let token = hex(&random::<32>()?);
+        identity
+            .phones
+            .insert(hash(token.as_bytes()), "fixture".into());
+        store.save(&identity)?;
+        let mut roots = RootCertStore::empty();
+        roots.add(identity.cert.into())?;
+        let config = Arc::new(
+            ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::aws_lc_rs::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+        );
+        let server = Receiver::start(0, store, tcp, udp)?;
+        let connect = |resume: Option<&str>| -> Result<_> {
+            let socket = TcpStream::connect(addr)?;
+            socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let mut link = StreamOwned::new(
+                ClientConnection::new(config.clone(), "qingye.local".try_into()?)?,
+                socket,
+            );
+            writeln!(
+                link,
+                "{}",
+                json!({"op":"cast","token":token,"media":3,"resume":resume})
+            )?;
+            link.flush()?;
+            let mut line = String::new();
+            BufReader::new(&mut link).read_line(&mut line)?;
+            Ok((link, serde_json::from_str::<Value>(&line)?))
+        };
+        let wait = |phase| {
+            let start = Instant::now();
+            while server.snapshot().phase != phase && start.elapsed() < Duration::from_secs(3) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(server.snapshot().phase, phase);
+        };
+        let (link, first) = connect(None)?;
+        let ticket = first["resume"].as_str().context("没有协商恢复能力")?;
+        drop(link);
+        wait(Phase::Reconnecting);
+        let (mut link, next) = connect(Some(ticket))?;
+        assert_eq!(next["media"], 3);
+        assert_ne!(first["key"], next["key"]);
+        link.write_all(&[1])?;
+        link.flush()?;
+        server.disconnect();
+        let mut bye = false;
+        while !bye {
+            let mut size = [0u8; 2];
+            link.read_exact(&mut size)?;
+            let mut message = vec![0u8; u16::from_be_bytes(size) as usize];
+            link.read_exact(&mut message)?;
+            bye = message[1] == 203;
+        }
+        wait(Phase::Idle);
+        assert!(connect(Some(ticket))?.1["error"].is_string());
+        Ok(())
+    }
+
+    #[test]
+    fn resume_only_current_phone_before_expiry_and_never_after_stop() -> Result<()> {
+        let mut state = State {
+            identity: Identity {
+                cert: vec![],
+                key: vec![],
+                phones: HashMap::from([
+                    ("first".into(), "phone".into()),
+                    ("second".into(), "phone".into()),
+                ]),
+            },
+            expires: Instant::now(),
+            secret: String::new(),
+            active: None,
+            view: Snapshot::default(),
+        };
+        state.update_phones();
+        assert_eq!(state.view.paired, ["phone"]);
+        assert_eq!(state.identity.phones.len(), 2);
+        let start = |s: &mut State, owner: &str, resume: Option<&str>| {
+            s.begin(owner.to_owned(), "phone".into(), resume, true)
+        };
+        let _ = start(&mut state, "first", None)?;
+        let ticket = state.active.as_ref().unwrap().ticket.clone().unwrap();
+        assert!(start(&mut state, "first", Some(&ticket)).is_err());
+        state.finish(Ok(media::End::Network("offline")));
+        assert_eq!(state.view.phase, Phase::Reconnecting);
+        assert!(start(&mut state, "second", Some(&ticket)).is_err());
+        assert!(start(&mut state, "first", Some("wrong")).is_err());
+        assert!(start(&mut state, "first", None).is_err());
+        let stop = start(&mut state, "first", Some(&ticket))?;
+        assert_eq!(state.view.phase, Phase::Starting);
+        state.finish(Ok(media::End::Network("offline")));
+        stop.store(true, Relaxed);
+        state.expire_session(Instant::now());
+        assert!(start(&mut state, "first", Some(&ticket)).is_err());
+        assert_eq!(state.view.phase, Phase::Idle);
+        assert!(!state.view.error);
+        let _ = start(&mut state, "first", None)?;
+        state.finish(Ok(media::End::Network("offline")));
+        state.expire_session(Instant::now() + RESUME_WINDOW);
+        assert!(state.active.is_none());
+        assert!(state.view.error);
+        let _ = start(&mut state, "first", None)?;
+        state.finish(Ok(media::End::Stopped));
+        assert!(state.active.is_none());
+        assert!(!state.view.error);
+        Ok(())
+    }
 
     #[test]
     fn pairing_is_single_use_persistent_and_revocable() -> Result<()> {
@@ -457,7 +704,13 @@ mod tests {
         let identity = server.0.store.load()?;
         assert_eq!(identity.phones[&hash(token.as_bytes())], "phone");
         assert!(!identity.phones.contains_key(token));
+        let second = request("pair", &code())?;
+        assert_ne!(second["token"].as_str(), Some(token));
+        let paired = server.snapshot();
+        assert_eq!(paired.paired, ["phone"]);
+        assert_eq!(paired.credential_count, 2);
         server.forget()?;
+        assert_eq!(server.snapshot().credential_count, 0);
         assert!(server.0.store.load()?.phones.is_empty());
         assert!(request("cast", token)?["error"].is_string());
         assert!(server.snapshot().phone.is_none());

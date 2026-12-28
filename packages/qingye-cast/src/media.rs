@@ -1,5 +1,5 @@
-use super::{Shared, Tls, VIDEO_PORT, hex, random, reply, rtp::Stream, video::Video};
-use anyhow::{Context, Result, bail, ensure};
+use super::{Phase, Shared, Tls, VIDEO_PORT, hex, random, reply, rtp::Stream, video::Video};
+use anyhow::{Context, Result, bail};
 use serde_json::json;
 use std::{
     io::{ErrorKind, Read, Write},
@@ -27,6 +27,46 @@ struct Stats {
     enhanced: AtomicBool,
     bytes: AtomicU32,
     overrun: AtomicBool,
+    media_seen: AtomicBool,
+    picture_in: AtomicBool,
+    picture_out: AtomicBool,
+}
+
+fn frame_wait(pending: &mut Option<Instant>, now: Instant, input: bool, output: bool) -> Duration {
+    // 静止屏幕可能只发送保活，计时从真正有视频数据需要显示时开始。
+    if output {
+        *pending = None;
+    } else if input {
+        pending.get_or_insert(now);
+    }
+    pending.map_or(Duration::ZERO, |start| now.duration_since(start))
+}
+
+pub(super) enum End {
+    Stopped,
+    Network(&'static str),
+}
+
+#[derive(PartialEq, Debug)]
+enum Health {
+    Good,
+    Stalled,
+    Timeout(&'static str),
+}
+
+fn health(control: Duration, media: Duration) -> Health {
+    // 滚动或重建编码器时只有一路阻塞，不能把另一条仍在工作的通道当成掉线。
+    if control.min(media) >= Duration::from_secs(8) {
+        Health::Timeout("手机和电脑之间的网络连接超时")
+    } else if media >= Duration::from_secs(12) {
+        Health::Timeout("未收到视频，请检查 Wi-Fi 和 UDP 43992")
+    } else if control >= Duration::from_secs(15) {
+        Health::Timeout("手机控制连接超时")
+    } else if media >= Duration::from_millis(1800) {
+        Health::Stalled
+    } else {
+        Health::Good
+    }
 }
 
 // RFC 4571 在已配对的 TLS 控制连接上分帧，避免为接收反馈再开一个 UDP 端口。
@@ -71,7 +111,8 @@ pub(super) fn receive(
     tls: &mut Tls,
     peer: IpAddr,
     stop: Arc<AtomicBool>,
-) -> Result<()> {
+    ticket: Option<String>,
+) -> Result<End> {
     let socket =
         UdpSocket::bind((Ipv4Addr::UNSPECIFIED, VIDEO_PORT)).context("视频端口 43992 被占用")?;
     socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024)?;
@@ -94,7 +135,6 @@ pub(super) fn receive(
             let mut repair = crate::repair::Repair::default();
             let mut packet = [0u8; 2048];
             let mut last_pli = Instant::now() - Duration::from_secs(1);
-            let mut last_valid = Instant::now();
             while !exit.load(Relaxed) {
                 match socket.recv_from(&mut packet) {
                     Ok((len, addr))
@@ -104,7 +144,8 @@ pub(super) fn receive(
                             && packet[8..12] == source.to_be_bytes() =>
                     {
                         if let Ok(plain) = srtp.decrypt_rtp(&packet[..len]) {
-                            last_valid = Instant::now();
+                            let last_valid = Instant::now();
+                            stats.media_seen.store(true, Relaxed);
                             stats.bytes.fetch_add(len as u32, Relaxed);
                             match plain[1] {
                                 100 | 101 => repair.ingest(&plain, last_valid, &mut stream),
@@ -130,6 +171,7 @@ pub(super) fn receive(
                 }
                 let now = Instant::now();
                 stream.drain(now, |frame| {
+                    stats.picture_in.store(true, Relaxed);
                     stats.received.fetch_add(1, Relaxed);
                     let depth = queued.fetch_add(1, Relaxed);
                     if (depth < 6 || !primed.load(Relaxed)) && send.try_send(frame).is_ok() {
@@ -144,13 +186,12 @@ pub(super) fn receive(
                 stats.repaired.store(repair.recovered, Relaxed);
                 stats.lost.store(stream.lost, Relaxed);
                 if stream.need_key && last_pli.elapsed() > Duration::from_millis(200) {
+                    if last_pli.elapsed() < Duration::from_millis(850) {
+                        stats.overrun.store(true, Relaxed);
+                    }
                     stats.pli.store(true, Relaxed);
                     last_pli = now;
                 }
-                ensure!(
-                    last_valid.elapsed() < Duration::from_secs(10),
-                    "没有收到手机视频，请检查防火墙 UDP 43992 和 Wi-Fi 隔离设置"
-                );
             }
             Ok(())
         });
@@ -181,10 +222,12 @@ pub(super) fn receive(
                     if video.push(frame, true)? {
                         primed.store(true, Relaxed);
                         stats.shown.fetch_add(1, Relaxed);
+                        stats.picture_out.store(true, Relaxed);
                         stats.enhanced.store(video.enhanced, Relaxed);
                         if format != Some(f) {
-                            shared.state.lock().unwrap().view.format =
-                                format!("{} × {} · 上限 {} FPS", f.w, f.h, f.fps);
+                            let mut state = shared.state.lock().unwrap();
+                            state.view.format = format!("{} × {} · 上限 {} FPS", f.w, f.h, f.fps);
+                            state.view.phase = Phase::Live;
                             format = Some(f);
                         }
                     }
@@ -192,20 +235,28 @@ pub(super) fn receive(
                 Ok(())
             }
         });
-        let control = (|| -> Result<()> {
+        let control = (|| -> Result<End> {
             // GPU 冷启动可能超过六帧。准备好设备再允许手机发送，避免首个关键帧之后立即积压。
             ready
                 .recv_timeout(Duration::from_secs(3))
                 .context("等待显卡就绪超时")?;
-            reply(
+            if reply(
                 tls,
-                json!({"ssrc":source,"key":hex(&key),"port":VIDEO_PORT,"media":2}),
-            )?;
+                json!({"ssrc":source,"key":hex(&key),"port":VIDEO_PORT,
+                    "media": if ticket.is_some(){3}else{2},"resume":ticket}),
+            )
+            .is_err()
+            {
+                return Ok(End::Network("手机未收到投屏参数"));
+            }
             let mut tick = Instant::now();
             let mut report = Instant::now() - Duration::from_secs(1);
             let mut last = (0, 0);
             let start = Instant::now();
             let mut heartbeat = start;
+            let mut media = start;
+            let mut pending = Some(start);
+            let mut last_probe = start - Duration::from_secs(1);
             while !shared.quit.load(Relaxed)
                 && !stop.load(Relaxed)
                 && !udp.is_finished()
@@ -213,32 +264,49 @@ pub(super) fn receive(
             {
                 let mut signal = [0u8; 1];
                 match tls.read(&mut signal) {
-                    Ok(0) => break,
-                    Ok(_) if signal[0] == 0 => break,
+                    Ok(0) => return Ok(End::Network("手机连接已关闭")),
+                    Ok(_) if signal[0] == 0 => return Ok(End::Stopped),
                     Ok(_) => heartbeat = Instant::now(),
-                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
-                        ensure!(
-                            heartbeat.elapsed() < Duration::from_secs(3),
-                            "手机连接已中断"
-                        );
-                    }
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset
-                        ) =>
-                    {
-                        break;
-                    }
-                    Err(e) => return Err(e).context("手机连接已中断"),
+                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
+                    Err(_) => return Ok(End::Network("手机控制连接中断")),
+                }
+                let now = Instant::now();
+                if stats.media_seen.swap(false, Relaxed) {
+                    media = now;
+                }
+                let waiting = frame_wait(
+                    &mut pending,
+                    now,
+                    stats.picture_in.swap(false, Relaxed),
+                    stats.picture_out.swap(false, Relaxed),
+                );
+                let status = health(now.duration_since(heartbeat), now.duration_since(media));
+                if let Health::Timeout(reason) = status {
+                    return Ok(End::Network(reason));
+                }
+                let stalled = status == Health::Stalled || waiting >= Duration::from_secs(2);
+                if stalled && last_probe.elapsed() >= Duration::from_millis(750) {
+                    stats.pli.store(true, Relaxed);
+                    stats.overrun.store(true, Relaxed);
+                    last_probe = now;
                 }
                 if report.elapsed() > Duration::from_millis(500) || stats.pli.load(Relaxed) {
-                    feedback(tls, source, &stats, &mut last)?;
+                    if feedback(tls, source, &stats, &mut last).is_err() {
+                        return Ok(End::Network("发往手机的网络反馈超时"));
+                    }
                     report = Instant::now();
                 }
                 let dt = tick.elapsed().as_secs_f32();
                 if dt >= 1.0 {
                     let mut state = shared.state.lock().unwrap();
+                    state.view.phase = if stalled {
+                        Phase::Buffering
+                    } else if state.view.format.is_empty() {
+                        Phase::Starting
+                    } else {
+                        Phase::Live
+                    };
+                    state.view.sampled = true;
                     state.view.fps = (stats.shown.swap(0, Relaxed) as f32 / dt).round() as u32;
                     state.view.mbps = stats.bytes.swap(0, Relaxed) as f32 * 8. / dt / 1e6;
                     state.view.lost = stats.lost.load(Relaxed);
@@ -246,14 +314,19 @@ pub(super) fn receive(
                         (stats.received.swap(0, Relaxed) as f32 / dt).round() as u32;
                     state.view.repaired = stats.repaired.load(Relaxed);
                     state.view.enhanced = stats.enhanced.load(Relaxed);
-                    if state.view.format.is_empty() && start.elapsed() > Duration::from_secs(12) {
-                        bail!("未能显示首帧，请检查 UDP 43992、手机共享权限或改用 60 FPS")
+                    if waiting > Duration::from_secs(13) {
+                        bail!("未能恢复画面，请在手机上选择均衡档后重试")
                     }
                     tick = Instant::now();
                 }
             }
-            Ok(())
+            Ok(End::Stopped)
         })();
+        // 明确结束与网络故障必须可区分，避免用户在电脑上停止后，手机再次发起请求。
+        if !matches!(control, Ok(End::Network(_))) {
+            let _ = tls.write_all(&[0, 8, 0x81, 203, 0, 1, 0, 0, 0, 1]);
+            let _ = tls.flush();
+        }
         exit.store(true, Relaxed);
         let _ = tls.sock.shutdown(std::net::Shutdown::Both);
         let media = udp
@@ -266,6 +339,33 @@ pub(super) fn receive(
         video?;
         control
     })
+}
+
+#[test]
+fn static_screen_does_not_trigger_video_timeout() {
+    let start = Instant::now();
+    let mut pending = Some(start);
+    let t = start + Duration::from_secs(60);
+    assert_eq!(frame_wait(&mut pending, start, true, true), Duration::ZERO);
+    assert_eq!(frame_wait(&mut pending, t, false, false), Duration::ZERO);
+    assert_eq!(frame_wait(&mut pending, t, true, false), Duration::ZERO);
+    let gap = Duration::from_secs(3);
+    assert_eq!(frame_wait(&mut pending, t + gap, true, false), gap);
+    assert_eq!(
+        frame_wait(&mut pending, t + gap, false, true),
+        Duration::ZERO
+    );
+}
+
+#[test]
+fn heartbeats_and_video_can_stall_independently() {
+    let secs = Duration::from_secs;
+    assert_eq!(health(secs(4), secs(0)), Health::Good);
+    assert_eq!(health(secs(0), secs(4)), Health::Stalled);
+    assert_eq!(health(secs(0), secs(0)), Health::Good);
+    assert!(matches!(health(secs(9), secs(8)), Health::Timeout(_)));
+    assert!(matches!(health(secs(0), secs(12)), Health::Timeout(_)));
+    assert!(matches!(health(secs(15), secs(0)), Health::Timeout(_)));
 }
 
 #[test]

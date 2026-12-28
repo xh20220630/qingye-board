@@ -1,13 +1,14 @@
 use super::GxboardApp;
 use crate::{theme::*, ui};
 use gpui::{prelude::*, *};
-use qingye_cast::{Receiver, Snapshot};
+use qingye_cast::{Phase, Receiver, Snapshot};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{ptr::null_mut, sync::Arc, time::Duration};
 use windows_sys::Win32::{Foundation::RECT, UI::WindowsAndMessaging::*};
 
 pub(super) const TOOL: usize = 7;
-const BAR: f32 = 64.;
+const BAR: f32 = 54.;
+const METRICS: f32 = 36.;
 #[derive(Default)]
 pub(super) struct Desktop {
     opening: bool,
@@ -83,6 +84,9 @@ struct Panel {
     error: Option<String>,
     confirm: bool,
     natural: bool,
+    show_code: bool,
+    details: bool,
+    focus: Option<FocusHandle>,
 }
 
 impl Panel {
@@ -93,6 +97,9 @@ impl Panel {
         };
         let mut panel = Self::default();
         panel.parent = parent;
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        panel.focus = Some(focus);
         panel.start();
         cx.observe_window_bounds(window, |panel, window, _| {
             panel.layout(window.scale_factor())
@@ -110,16 +117,28 @@ impl Panel {
                             let Some(server) = &panel.receiver else {
                                 return;
                             };
-                            let snapshot = server.snapshot();
+                            let mut snapshot = server.snapshot();
+                            if !panel.show_code && !snapshot.paired.is_empty() {
+                                snapshot.expires_in = 0;
+                            }
                             if snapshot != panel.view {
                                 if snapshot.qr != panel.view.qr {
-                                    panel.qr = qr_image(&snapshot.qr);
+                                    panel.qr = None;
                                 }
-                                if snapshot.phone != panel.view.phone {
+                                if snapshot.phone != panel.view.phone
+                                    || snapshot.credential_count != panel.view.credential_count
+                                {
                                     panel.confirm = false;
+                                    panel.show_code = false;
                                 }
-                                panel.view = snapshot;
-                                panel.layout(window.scale_factor());
+                                if panel.view.phase != snapshot.phase
+                                    || panel.view.phone != snapshot.phone
+                                {
+                                    panel.view = snapshot;
+                                    panel.layout(window.scale_factor());
+                                } else {
+                                    panel.view = snapshot;
+                                }
                                 cx.notify();
                             }
                         })
@@ -164,7 +183,7 @@ impl Panel {
         ) {
             Ok(server) => {
                 self.view = server.snapshot();
-                self.qr = qr_image(&self.view.qr);
+                self.qr = None;
                 server.set_enhancement(!self.natural);
                 self.receiver = Some(server)
             }
@@ -178,7 +197,18 @@ impl Panel {
         unsafe {
             let mut rect = RECT::default();
             if self.view.phone.is_some() && GetClientRect(self.parent as _, &mut rect) != 0 {
-                let top = (BAR * scale).round() as i32;
+                let height = BAR
+                    + if self.details && self.view.phase == Phase::Live {
+                        METRICS
+                    } else {
+                        0.
+                    };
+                let top = (height * scale).round() as i32;
+                let visibility = if self.view.phase == Phase::Live {
+                    SWP_SHOWWINDOW
+                } else {
+                    SWP_HIDEWINDOW
+                };
                 SetWindowPos(
                     self.child as _,
                     HWND_TOP,
@@ -186,7 +216,7 @@ impl Panel {
                     top,
                     rect.right,
                     (rect.bottom - top).max(1),
-                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    SWP_NOACTIVATE | visibility,
                 );
             } else {
                 ShowWindow(self.child as _, SW_HIDE);
@@ -234,98 +264,145 @@ fn qr_image(payload: &str) -> Option<Arc<Image>> {
     )))
 }
 
-impl Render for Panel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+fn scene(width: f32) -> Img {
+    static SCENE: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
+    img(SCENE
+        .get_or_init(|| {
+            Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                include_bytes!("../../packages/qingye-cast/art/cast.svg").to_vec(),
+            ))
+        })
+        .clone())
+    .w(px(width))
+    .h(px(width / 2.))
+    .flex_none()
+    .object_fit(ObjectFit::Contain)
+}
+
+fn row() -> Div {
+    div().flex().items_center().gap(px(8.)).min_w_0()
+}
+
+fn label(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
+    div()
+        .text_size(px(size))
+        .line_height(px(size * 1.5))
+        .text_color(color)
+        .child(text.into())
+}
+
+fn indicator(text: &'static str, color: Rgba) -> Div {
+    row()
+        .child(div().size(px(7.)).rounded_full().bg(color))
+        .child(label(text, 13., color).font_weight(FontWeight::MEDIUM))
+}
+
+impl Panel {
+    fn top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let view = &self.view;
-        let active = view.phone.is_some();
-        let narrow = window.viewport_size().width < px(810.);
-        let wide = window.viewport_size().width >= px(1020.);
-        let title = if !active {
-            view.name.clone()
-        } else if view.format.is_empty() {
-            "正在接收手机画面…".into()
-        } else {
-            let mobile = view
-                .encoded
-                .map(|fps| format!("编码 {fps}  ·  "))
-                .unwrap_or_default();
-            let dimensions = if wide {
-                view.format.as_str()
-            } else {
-                view.format.split(" · ").next().unwrap_or_default()
-            };
-            format!(
-                "{dimensions}    {mobile}接收 {}  ·  显示 {} FPS",
-                view.received, view.fps
-            )
+        let connected = view.phone.is_some();
+        let live = view.phase == Phase::Live;
+        let compact = window.viewport_size().width < px(810.);
+        let fullscreen = window.is_fullscreen();
+        let (status, color) = match view.phase {
+            Phase::Starting => ("连接中", fg_secondary()),
+            Phase::Buffering => ("正在缓冲", warning_text()),
+            Phase::Reconnecting => ("正在重连", warning_text()),
+            Phase::Live => ("投屏中", success_text_color()),
+            Phase::Idle if self.receiver.is_none() || view.addresses.is_empty() => {
+                ("接收不可用", danger_text())
+            }
+            Phase::Idle => ("可被发现", success_text_color()),
         };
-        let detail = if wide && view.encoded.is_some() {
-            format!(
-                "手机 {} Hz  ·  虚拟屏 {} Hz  ·  {:.1} Mbps  ·  已修复 {} 包  ·  未恢复 {} 包",
-                view.phone_hz, view.capture_hz, view.mbps, view.repaired, view.lost
-            )
-        } else {
-            format!(
-                "{:.1} Mbps  ·  已修复 {} 包  ·  未恢复 {} 包",
-                view.mbps, view.repaired, view.lost
-            )
-        };
-        let bar = div()
+        let mut bar = row()
             .w_full()
-            .h(px(BAR))
             .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(20.))
-            .bg(surface_color())
+            .h(px(BAR))
+            .px(px(if compact { 14. } else { 22. }))
+            .gap(px(if compact { 8. } else { 14. }))
             .border_b_1()
             .border_color(border_soft())
-            .child(ui::kit_icon("cast", 22., fg_color()))
+            .bg(rail_color())
             .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .max_w(px(if narrow { 92. } else { 164. }))
-                    .truncate()
-                    .child(view.phone.clone().unwrap_or_else(|| "青野投屏".into())),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
+                row()
+                    .gap(px(10.))
+                    .child(ui::kit_icon(
+                        if connected { "smartphone" } else { "cast" },
+                        19.,
+                        fg_color(),
+                    ))
                     .child(
-                        div()
-                            .truncate()
-                            .text_sm()
-                            .text_color(fg_secondary())
-                            .child(title),
-                    )
-                    .when(active && !view.format.is_empty(), |col| {
-                        col.child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(fg_muted())
-                                .child(detail),
+                        label(
+                            view.phone.clone().unwrap_or_else(|| "青野投屏".into()),
+                            16.,
+                            fg_color(),
                         )
-                    }),
-            )
-            .when(active, |bar| {
-                let label = if self.natural {
-                    "开启清晰增强"
-                } else if !view.enhanced && !view.format.is_empty() {
-                    "显卡未启用增强，当前使用标准缩放"
+                        .max_w(px(if compact { 108. } else { 220. }))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .truncate(),
+                    ),
+            );
+        if connected {
+            bar = bar.child(indicator(status, color));
+            if live {
+                let fps = if view.sampled {
+                    format!("{} FPS", view.fps)
                 } else {
-                    "关闭清晰增强"
+                    "统计中".into()
                 };
-                bar.child(
+                let size = view
+                    .format
+                    .split(" · ")
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned();
+                bar = bar
+                    .child(div().h(px(16.)).w(px(1.)).bg(border()))
+                    .child(label(size, 13., fg_secondary()).truncate())
+                    .child(
+                        label(fps, 14., fg_color())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .flex_none(),
+                    );
+            }
+        }
+        bar = bar.child(div().flex_1());
+        if !connected {
+            bar = bar.child(indicator(status, color));
+        }
+        let mut tools = row().flex_none().gap(px(4.));
+        if live {
+            let sharp = if self.natural {
+                "开启清晰增强"
+            } else if !view.enhanced {
+                "显卡未启用增强，当前为标准缩放"
+            } else {
+                "关闭清晰增强"
+            };
+            tools = tools
+                .child(
+                    ui::mini(
+                        "cast-stats",
+                        "activity",
+                        if self.details {
+                            "收起性能数据"
+                        } else {
+                            "查看性能数据"
+                        },
+                    )
+                    .when(self.details, |b| b.bg(border_soft()))
+                    .on_click(cx.listener(|panel, _, window, cx| {
+                        panel.details = !panel.details;
+                        panel.layout(window.scale_factor());
+                        cx.notify();
+                    })),
+                )
+                .child(
                     ui::mini(
                         "cast-sharp",
                         if self.natural { "image" } else { "sparkles" },
-                        label,
+                        sharp,
                     )
                     .on_click(cx.listener(|panel, _, _, cx| {
                         panel.natural = !panel.natural;
@@ -334,171 +411,417 @@ impl Render for Panel {
                         }
                         cx.notify();
                     })),
-                )
-                .child(
-                    ui::mini("cast-full", "maximize", "切换全屏")
-                        .on_click(cx.listener(|_, _, w, _| w.toggle_fullscreen())),
-                )
-                .child(
-                    ui::action_button("cast-stop", "unplug", "断开投屏", true).on_click(
-                        cx.listener(|panel, _, _, _| {
-                            if let Some(r) = &panel.receiver {
-                                r.disconnect()
-                            }
-                        }),
-                    ),
-                )
-            });
-        let page = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .text_color(fg_color())
-            .bg(rail_color())
-            .child(bar);
-        if active {
-            return page.bg(rgb(0x101112)).into_any_element();
+                );
         }
-        let error = self
-            .error
-            .as_deref()
-            .or_else(|| view.error.then_some(view.notice.as_str()));
-        let body = div()
-            .flex_1()
+        tools = tools.child(
+            ui::mini(
+                "cast-full",
+                if fullscreen { "minimize" } else { "maximize" },
+                if fullscreen {
+                    "退出全屏 · Esc"
+                } else {
+                    "全屏"
+                },
+            )
+            .on_click(cx.listener(|_, _, window, _| window.toggle_fullscreen())),
+        );
+        bar = bar.child(tools);
+        if connected {
+            bar = bar.child(
+                ui::action_button(
+                    "cast-stop",
+                    "unplug",
+                    if view.phase == Phase::Reconnecting {
+                        "取消重连"
+                    } else {
+                        "结束投屏"
+                    },
+                    true,
+                )
+                .h(px(34.))
+                .on_click(cx.listener(|panel, _, _, _| {
+                    if let Some(r) = &panel.receiver {
+                        r.disconnect()
+                    }
+                })),
+            );
+        }
+        bar
+    }
+
+    fn metrics(&self, window: &Window) -> Div {
+        let v = &self.view;
+        let strip = row()
+            .flex_none()
             .w_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(18.));
-        let refresh = ui::action_button(
+            .h(px(METRICS))
+            .px(px(18.))
+            .bg(surface_color());
+        if !v.sampled {
+            return strip.child(label("正在采集性能数据…", 13., fg_secondary()));
+        }
+        let mut details = vec![];
+        if let Some(fps) = v.encoded {
+            details.push(format!("编码 {fps}"));
+        }
+        details.extend([
+            format!("接收 {}", v.received),
+            format!("显示 {} FPS", v.fps),
+        ]);
+        if window.viewport_size().width >= px(950.) {
+            if let Some((_, limit)) = v.format.split_once(" · ") {
+                details.push(limit.to_owned());
+            }
+            if v.phone_hz > 0 {
+                details.push(format!("手机 {} Hz", v.phone_hz));
+            }
+            if v.capture_hz > 0 {
+                details.push(format!("虚拟屏 {} Hz", v.capture_hz));
+            }
+        }
+        strip
+            .child(label(details.join("    "), 13., fg_secondary()).truncate())
+            .child(div().flex_1())
+            .child(label(format!("{:.1} Mbps", v.mbps), 13., fg_secondary()))
+            .child(label(
+                format!("已修复 {} 包", v.repaired),
+                13.,
+                fg_secondary(),
+            ))
+            .child(label(
+                format!("未恢复 {} 包", v.lost),
+                13.,
+                if v.lost == 0 {
+                    fg_secondary()
+                } else {
+                    warning_text()
+                },
+            ))
+    }
+
+    fn refresh(&self, retry: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        ui::action_button(
             "cast-refresh",
             "refresh-cw",
-            if self.receiver.is_none() {
-                "重新启动"
-            } else {
-                "刷新配对码"
-            },
-            false,
+            if retry { "重试" } else { "刷新二维码" },
+            retry,
         )
         .on_click(cx.listener(|panel, _, _, cx| {
             panel.error = None;
-            if let Some(r) = &panel.receiver {
-                if let Err(e) = r.refresh() {
+            if let Some(server) = &panel.receiver {
+                if let Err(e) = server.refresh() {
                     panel.error = Some(e.to_string())
                 }
             } else {
                 panel.start()
             }
             cx.notify();
-        }));
-        if self.receiver.is_none() || view.addresses.is_empty() {
-            return page
-                .child(
-                    body.child(ui::kit_icon("wifi-off", 38., fg_secondary()))
-                        .child(
-                            error
-                                .unwrap_or("未检测到局域网地址，请连接 Wi-Fi 或网线后重试。")
-                                .to_owned(),
-                        )
-                        .child(refresh),
-                )
-                .into_any_element();
-        }
-        let size = if narrow { 220. } else { 246. };
-        let qr = div()
-            .size(px(size))
-            .rounded(px(14.))
-            .bg(rgb(0xffffff))
-            .overflow_hidden()
-            .when_some(self.qr.clone(), |card, image| {
-                card.child(img(image).size_full())
-            });
-        let count = view.addresses.split(',').count();
-        let network = if count > 1 {
-            format!("局域网直连 · 已检测到 {count} 个本机地址")
+        }))
+    }
+
+    fn pairing(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let size = window.viewport_size();
+        let scale = (f32::from(size.width) / 990.)
+            .min(f32::from(size.height) / 650.)
+            .clamp(0.81, 1.42);
+        let code = (248. * scale).round();
+        let remaining = self.view.expires_in;
+        let short = size.height < px(565.);
+        let left = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w(px(388. * scale))
+            .gap(px(if short { 8. } else { 15. }))
+            .child(scene(if short { 274. } else { 362. * scale }))
+            .child(
+                label("扫码连接这台电脑", (26. * scale).max(22.), fg_color())
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(3.))
+                    .child(label(
+                        "手机与电脑连接同一局域网",
+                        (15. * scale).max(14.),
+                        fg_secondary(),
+                    ))
+                    .child(label(
+                        "打开「青野投屏」，点「扫码配对」",
+                        (15. * scale).max(14.),
+                        fg_secondary(),
+                    )),
+            );
+        let mut right = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(14.))
+            .child(
+                div()
+                    .size(px(code))
+                    .rounded(px(16.))
+                    .overflow_hidden()
+                    .bg(rgb(0xffffff))
+                    .when_some(self.qr.clone(), |d, q| d.child(img(q).size_full())),
+            )
+            .child(
+                row()
+                    .child(ui::kit_icon("clock", 15., fg_secondary()))
+                    .child(label(
+                        format!("{:02}:{:02} 后自动更新", remaining / 60, remaining % 60),
+                        13.,
+                        fg_secondary(),
+                    )),
+            );
+        if self.view.paired.is_empty() {
+            right = right.child(self.refresh(false, cx));
         } else {
-            view.addresses.clone()
-        };
-        let mut info=div().flex().flex_col().w(px(if narrow{336.}else{394.})).gap(px(14.))
-            .child(div().text_size(px(24.)).font_weight(FontWeight::SEMIBOLD).child("把手机画面投到这台电脑"))
-            .child(div().text_sm().line_height(px(24.)).text_color(fg_secondary())
-                .child("手机和电脑连入同一局域网，打开安卓版「青野投屏」，选择「扫码配对」。已配对的手机可直接选择这台电脑。"))
-            .child(div().flex().items_center().gap(px(6.)).child(ui::kit_icon("wifi",16.,fg_secondary()))
-                .child(div().flex_1().truncate().text_sm().child(network)))
-            .child(div().text_sm().text_color(fg_muted()).child("二维码 2 分钟后自动更新，关闭窗口即停止接收。"));
-        if self.confirm {
-            info = info
-                .child(
-                    div()
-                        .text_sm()
-                        .child("解除所有手机配对？再次连接需要重新扫码。"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(
-                            ui::action_button("cast-cancel", "x", "取消", false).on_click(
-                                cx.listener(|panel, _, _, cx| {
-                                    panel.confirm = false;
-                                    cx.notify()
-                                }),
-                            ),
-                        )
-                        .child(
-                            ui::action_button("cast-forget", "unlink", "确认解除", true)
-                                .on_click(cx.listener(|panel, _, _, cx| panel.clear(cx))),
-                        ),
-                );
-        } else {
-            info = info.child(div().flex().gap(px(8.)).child(refresh).when(
-                !view.paired.is_empty(),
-                |row| {
-                    row.child(
-                        ui::action_button("cast-unlink", "unlink", "解除配对", false).on_click(
+            right = right.child(
+                row()
+                    .child(
+                        ui::action_button("cast-back", "arrow-left", "返回", false).on_click(
                             cx.listener(|panel, _, _, cx| {
-                                panel.confirm = true;
+                                panel.show_code = false;
                                 cx.notify()
                             }),
                         ),
                     )
-                },
+                    .child(self.refresh(false, cx)),
+            );
+        }
+        row()
+            .justify_center()
+            .gap(px(54. * scale))
+            .child(left)
+            .child(right)
+    }
+
+    fn waiting(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let v = &self.view;
+        let size = window.viewport_size();
+        let scale = (f32::from(size.width) / 990.)
+            .min(f32::from(size.height) / 650.)
+            .clamp(0.75, 1.52);
+        let no_link = self.receiver.is_none() || v.addresses.is_empty();
+        let (title, hint) = match v.phase {
+            Phase::Reconnecting => (
+                "正在重新连接",
+                "请保持手机联网，恢复后会自动继续投屏。".to_owned(),
+            ),
+            Phase::Buffering => ("正在恢复画面", "连接仍在，正在请求新的画面。".to_owned()),
+            Phase::Starting => ("正在接收画面", "已连接手机，正在准备第一帧。".to_owned()),
+            _ if no_link => (
+                "暂时无法接收投屏",
+                self.error
+                    .clone()
+                    .unwrap_or_else(|| "请连接 Wi-Fi 或网线，再重新检测。".into()),
+            ),
+            _ if v.error || self.error.is_some() => (
+                "投屏已中断",
+                self.error.clone().unwrap_or_else(|| v.notice.clone()),
+            ),
+            _ => (
+                "等待手机投屏",
+                format!("在手机的「我的电脑」里选择 {}，点「开始投屏」。", v.name),
+            ),
+        };
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12. * scale))
+            .max_w(px(670. * scale))
+            .child(scene(408. * scale))
+            .child(
+                label(title, (28. * scale).max(23.), fg_color())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .mt(px(6. * scale)),
+            )
+            .child(
+                label(
+                    hint,
+                    (15. * scale).max(14.),
+                    if v.error || no_link {
+                        warning_text()
+                    } else {
+                        fg_secondary()
+                    },
+                )
+                .text_center(),
+            );
+        if no_link {
+            body = body.child(div().mt(px(10.)).child(self.refresh(true, cx)));
+        } else if v.phase == Phase::Idle {
+            if v.error {
+                body = body.child(
+                    label(
+                        format!("配对仍有效，在手机上选择 {} 再点「开始投屏」。", v.name),
+                        14.,
+                        fg_secondary(),
+                    )
+                    .text_center(),
+                );
+            }
+            body = body.child(div().mt(px(10. * scale)).child(
+                ui::action_button("cast-add", "qr-code", "配对新手机", false).on_click(
+                    cx.listener(|panel, _, _, cx| {
+                        panel.show_code = true;
+                        panel.confirm = false;
+                        panel.error = None;
+                        if let Some(r) = &panel.receiver {
+                            panel.view = r.snapshot()
+                        }
+                        cx.notify();
+                    }),
+                ),
             ));
         }
-        page.child(
-            body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(if narrow { 22. } else { 38. }))
-                    .child(qr)
-                    .child(info),
+        body
+    }
+
+    fn bottom(&self, cx: &mut Context<Self>) -> Div {
+        let mut footer = row()
+            .px(px(24.))
+            .h(px(60.))
+            .flex_none()
+            .w_full()
+            .border_t_1()
+            .border_color(border_soft())
+            .bg(rail_color());
+        if self.confirm {
+            return footer
+                .child(ui::kit_icon("triangle-alert", 17., warning_text()))
+                .child(label(
+                    "所有手机下次都需重新扫码，确定解除？",
+                    14.,
+                    fg_color(),
+                ))
+                .child(div().flex_1())
+                .child(
+                    ui::action_button("cast-cancel", "x", "取消", false).on_click(cx.listener(
+                        |panel, _, _, cx| {
+                            panel.confirm = false;
+                            cx.notify()
+                        },
+                    )),
+                )
+                .child(
+                    ui::action_button("cast-forget", "unlink", "确认解除", true)
+                        .on_click(cx.listener(|panel, _, _, cx| panel.clear(cx))),
+                );
+        }
+        footer = footer
+            .child(ui::kit_icon("monitor", 17., fg_secondary()))
+            .child(
+                label(self.view.name.clone(), 14., fg_secondary())
+                    .truncate()
+                    .max_w(px(224.)),
+            );
+        if self.view.paired.is_empty() {
+            return footer
+                .child(div().flex_1())
+                .child(ui::kit_icon("shield-check", 16., fg_secondary()))
+                .child(label("仅共享画面", 13., fg_secondary()));
+        }
+        footer
+            .child(div().w(px(1.)).h(px(16.)).mx(px(6.)).bg(border()))
+            .child(ui::kit_icon("smartphone", 16., fg_secondary()))
+            .child(
+                label(
+                    format!("已配对  {}", self.view.paired.join("、")),
+                    14.,
+                    fg_secondary(),
+                )
+                .truncate(),
             )
-            .when(!view.paired.is_empty(), |s| {
-                s.child(
-                    div()
-                        .text_sm()
-                        .truncate()
-                        .max_w(px(580.))
-                        .text_color(fg_secondary())
-                        .child(format!("已配对   {}", view.paired.join("  ·  "))),
-                )
-            })
-            .when(error.is_some() || !view.notice.is_empty(), |s| {
-                s.child(
-                    div()
-                        .max_w(px(610.))
-                        .text_sm()
-                        .text_color(if error.is_some() {
-                            danger_text()
-                        } else {
-                            fg_secondary()
-                        })
-                        .child(error.unwrap_or(&view.notice).to_owned()),
-                )
-            }),
-        )
-        .into_any_element()
+            .child(div().flex_1())
+            .child(
+                ui::action_button("cast-unlink", "unlink", "解除全部配对", false)
+                    .h(px(32.))
+                    .text_size(px(13.))
+                    .on_click(cx.listener(|panel, _, _, cx| {
+                        panel.confirm = true;
+                        cx.notify()
+                    })),
+            )
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut page = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_color(fg_color())
+            .bg(bg_color())
+            .when_some(self.focus.as_ref(), |d, f| d.track_focus(f))
+            .on_key_down(cx.listener(|panel, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "escape" {
+                    if panel.confirm {
+                        panel.confirm = false
+                    } else if panel.show_code {
+                        panel.show_code = false
+                    } else if w.is_fullscreen() {
+                        w.toggle_fullscreen()
+                    } else {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .child(self.top(window, cx));
+        if self.view.phase == Phase::Live {
+            if self.details {
+                page = page.child(self.metrics(window))
+            }
+            return page
+                .child(div().flex_1().bg(rgb(0x000000)))
+                .into_any_element();
+        }
+        let pairing = self.view.phase == Phase::Idle
+            && self.receiver.is_some()
+            && !self.view.addresses.is_empty()
+            && (self.view.paired.is_empty() || self.show_code);
+        let body = if pairing {
+            if self.qr.is_none() {
+                self.qr = qr_image(&self.view.qr);
+            }
+            self.pairing(window, cx)
+        } else {
+            self.waiting(window, cx)
+        };
+        let mut stage = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .child(ui::desk_texture())
+            .child(body);
+        if pairing && (self.error.is_some() || self.view.error && self.view.paired.is_empty()) {
+            stage = stage.child(
+                div().absolute().bottom(px(8.)).child(label(
+                    self.error
+                        .clone()
+                        .unwrap_or_else(|| self.view.notice.clone()),
+                    13.,
+                    warning_text(),
+                )),
+            );
+        }
+        page.child(stage)
+            .when(
+                self.view.phase == Phase::Idle && self.receiver.is_some(),
+                |d| d.child(self.bottom(cx)),
+            )
+            .into_any_element()
     }
 }
