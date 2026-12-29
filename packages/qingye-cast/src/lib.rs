@@ -1,4 +1,5 @@
 mod media;
+mod pacing;
 mod repair;
 mod rtp;
 mod video;
@@ -117,6 +118,7 @@ pub struct SenderFlow {
     pub sent: u8,
     pub tier: u8,
     pub peak_ms: u16,
+    pub rtt_ms: Option<u16>,
     pub dropped: u32,
 }
 
@@ -639,9 +641,23 @@ mod tests {
         assert_eq!(next["media"], 3);
         assert_eq!(next["nack"], true);
         assert_eq!(next["flow"], true);
+        assert_eq!(next["pace"], true);
         assert_ne!(first["key"], next["key"]);
-        link.write_all(&[1])?;
+        link.write_all(&[1, 2])?;
         link.flush()?;
+        loop {
+            let mut size = [0u8; 2];
+            link.read_exact(&mut size)?;
+            let mut message = vec![0u8; u16::from_be_bytes(size) as usize];
+            link.read_exact(&mut message)?;
+            if message[1] == 204 {
+                assert_eq!(&message[8..12], b"QRTT");
+                assert_eq!(&message[12..16], &2u32.to_be_bytes());
+                assert_eq!(&message[16..], &[0; 8]);
+                break;
+            }
+            assert_eq!(message[1], 201);
+        }
         media::check_loopback_retry(&mut link, &next)?;
         let start = Instant::now();
         while !server.snapshot().sampled && start.elapsed() < Duration::from_secs(2) {

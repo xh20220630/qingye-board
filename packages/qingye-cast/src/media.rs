@@ -71,15 +71,20 @@ fn health(control: Duration, media: Duration) -> Health {
     }
 }
 
-// RFC 4571 在已配对的 TLS 控制连接上分帧，避免为接收反馈再开一个 UDP 端口。
 fn sender_flow(packet: &[u8]) -> Option<super::SenderFlow> {
-    let [sent, tier, high, low, a, b, c, d] = *packet.get(12..)? else {
+    let rtt_ms = match packet.len() {
+        20 => None,
+        22 => Some(u16::from_be_bytes([packet[20], packet[21]])),
+        _ => return None,
+    };
+    let [sent, tier, high, low, a, b, c, d] = packet[12..20] else {
         return None;
     };
     Some(super::SenderFlow {
         sent,
         tier,
         peak_ms: u16::from_be_bytes([high, low]),
+        rtt_ms,
         dropped: u32::from_be_bytes([a, b, c, d]),
     })
 }
@@ -112,6 +117,16 @@ impl Recovery {
         self.attempts = self.attempts.saturating_add(1);
         true
     }
+}
+
+// RFC 4571 在已配对的 TLS 控制连接上分帧。旧手机固定发 1，不会收到扩展反馈。
+fn probe_reply(id: u8, repaired: u32, lost: u32) -> [u8; 26] {
+    let mut p = [0; 26];
+    p[..14].copy_from_slice(&[0, 24, 0x80, 204, 0, 5, 0, 0, 0, 1, b'Q', b'R', b'T', b'T']);
+    p[17] = id;
+    p[18..22].copy_from_slice(&repaired.to_be_bytes());
+    p[22..26].copy_from_slice(&lost.to_be_bytes());
+    p
 }
 
 fn feedback(
@@ -185,7 +200,7 @@ pub(super) fn receive(
     let stats = Stats::default();
     let exit = AtomicBool::new(false);
     // 只在解码器建好第一张纹理之前容纳额外的压缩参考帧，播放阶段仍限制为六帧。
-    let (send, frames) = mpsc::sync_channel::<crate::rtp::Frame>(18);
+    let (send, frames) = mpsc::sync_channel::<(crate::rtp::Frame, Instant)>(18);
     let queued = AtomicU32::new(0);
     let primed = AtomicBool::new(false);
     // 短轮询让丢包后的关键帧请求不必等下一次手机心跳。
@@ -261,7 +276,7 @@ pub(super) fn receive(
                     stats.picture_in.store(true, Relaxed);
                     stats.received.fetch_add(1, Relaxed);
                     let depth = queued.fetch_add(1, Relaxed);
-                    if (depth < 6 || !primed.load(Relaxed)) && send.try_send(frame).is_ok() {
+                    if (depth < 6 || !primed.load(Relaxed)) && send.try_send((frame, now)).is_ok() {
                         true
                     } else {
                         queued.fetch_sub(1, Relaxed);
@@ -292,30 +307,34 @@ pub(super) fn receive(
                 warm.send(())?;
                 let mut format = None;
                 let mut refresh_ms = 80;
+                let mut playout = crate::pacing::Playout::default();
                 while !exit.load(Relaxed) {
-                    let mut frame = match frames.recv_timeout(Duration::from_millis(refresh_ms)) {
-                        Ok(f) => f,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            refresh_ms = 80;
-                            video.options = shared.options.load(Relaxed);
-                            if video.refresh()? {
-                                let (us, fast) = video.gpu();
-                                stats.gpu_us.store(us, Relaxed);
-                                stats.gpu_fast.store(fast, Relaxed);
-                                let mut state = shared.state.lock().unwrap();
-                                state.view.output(video.sizes);
-                                format = None;
+                    let (mut frame, mut arrived) =
+                        match frames.recv_timeout(Duration::from_millis(refresh_ms)) {
+                            Ok(f) => f,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                                refresh_ms = 80;
+                                video.options = shared.options.load(Relaxed);
+                                if video.refresh()? {
+                                    let (us, fast) = video.gpu();
+                                    stats.gpu_us.store(us, Relaxed);
+                                    stats.gpu_fast.store(fast, Relaxed);
+                                    let mut state = shared.state.lock().unwrap();
+                                    state.view.output(video.sizes);
+                                    format = None;
+                                }
+                                continue;
                             }
-                            continue;
-                        }
-                        Err(_) => break,
-                    };
+                            Err(_) => break,
+                        };
                     queued.fetch_sub(1, Relaxed);
                     video.options = shared.options.load(Relaxed);
-                    // 不等下一帧。短时积压时仍解码参考帧，省去旧帧缩放和提交开销。
-                    // 连续滚动时即使队列从未清空，也要定期提交画面。
-                    for _ in 0..queued.load(Relaxed).min(5) {
-                        let Ok(newer) = frames.try_recv() else { break };
+                    let skip = crate::pacing::skip_count(queued.load(Relaxed), arrived.elapsed());
+                    for _ in 0..skip {
+                        let Ok((newer, newer_at)) = frames.try_recv() else {
+                            break;
+                        };
+                        arrived = newer_at;
                         queued.fetch_sub(1, Relaxed);
                         if !newer.key {
                             video.push(frame, false)?;
@@ -324,12 +343,25 @@ pub(super) fn receive(
                         frame = newer;
                     }
                     let f = frame.format;
+                    if format.is_none_or(|(old, _)| old != f) {
+                        playout = crate::pacing::Playout::default();
+                    }
+                    let wait = playout.delay(
+                        frame.stamp,
+                        arrived,
+                        Instant::now(),
+                        skip > 0 || queued.load(Relaxed) > 0,
+                    );
+                    if !wait.is_zero() {
+                        thread::sleep(wait);
+                    }
                     let shown = video.push(frame, true)?;
                     refresh_ms = if shown { 80 } else { 8 };
                     let (us, fast) = video.gpu();
                     stats.gpu_us.store(us, Relaxed);
                     stats.gpu_fast.store(fast, Relaxed);
                     if shown {
+                        playout.submitted(Instant::now());
                         primed.store(true, Relaxed);
                         stats.shown.fetch_add(1, Relaxed);
                         stats.picture_out.store(true, Relaxed);
@@ -353,7 +385,7 @@ pub(super) fn receive(
             if reply(
                 tls,
                 json!({"ssrc":source,"key":hex(&key),"port":VIDEO_PORT,
-                    "media": if ticket.is_some(){3}else{2},"resume":ticket,"nack":nack,"flow":true}),
+                    "media": if ticket.is_some(){3}else{2},"resume":ticket,"nack":nack,"flow":true,"pace":true}),
             )
             .is_err()
             {
@@ -364,6 +396,7 @@ pub(super) fn receive(
             let mut last = (0, 0);
             let start = Instant::now();
             let mut heartbeat = start;
+            let mut last_echo = start - Duration::from_secs(1);
             let mut media = start;
             let mut pending = Some(start);
             let mut retries = 0u32;
@@ -377,7 +410,20 @@ pub(super) fn receive(
                 match tls.read(&mut signal) {
                     Ok(0) => return Ok(End::Network("手机连接已关闭")),
                     Ok(_) if signal[0] == 0 => return Ok(End::Stopped),
-                    Ok(_) => heartbeat = Instant::now(),
+                    Ok(_) => {
+                        heartbeat = Instant::now();
+                        if signal[0] >= 2 && last_echo.elapsed() >= Duration::from_millis(50) {
+                            let echo = probe_reply(
+                                signal[0],
+                                stats.repaired.load(Relaxed),
+                                stats.lost.load(Relaxed),
+                            );
+                            if tls.write_all(&echo).and_then(|_| tls.flush()).is_err() {
+                                return Ok(End::Network("发往手机的延迟反馈超时"));
+                            }
+                            last_echo = heartbeat;
+                        }
+                    }
                     Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
                     Err(_) => return Ok(End::Network("手机控制连接中断")),
                 }
@@ -480,6 +526,17 @@ fn flow_requires_exact_payload() {
     assert_eq!(sender_flow(&bytes[..19]), None);
     bytes.push(0);
     assert_eq!(sender_flow(&bytes), None);
+    bytes[20] = 1;
+    bytes.push(55);
+    assert_eq!(sender_flow(&bytes).unwrap().rtt_ms, Some(311));
+    assert_eq!(f.rtt_ms, None);
+    assert_eq!(
+        probe_reply(2, 3, 9),
+        [
+            0, 24, 0x80, 204, 0, 5, 0, 0, 0, 1, b'Q', b'R', b'T', b'T', 0, 0, 0, 2, 0, 0, 0, 3, 0,
+            0, 0, 9
+        ]
+    );
 }
 
 #[test]

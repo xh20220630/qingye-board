@@ -669,13 +669,21 @@ impl Panel {
         }
         let mut pipeline = vec![];
         if let Some(flow) = v.flow {
+            if let Some(ms) = flow.rtt_ms {
+                pipeline.push(format!("往返 {ms} ms"));
+            }
             if flow.tier == 5 {
                 pipeline.push("温控限帧".to_string());
             } else if flow.tier > 0 && wide {
                 pipeline.push("网络降档".to_string());
             }
-            pipeline.push(format!("手机排队峰值 {} ms", flow.peak_ms));
-            pipeline.push(format!("发送前丢弃 {} 帧", flow.dropped));
+            if wide {
+                pipeline.push(format!("手机排队峰值 {} ms", flow.peak_ms));
+                pipeline.push(format!("发送前丢弃 {} 帧", flow.dropped));
+            } else {
+                pipeline.push(format!("排队峰值 {} ms", flow.peak_ms));
+                pipeline.push(format!("丢弃 {} 帧", flow.dropped));
+            }
         }
         if v.skipped > 0 {
             pipeline.push(format!("电脑跳过 {} 帧", v.skipped));
