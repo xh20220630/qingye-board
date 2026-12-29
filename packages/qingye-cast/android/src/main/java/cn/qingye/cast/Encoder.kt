@@ -22,6 +22,8 @@ internal class SyncRequest {
     private var pending = false
     private var next = 0L
     private var interval = 80L
+    private var lastKey = -1000L
+    private var cooldown = 60L
 
     fun request() {
         pending = true
@@ -29,8 +31,11 @@ internal class SyncRequest {
 
     fun received(now: Long) {
         pending = false
-        next = now + 60
-        interval = 80
+        // 连续的 PLI 和本机溢出可能同时请求关键帧，限制大 IDR 自身造成的二次拥塞。
+        cooldown = if (now - lastKey < 320) min(240L, cooldown * 2) else 60L
+        lastKey = now
+        next = now + cooldown
+        interval = max(80L, cooldown)
     }
 
     fun due(now: Long): Boolean {

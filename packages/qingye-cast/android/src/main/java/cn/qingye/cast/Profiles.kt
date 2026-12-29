@@ -100,6 +100,22 @@ internal class RateControl {
     private var lastRate = -2000L
     private var pressure = false
     private var peakLoss = -1
+    private var pendingStress = 0
+    private var lastStress = -30000L
+    private var lastAcute = -30000L
+    private var lowMotion = 0
+    private var ceilingPercent = 100
+
+    // 低帧率内容只需较低的总码率，避免用 120 帧的预算制造 30 帧的大包。
+    fun cadence(encoded: Int, configured: Int) {
+        if (configured < 90 || encoded * 4 >= configured * 3) {
+            lowMotion = 0
+            ceilingPercent = 100
+        } else if (encoded >= 16) {
+            lowMotion++
+            if (lowMotion >= 2) ceilingPercent = if (encoded <= 40) 55 else 75
+        }
+    }
     private var beforeHeat = 0
     private var lastHot = 0L
 
@@ -123,25 +139,43 @@ internal class RateControl {
         atFloorSince = -1
     }
 
-    fun update(now: Long, fraction: Int, overloaded: Boolean, current: Int, target: Int): Int {
+    fun update(
+        now: Long,
+        fraction: Int,
+        overloaded: Boolean,
+        current: Int,
+        target: Int,
+        stress: Int = 0,
+    ): Int {
         // 背压和接收报告不同步，一个采样周期内以最差的一次为准。
         pressure = pressure || overloaded
         peakLoss = max(peakLoss, fraction)
-        if (now - lastSample < 400 || (peakLoss < 0 && !pressure)) return current
+        pendingStress = max(pendingStress, stress)
+        if (peakLoss < 0 && !pressure && pendingStress == 0) return current
+        val urgent = pendingStress == 2 || peakLoss >= 10
+        if (now - lastSample < (if (urgent) 160 else 400)) return current
         if (now - lastSample > 1500) {
             good = 0
             bad = 0
             atFloorSince = -1
         }
         lastSample = now
-        val slow = pressure
+        val slow = pressure || pendingStress > 0
         val loss = peakLoss
+        val acute = pendingStress == 2
         pressure = false
         peakLoss = -1
-        val floor = min(target, max(4_000_000, target * 2 / 5))
+        pendingStress = 0
+        val nominalFloor = min(target, max(4_000_000, target * 2 / 5))
+        val ceiling = (target.toLong() * ceilingPercent / 100).toInt().coerceAtLeast(nominalFloor)
+        // 往返超时或积压跨越多帧时允许暂时突破常规下限，避免丢包和大 IDR 互相放大。
+        if (acute) lastAcute = now
+        val floor = if (acute || current < nominalFloor && now - lastAcute < 3000)
+            min(nominalFloor, max(5_000_000, target / 5)) else nominalFloor
         if (loss >= 3 || slow) {
+            lastStress = now
             good = 0
-            bad = (bad + if (loss >= 10) 2 else 1).coerceAtMost(16)
+            bad = (bad + if (urgent) 2 else 1).coerceAtMost(16)
             // 只有连续在码率下限仍跟不上才重建编码器。滚动与大关键帧常造成单次突峰。
             if (current <= floor && tier < 4) {
                 if (atFloorSince < 0) atFloorSince = now
@@ -149,20 +183,25 @@ internal class RateControl {
                 if (now - atFloorSince >= hold && now - lastChange >= 8000)
                     change(tier + 1, now)
             } else atFloorSince = -1
-            if (bad >= 2 && now - lastRate >= 750 && current > floor) {
+            val coolDown = if (acute) 350L else 750L
+            if (bad >= 2 && now - lastRate >= coolDown && current > floor) {
                 lastRate = now
-                val percent = if (loss >= 10) 70L else 84L
+                val percent = if (urgent) 70L else 84L
                 return max(floor, (current * percent / 100).toInt())
             }
         } else {
             atFloorSince = -1
             bad = max(0, bad - 1)
             good++
-            if (good >= 20 && tier > 0 && !hot && now - lastChange >= 12000 && current >= target)
+            if (good >= 20 && tier > 0 && !hot && now - lastChange >= 12000 && current >= ceiling)
                 change(tier - 1, now)
-            if (good >= 3 && now - lastRate >= 1000 && current < target) {
+            if (current > ceiling && now - lastRate >= 800) {
                 lastRate = now
-                return min(target, current + max(1_000_000, target / 16))
+                return max(ceiling, current - target / 8)
+            }
+            if (good >= 4 && now - lastStress >= 2500 && now - lastRate >= 1000 && current < ceiling) {
+                lastRate = now
+                return min(ceiling, current + max(800_000, target / 28))
             }
         }
         return current

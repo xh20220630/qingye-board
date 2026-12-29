@@ -189,7 +189,7 @@ class ProjectionService : Service() {
                     val resumable = cfg.optInt("media", 1) >= 3
                     ticket = if (resumable) cfg.getString("resume") else null
                     pairs.recent(host)
-                    Control(link.socket).use { control ->
+                    Control(link.socket, cfg.optBoolean("pace")).use { control ->
                         connectedAt = SystemClock.elapsedRealtime()
                         Status.recovering = false
                         Status.text = "正在准备画面"
@@ -260,6 +260,7 @@ class ProjectionService : Service() {
         var measured = SystemClock.elapsedRealtime()
         var frames = 0
         var appliedTier = -1
+        var nextPressure = 0L
         val power = getSystemService(PowerManager::class.java)
         try {
             while (!stopping.get() && !control.closed.get()) {
@@ -321,8 +322,13 @@ class ProjectionService : Service() {
                 if (sender.needsKey() || requested) enc.keyframe()
                 val ratio = control.loss.getAndSet(-1)
                 val overloaded = control.slow.getAndSet(false) or sender.congested()
-                if (ratio >= 0 || overloaded) {
-                    enc.bitrate(controlRate.update(now, ratio, overloaded, enc.rate, enc.mode.rate))
+                var stress = 0
+                if (now >= nextPressure) {
+                    nextPressure = now + 100
+                    stress = maxOf(sender.pressure(), control.probe?.pressure() ?: 0)
+                }
+                if (ratio >= 0 || overloaded || stress > 0) {
+                    enc.bitrate(controlRate.update(now, ratio, overloaded, enc.rate, enc.mode.rate, stress))
                     sender.setRate(enc.rate)
                 }
                 if (enc.step(sender)) frames++
@@ -331,7 +337,10 @@ class ProjectionService : Service() {
                     val fps = ((frames * 1000.0 / (now - measured)) + 0.5).toInt()
                     val hz = (screen.mode.refreshRate + 0.5f).toInt()
                     val vd = ((display?.display?.refreshRate ?: 0f) + 0.5f).toInt()
-                    sender.telemetry(hz, vd, fps, enc.rate, appliedTier, now - measured)
+                    controlRate.cadence(fps, m.fps)
+                    sender.telemetry(
+                        hz, vd, fps, enc.rate, appliedTier, now - measured, control.probe?.delay() ?: -1
+                    )
                     val note =
                         when {
                             !sender.modern -> "\n电脑端版本较旧，升级后可启用高分辨率及丢包修复。"

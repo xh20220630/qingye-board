@@ -219,4 +219,115 @@ class TransportTest {
         repeat(1000) { now += pacer.delay(now, 1150, 60_000_000, true) }
         assertTrue(now in 1_070_000_000L..1_080_000_000L)
     }
+
+    @Test
+    fun probeIgnoresDuplicatesAndDetectsRisingDelay() {
+        val probe = LinkProbe()
+        probe.start(2, 1000)
+        probe.reply(2, 0, 0, 1005)
+        probe.reply(2, 10, 8, 1105)
+        assertEquals(5, probe.delay())
+        assertEquals(0, probe.pressure())
+        probe.start(3, 1200)
+        probe.reply(3, 0, 0, 1232)
+        assertEquals(1, probe.pressure())
+        probe.start(4, 1400)
+        probe.reply(4, 0, 10, 1410)
+        assertEquals(2, probe.pressure())
+        probe.start(5, 2000)
+        assertEquals(2, probe.pressure())
+        assertEquals(-1, probe.delay())
+    }
+
+    @Test
+    fun probeUsesOnlyEchoedIdsAndPreservesSlowFeedback() {
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            Socket(server.inetAddress, server.localPort).use { socket ->
+                server.accept().use { pc ->
+                    pc.soTimeout = 1000
+                    Control(socket, true).use { control ->
+                        val id = pc.getInputStream().read()
+                        assertEquals(2, id)
+                        val echo = ByteBuffer.allocate(26)
+                            .putShort(24).put(0x80.toByte()).put(204.toByte()).putShort(5)
+                            .putInt(1).putInt(0x51525454).putInt(id).putInt(3).putInt(9)
+                        pc.getOutputStream().write(echo.array())
+                        val probe = control.probe!!
+                        val end = System.nanoTime() + 1_000_000_000L
+                        while (probe.delay() < 0 && System.nanoTime() < end) Thread.sleep(2)
+                        assertTrue(probe.delay() >= 0)
+                        assertFalse(control.slow.get())
+                        assertEquals(2, probe.pressure())
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun flowWithRttKeepsTheOldPrefix() {
+        val output = mutableListOf<ByteArray>()
+        val repair = RepairPackets(1) { data, count -> output.add(data.copyOf(count)) }
+        repair.flow(120, 1, 36, 55)
+        repair.flow(120, 1, 36, 55, 311)
+        assertEquals(22, output.last().size)
+        assertArrayEquals(output.first().copyOfRange(12, 20), output.last().copyOfRange(12, 20))
+        assertEquals(311, ByteBuffer.wrap(output.last()).getShort(20).toInt())
+    }
+
+    @Test
+    fun severeQueuePressureCanBreakTheOldFloorWithoutChangingFps() {
+        val ctl = RateControl()
+        val target = 60_000_000
+        var rate = target
+        repeat(5) { rate = ctl.update(it * 400L, 0, false, rate, target, 2) }
+        assertEquals(12_000_000, rate)
+        assertEquals(0, ctl.tier)
+        repeat(3) { rate = ctl.update(2000L + it * 500L, 0, false, rate, target) }
+        assertEquals(12_000_000, rate)
+        repeat(70) { rate = ctl.update(3500L + it * 500L, 0, false, rate, target) }
+        assertEquals(target, rate)
+    }
+
+    @Test
+    fun contentCadenceDoesNotToggleOnAnIsolatedSlowSecond() {
+        val ctl = RateControl()
+        val target = 60_000_000
+        ctl.cadence(30, 120)
+        assertEquals(target, ctl.update(0, 0, false, target, target))
+        ctl.cadence(30, 120)
+        var rate = target
+        repeat(6) { rate = ctl.update(1000L + it * 1000L, 0, false, rate, target) }
+        assertEquals(33_000_000, rate)
+        ctl.cadence(118, 120)
+        // 按真实的周期反馈间隔观察升码率，超过 1.5 秒的反馈中断需要先重新探测。
+        assertTrue(ctl.update(7000L, 0, false, rate, target) > rate)
+    }
+
+    @Test
+    fun sustainedKeyframeRequestsBackOffButRecoverAfterQuiet() {
+        val sync = SyncRequest()
+        sync.received(0)
+        sync.received(100)
+        sync.request()
+        assertFalse(sync.due(160))
+        assertTrue(sync.due(220))
+        sync.received(700)
+        sync.request()
+        assertTrue(sync.due(760))
+    }
+
+    @Test
+    fun packetBurstsScaleWithAvailableThroughput() {
+        fun firstDelay(rate: Int): Int {
+            val pacer = Pacer()
+            for (i in 1..30) {
+                if (pacer.delay(1_000_000_000L, 1000, rate) != 0L) return i
+            }
+            return -1
+        }
+        assertEquals(10, firstDelay(16_000_000))
+        assertEquals(16, firstDelay(32_000_000))
+        assertEquals(20, firstDelay(52_000_000))
+    }
 }

@@ -197,12 +197,13 @@ internal class RepairPackets(private val ssrc: Int, private val emit: (ByteArray
         send(102, 19)
     }
 
-    fun flow(sent: Int, tier: Int, peakMs: Int, discarded: Int) {
+    fun flow(sent: Int, tier: Int, peakMs: Int, discarded: Int, rtt: Int = -1) {
         wire[12] = sent.coerceIn(0, 255).toByte()
         wire[13] = tier.toByte()
         header.putShort(14, peakMs.coerceIn(0, 65535).toShort())
         header.putInt(16, discarded)
-        send(103, 20)
+        if (rtt >= 0) header.putShort(20, rtt.coerceAtMost(65534).toShort())
+        send(103, if (rtt >= 0) 22 else 20)
     }
 }
 
@@ -213,8 +214,10 @@ internal class Pacer {
 
     fun delay(now: Long, size: Int, rate: Int, catchUp: Boolean = false): Long {
         bytes += size
-        if (bytes < 10_000) return 0
-        val wireRate = maxOf(20_000_000L, rate.toLong() * (if (catchUp) 20 else 15) / 10)
+        // 低码率缩小批次以抑制突发，高码率避免亚毫秒唤醒拖慢发送线程。
+        val burst = (rate / 4_000).coerceIn(5_000, 10_000)
+        if (bytes < burst) return 0
+        val wireRate = maxOf(16_000_000L, rate.toLong() * (if (catchUp) 20 else 15) / 10)
         val interval = bytes * 8_000_000_000L / wireRate
         val offset = if (due == 0L) 0L else (due - now).coerceIn(-interval / 2, 4_000_000L)
         due = now + offset + interval
@@ -241,6 +244,7 @@ internal class SendQueue(private val clock: () -> Long = System::nanoTime) {
     private val readable = lock.newCondition()
     private val writable = lock.newCondition()
     val congested = AtomicBoolean()
+    val stalled = AtomicBoolean()
     val requestKey = AtomicBoolean()
     val dropped = AtomicInteger()
     val peakMs = AtomicInteger()
@@ -256,7 +260,8 @@ internal class SendQueue(private val clock: () -> Long = System::nanoTime) {
     fun offer(frame: Sample): Unit = lock.withLock {
         val oldest = frames.peekFirst()
         val age = if (oldest == null) 0 else clock() - oldest.queuedNs
-        if (frames.size >= 3 || age >= 18_000_000L) congested.set(true)
+        if (frames.size >= 3 || age >= 14_000_000L) congested.set(true)
+        if (age >= 32_000_000L) stalled.set(true)
         if (frame.key) {
             if (requestKey.get() || frames.size >= 2 || age >= 12_000_000L ||
                 (oldest != null && oldest.mode != frame.mode)) clear()
@@ -269,6 +274,7 @@ internal class SendQueue(private val clock: () -> Long = System::nanoTime) {
             if (frames.size >= 5) writable.await(2, TimeUnit.MILLISECONDS)
             val waited = frames.peekFirst()?.let { clock() - it.queuedNs } ?: 0
             if (frames.size >= 5 || waited >= 45_000_000L) {
+                stalled.set(true)
                 // 只有 nal_ref_idc 为零的帧可以独立丢掉。其余帧保留已排队的有效前缀，等待 IDR 接续。
                 if (!frame.disposable()) requestKey.set(true)
                 dropped.incrementAndGet()
@@ -285,6 +291,7 @@ internal class SendQueue(private val clock: () -> Long = System::nanoTime) {
         while (frames.isEmpty() && left > 0) left = readable.awaitNanos(left)
         val frame = frames.pollFirst() ?: return null
         val ms = ((clock() - frame.queuedNs) / 1_000_000L).toInt()
+        if (ms >= 42) stalled.set(true)
         peakMs.accumulateAndGet(ms) { a, b -> maxOf(a, b) }
         catchingUp = frames.isNotEmpty()
         writable.signal()
@@ -350,9 +357,11 @@ internal class Sender(
         }
     private val crypto = Srtp(key, source)
     private val queue = SendQueue()
+    private val lastNack = AtomicInteger()
     private val pacer = Pacer()
     private val sent = AtomicInteger()
     private var sendingKey = false
+    private var pacingRate = 0
     private val packet = ByteBuffer.allocateDirect(1600)
     private val retryPacket = ByteBuffer.allocateDirect(1600)
     @Volatile private var retries: RetryCache? = null
@@ -372,6 +381,7 @@ internal class Sender(
 
     fun resend(first: Int, mask: Int) {
         val cache = retries ?: return
+        lastNack.addAndGet(1 + Integer.bitCount(mask))
         var flags = (mask shl 1) or 1
         var seq = first
         while (flags != 0 && !closing) {
@@ -393,7 +403,7 @@ internal class Sender(
         val inner = if (cache == null) 0 else
             ((data[15].toInt() and 255) shl 8) or (data[16].toInt() and 255)
         val n = crypto.seal(data, count)
-        val wait = pacer.delay(System.nanoTime(), n, rate, sendingKey || queue.catchingUp)
+        val wait = pacer.delay(System.nanoTime(), n, pacingRate, sendingKey || queue.catchingUp)
         if (wait > 0) LockSupport.parkNanos(wait)
         cache?.keep(inner, data, n, System.nanoTime())
         packet.clear()
@@ -431,6 +441,8 @@ internal class Sender(
                     val frame = queue.poll(600)
                     if (frame == null) packets.heartbeat()
                     else {
+                        // 一个大帧发送期间降码率只影响后续帧，避免已经在途的 IDR 被再次拖慢。
+                        pacingRate = maxOf(rate, pacingRate * 3 / 4)
                         sendingKey = frame.key
                         packets.frame(frame.mode, frame.timeUs, frame.units, frame.key)
                         sendingKey = false
@@ -439,7 +451,7 @@ internal class Sender(
                     val sample = metrics
                     if (sample != null && sample !== lastMetrics) {
                         repair?.telemetry(sample[0], sample[1], sample[2], sample[3])
-                        if (reportFlow) repair?.flow(sample[4], sample[5], sample[6], sample[7])
+                        if (reportFlow) repair?.flow(sample[4], sample[5], sample[6], sample[7], sample[8])
                         lastMetrics = sample
                     }
                 }
@@ -459,17 +471,28 @@ internal class Sender(
 
     fun congested() = queue.congested.getAndSet(false)
 
+    fun pressure(): Int {
+        val nack = lastNack.getAndSet(0)
+        return when {
+            queue.stalled.getAndSet(false) || nack >= 8 -> 2
+            nack >= 3 -> 1
+            else -> 0
+        }
+    }
+
     fun resetWindow() {
         sent.set(0)
         queue.peakMs.set(0)
     }
 
-    fun telemetry(screen: Int, capture: Int, encoded: Int, rate: Int, tier: Int, elapsedMs: Long) {
+    fun telemetry(
+        screen: Int, capture: Int, encoded: Int, rate: Int, tier: Int, elapsedMs: Long, rtt: Int
+    ) {
         this.rate = rate
         val fps = ((sent.getAndSet(0) * 1000L + elapsedMs / 2) / elapsedMs).toInt()
         metrics =
             intArrayOf(
-                screen, capture, encoded, rate, fps, tier, queue.peakMs.getAndSet(0), queue.dropped.get()
+                screen, capture, encoded, rate, fps, tier, queue.peakMs.getAndSet(0), queue.dropped.get(), rtt
             )
     }
 
