@@ -1,18 +1,18 @@
 [
   {
-    "tag_name": "cast-android-v1.1.8",
+    "tag_name": "cast-android-v1.1.9",
     "assets": [
       {
         "name": "QingyeCast.apk",
-        "label": "android-10008-55ae17eea5fafa8443480aff5a5561fd671fa9aaab1088a9d2a26e706c250c17",
+        "label": "android-10009-40011dd1e37e997db10b6c885e9e32b298253c006443ac819822001b3356031a",
         "size": 1501734
       }
     ],
     "changes": [
-      "快速滑动时优先保留高帧率",
-      "优化大帧发送，减少排队卡顿",
-      "缩短丢包后等待画面的时间",
-      "配合新版工作台查看发送帧率"
+      "快速滚动时提前缓解发送拥堵",
+      "按画面帧率控制视频码率",
+      "减少反复请求关键帧造成的停顿",
+      "配合新工作台查看网络往返耗时"
     ]
   }
 ]
