@@ -1,4 +1,4 @@
-name: 青野投屏 Android
+name: 青野设备 Android
 
 on:
   push:
@@ -89,7 +89,7 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             cp QingyeCast.apk "$versioned"
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --title "青野投屏 Android $VERSION" --latest=false \
+              --target "$GITHUB_SHA" --title "青野设备 Android $VERSION" --latest=false \
               --notes-file release-notes.txt \
               "QingyeCast.apk#android-$CODE-$digest" "$versioned" QingyeCast.apk.sha256
           fi

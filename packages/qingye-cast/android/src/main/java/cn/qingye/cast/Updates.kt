@@ -263,7 +263,7 @@ internal class Updates(private val app: Context) {
             info.versionName != release.name || !release.newerThan(Installed(current.code(), current.versionName.orEmpty()))
         ) throw UpdateError("安装包版本与发布记录不符，或已安装此版本。请重新检查更新。")
         if (current.signers().isNullOrEmpty() || current.signers() != info.signers())
-            throw UpdateError("安装包和当前应用的签名不同，无法覆盖安装。请确认使用的是青野投屏正式版。")
+            throw UpdateError("安装包和当前应用的签名不同，无法覆盖安装。请确认使用的是青野设备正式版。")
     }
 
     fun obtain(release: Release, transfer: Transfer, progress: (Long) -> Unit, verifying: () -> Unit) {

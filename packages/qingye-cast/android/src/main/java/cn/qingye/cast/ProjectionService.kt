@@ -84,7 +84,7 @@ class ProjectionService : Service() {
             val notification =
                 Notification.Builder(this, CHANNEL)
                     .setSmallIcon(R.drawable.ic_cast)
-                    .setContentTitle("青野投屏 · " + host.name)
+                    .setContentTitle("青野设备 · " + host.name)
                     .setContentText("正在共享屏幕，点此查看状态")
                     .setOngoing(true)
                     .setContentIntent(open)
@@ -134,7 +134,7 @@ class ProjectionService : Service() {
                             result =
                                 when (e) {
                                     is java.net.ConnectException,
-                                    is java.net.SocketTimeoutException -> "连接超时，请打开电脑端投屏窗口并检查局域网"
+                                    is java.net.SocketTimeoutException -> "连接超时，请打开电脑上的青野设备并检查局域网"
                                     is javax.net.ssl.SSLException -> "无法验证电脑身份，请重新扫码配对"
                                     else -> "投屏中断 · " + (e.message ?: "请重新连接")
                                 }
@@ -296,7 +296,7 @@ class ProjectionService : Service() {
                         if (existing == null) {
                             display =
                                 projection.createVirtualDisplay(
-                                    "青野投屏",
+                                    "青野设备",
                                     m.width,
                                     m.height,
                                     metrics.densityDpi,

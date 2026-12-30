@@ -24,6 +24,7 @@ class MainActivity : CastActivity() {
     private val scanNet = Executors.newSingleThreadExecutor()
     private val connector = Executors.newSingleThreadExecutor()
     private val updates by lazy { UpdateCenter.from(this) }
+    private val standalonePreview by lazy { packageName == "cn.qingye.cast.preview" }
     private val nearby = linkedMapOf<String, Host>()
     private val updated = mutableMapOf<String, Long>()
     private lateinit var content: LinearLayout
@@ -86,7 +87,7 @@ class MainActivity : CastActivity() {
         running = true
         preferRefreshRate()
         updates.refreshLocal()
-        updates.check(false)
+        if (!standalonePreview) updates.check(false)
         updates.onHomeChange = { if (running && !Status.active) render() }
         if (!Status.active && lastSeen != Status.text) message = Status.text
         render()
@@ -200,7 +201,7 @@ class MainActivity : CastActivity() {
         val dialog = AlertDialog.Builder(this).setTitle(host.name).create()
         dialog.setView(
             group().apply {
-                row(text("上次连接地址  " + host.ip, 14, muted), 0)
+                row(text("电脑编号  " + host.id.take(6).uppercase(), 14, muted), 0)
                 row(
                     action("移除这台电脑", R.drawable.ic_unlink) {
                         dialog.dismiss()
@@ -244,7 +245,7 @@ class MainActivity : CastActivity() {
                             val state = if (online == null) "上次连接" else "在线"
                             row(
                                 text(
-                                    state + "  ·  " + host.ip,
+                                    state + "  ·  " + host.id.take(6).uppercase(),
                                     14,
                                     if (online == null) muted else green,
                                 ),
@@ -258,7 +259,13 @@ class MainActivity : CastActivity() {
                 },
                 0,
             )
-            row(action("开始投屏", R.drawable.ic_play, true) { start(host) }, 18)
+            row(action("文件与消息", R.drawable.ic_message, true) {
+                startActivity(
+                    Intent(this@MainActivity, TransferActivity::class.java)
+                        .putExtra("id", host.id).putExtra("ip", host.ip)
+                )
+            }, 16)
+            row(action("开始投屏", R.drawable.ic_play) { start(host) }, 10)
         }
 
     private fun render() {
@@ -276,7 +283,7 @@ class MainActivity : CastActivity() {
                     ImageView(this@MainActivity).apply { setImageResource(R.drawable.ic_cast) },
                     LinearLayout.LayoutParams(dp(32), dp(32)),
                 )
-                expand(text("青野投屏", 21, ink, true).apply { setPadding(dp(10), 0, 0, 0) })
+                expand(text("青野设备", 21, ink, true).apply { setPadding(dp(10), 0, 0, 0) })
                 if (!active && linked.isNotEmpty())
                     addView(iconButton("扫码添加电脑", R.drawable.ic_scan, ::scan))
                 minimumHeight = dp(50)
@@ -355,7 +362,7 @@ class MainActivity : CastActivity() {
                 if (compact) 12 else 18,
             )
             content.row(
-                text("在同一局域网的电脑上打开「青野投屏」\n扫描窗口中的配对码", 15, muted).apply { gravity = Gravity.CENTER },
+                text("在同一局域网的电脑上打开「青野设备」\n扫描窗口中的配对码", 15, muted).apply { gravity = Gravity.CENTER },
                 8,
             )
             content.row(
@@ -373,7 +380,7 @@ class MainActivity : CastActivity() {
                                 AlertDialog.Builder(this@MainActivity)
                                     .setTitle("切换电脑")
                                     .setSingleChoiceItems(
-                                        linked.map { it.name }.toTypedArray(),
+                                        linked.map { it.name + " · " + it.id.take(6).uppercase() }.toTypedArray(),
                                         linked.indexOf(host),
                                     ) { d, i ->
                                         selected = linked[i].id
@@ -411,7 +418,8 @@ class MainActivity : CastActivity() {
             if (unpaired.isEmpty()) content.row(text("正在局域网中查找…", 14, muted), 7)
         }
         content.row(
-            option("检查更新", "v" + updates.local.name, R.drawable.ic_update) { openUpdates(true) },
+            if (standalonePreview) text("独立试用版 · " + updates.local.name, 14, muted).apply { gravity = Gravity.CENTER }
+            else option("检查更新", "v" + updates.local.name, R.drawable.ic_update) { openUpdates(true) },
             if (compact) 14 else 22,
         )
     }
@@ -495,7 +503,7 @@ class MainActivity : CastActivity() {
                         result.fold(
                             {
                                 selected = it.id
-                                "配对成功，可以开始投屏"
+                                "配对成功，可以互传文件、发消息或投屏"
                             },
                             { it.message ?: "配对失败，请重新扫码" },
                         )

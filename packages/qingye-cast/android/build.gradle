@@ -41,6 +41,7 @@ android {
         create('preview') {
             initWith release
             signingConfig signingConfigs.debug
+            if (project.hasProperty('castStandalonePreview')) applicationIdSuffix '.preview'
         }
     }
     externalNativeBuild {

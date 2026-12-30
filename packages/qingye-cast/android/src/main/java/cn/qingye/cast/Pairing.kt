@@ -123,33 +123,30 @@ internal class Pairs(context: Context) {
     }
 }
 
+// 电脑证书由每台工作台独立生成。信任来源是扫码固定的叶证书指纹，不采信局域网广播。
+internal class PairedComputerTrust(pin: String) : X509TrustManager {
+    private val expected = pin.unhex().also { require(it.size == 32) }
+
+    override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+        throw CertificateException("不接受客户端证书")
+    }
+
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+        val cert = chain.firstOrNull() ?: throw CertificateException("缺少电脑证书")
+        val actual = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+        if (!MessageDigest.isEqual(expected, actual)) throw CertificateException("电脑身份发生变化，请重新扫码")
+        cert.checkValidity()
+    }
+}
+
 internal class Link(val ip: String, pin: String) : Closeable {
     val socket: SSLSocket
 
     init {
         require(lan(ip) && pin.length == 64)
-        val expected = pin.unhex()
-        // 二维码固定接收端证书。广播地址即使被替换，也必须先完成同一身份的握手。
-        val trust =
-            object : X509TrustManager {
-                override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-
-                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
-                    throw CertificateException("不接受客户端证书")
-                }
-
-                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-                    val cert = chain.firstOrNull() ?: throw CertificateException("缺少电脑证书")
-                    if (
-                        !MessageDigest.isEqual(
-                            expected,
-                            MessageDigest.getInstance("SHA-256").digest(cert.encoded),
-                        )
-                    )
-                        throw CertificateException("电脑身份发生变化，请重新扫码")
-                    cert.checkValidity()
-                }
-            }
+        val trust = PairedComputerTrust(pin)
         val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
         socket = ctx.socketFactory.createSocket() as SSLSocket
         try {

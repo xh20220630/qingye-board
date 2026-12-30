@@ -98,7 +98,7 @@ class UpdateActivity : CastActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         } catch (_: Exception) {
             awaitingPermission = false
-            Toast.makeText(this, "请在系统设置中允许青野投屏安装应用。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "请在系统设置中允许青野设备安装应用。", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -202,7 +202,7 @@ class UpdateActivity : CastActivity() {
         val heading = when (phase) {
             Phase.CURRENT -> "已是最新版本"
             Phase.INSTALLED -> "更新成功"
-            else -> "青野投屏 " + (release?.name ?: local.name)
+            else -> "青野设备 " + (release?.name ?: local.name)
         }
         body.row(centered(heading, if (small) 23 else 26, ink, true), if (small) 6 else 16)
         val subtitle = when {
@@ -215,7 +215,7 @@ class UpdateActivity : CastActivity() {
             Phase.CHECKING -> status("正在检查更新", "正在获取最新的发布信息…", true, false)
             Phase.DOWNLOADING -> downloadPanel(requireNotNull(release)).also { progress(state.bytes, release.length) }
             Phase.VERIFYING -> status("正在校验安装包", "核对文件完整性、应用签名和版本号。", true, false)
-            Phase.PERMISSION -> status("允许安装更新", "请在系统设置中允许青野投屏安装应用。返回后，在系统弹窗中确认更新。", false, false)
+            Phase.PERMISSION -> status("允许安装更新", "请在系统设置中允许青野设备安装应用。返回后，在系统弹窗中确认更新。", false, false)
             Phase.READY -> status("安装包已下载", state.detail.ifEmpty { "安装前将再次核对版本和签名。" }, false, false)
             Phase.PREPARING -> status("正在准备安装", "校验完成后将打开系统安装界面。", true, false)
             Phase.CONFIRMING -> status("等待系统确认", "请在系统安装界面确认更新。", true, false)

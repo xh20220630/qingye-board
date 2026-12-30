@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <application android:name=".CastApplication" android:label="青野投屏" android:icon="@drawable/ic_cast" android:theme="@style/CastTheme"
+    <application android:name=".CastApplication" android:label="青野设备" android:icon="@drawable/ic_cast" android:theme="@style/CastTheme"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/backup_rules"
         android:usesCleartextTraffic="false" android:supportsRtl="true">
         <activity android:name=".ScannerActivity" android:exported="false" android:theme="@style/ScannerTheme"/>
@@ -21,6 +21,9 @@
         </activity>
         <service android:name=".ProjectionService" android:foregroundServiceType="mediaProjection" android:exported="false"/>
         <activity android:name=".UpdateActivity" android:exported="false"/>
+        <activity android:name=".TransferActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"/>
         <receiver android:name=".UpdateReceiver" android:exported="false"/>
     </application>
 </manifest>

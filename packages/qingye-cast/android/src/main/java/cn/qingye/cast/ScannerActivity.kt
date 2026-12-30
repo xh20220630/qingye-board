@@ -168,7 +168,7 @@ class ScannerActivity : Activity(), TextureView.SurfaceTextureListener {
                                 setResult(RESULT_OK, Intent().putExtra("qr", text))
                                 finish()
                             } else {
-                                if (text != null) hint.text = "请扫描青野投屏窗口中的二维码"
+                                if (text != null) hint.text = "请扫描青野设备窗口中的二维码"
                                 source.addCallbackBuffer(bytes)
                             }
                         }

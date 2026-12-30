@@ -1,0 +1,4 @@
+<resources>
+    <string name="transfer_device">加密直连 · 本机 %1$s</string>
+    <string name="transfer_progress">正在传输 · %1$d%%</string>
+</resources>
