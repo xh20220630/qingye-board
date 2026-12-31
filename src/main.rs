@@ -1,14 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
+mod activity;
 mod app;
+mod bookmarks;
 mod brand_assets;
-mod capture;
 mod chat;
+mod dpapi;
 mod image_import;
 mod instance;
-mod model;
+mod listeners;
+mod live;
 mod net;
+mod overlay;
+mod projects;
+mod publishing;
 mod remote;
 mod secrets;
 mod store;
@@ -31,6 +37,10 @@ use gpui::{
 use gpui_platform::application;
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--activity")) {
+        activity::run();
+        return;
+    }
     if image_import::picker_mode() || remote::answer_prompt() || accounts::service_mode() {
         return;
     }
@@ -92,23 +102,33 @@ fn main() {
                     ..Default::default()
                 },
                 move |window, cx| {
-                    window.on_window_should_close(cx, |_window, cx| {
-                        if crate::tray::should_intercept_close() {
-                            crate::tray::hide_main_window();
-                        } else {
-                            // Keep the single HWND alive while GPUI drains pending accessibility events.
-                            cx.quit();
-                        }
-                        false
-                    });
                     #[cfg(all(debug_assertions, feature = "dev-tools"))]
                     if preview {
+                        window.on_window_should_close(cx, |_, cx| {
+                            cx.quit();
+                            false
+                        });
                         return development::preview_root(window, cx);
                     }
                     let app = cx.new(GxboardApp::new);
                     if let Some(instance) = instance {
                         instance.connect(&app, window, cx);
                     }
+                    let owner = app.downgrade();
+                    window.on_window_should_close(cx, move |_window, cx| {
+                        if crate::tray::should_intercept_close() {
+                            crate::tray::hide_main_window();
+                        } else if owner
+                            .update(cx, |app, cx| app.review_quit(cx))
+                            .unwrap_or(false)
+                        {
+                            crate::tray::review_exit();
+                        } else {
+                            // Keep the main HWND alive while GPUI drains pending accessibility events.
+                            cx.quit();
+                        }
+                        false
+                    });
                     cx.new(|cx| gpui_component::Root::new(app, window, cx))
                 },
             )

@@ -325,7 +325,8 @@ impl GxboardApp {
             .cloned()
             .map(|site| {
                 let running = self
-                    .software_processes
+                    .services
+                    .processes
                     .contains_key(&format!("site:{}", site.id));
                 let id_preview = site.id.clone();
                 let id_deploy = site.id.clone();
@@ -624,7 +625,7 @@ impl GxboardApp {
             last_deploy: "尚未部署".to_string(),
         };
         if let Some(id) = self.features.ops.editing_site.clone() {
-            if self.software_processes.contains_key(&format!("site:{id}")) {
+            if self.services.processes.contains_key(&format!("site:{id}")) {
                 self.set_toast("请先停止站点预览", cx);
                 return;
             }
@@ -656,8 +657,8 @@ impl GxboardApp {
 
     pub(super) fn site_preview_toggle(&mut self, id: String, cx: &mut Context<Self>) {
         let key = format!("site:{id}");
-        if let Some(mut child) = self.software_processes.remove(&key) {
-            crate::app::software_runtime::stop_process_tree(&mut child);
+        if let Some(mut child) = self.services.processes.remove(&key) {
+            crate::app::services::stop_process_tree(&mut child);
             self.set_toast("本地预览已停止", cx);
             cx.notify();
             return;
@@ -691,7 +692,7 @@ impl GxboardApp {
         }
         match command.spawn() {
             Ok(child) => {
-                self.software_processes.insert(key, child);
+                self.services.processes.insert(key, child);
                 self.set_toast(format!("本地预览已启动：http://127.0.0.1:{port}/"), cx);
             }
             Err(error) => {
@@ -797,8 +798,8 @@ impl GxboardApp {
     }
 
     pub(super) fn site_delete(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Some(mut child) = self.software_processes.remove(&format!("site:{id}")) {
-            crate::app::software_runtime::stop_process_tree(&mut child);
+        if let Some(mut child) = self.services.processes.remove(&format!("site:{id}")) {
+            crate::app::services::stop_process_tree(&mut child);
         }
         if self.features.ops.editing_site.as_deref() == Some(&id) {
             self.clear_site()
@@ -966,8 +967,8 @@ impl GxboardApp {
 
     pub(super) fn tunnel_toggle(&mut self, cx: &mut Context<Self>) {
         if self.features.ops.tunnel_running {
-            if let Some(mut child) = self.software_processes.remove("tunnel") {
-                crate::app::software_runtime::stop_process_tree(&mut child);
+            if let Some(mut child) = self.services.processes.remove("tunnel") {
+                crate::app::services::stop_process_tree(&mut child);
             }
             self.features.ops.tunnel_running = false;
             self.features.ops.tunnel_output = "隧道已停止".to_string();
@@ -1004,7 +1005,7 @@ impl GxboardApp {
                 ops.tunnel_starting = false;
                 match result.take().unwrap() {
                     Ok((child, url, log)) => {
-                        app.software_processes.insert("tunnel".to_string(), child);
+                        app.services.processes.insert("tunnel".to_string(), child);
                         ops.tunnel_running = true;
                         ops.tunnel_public_url = url.clone();
                         ops.tunnel_output = format!("隧道进程已启动   {url}\n\n{log}");
@@ -1014,7 +1015,7 @@ impl GxboardApp {
                 cx.notify()
             });
             if let Some(Ok((mut child, _, _))) = result {
-                super::software_runtime::stop_process_tree(&mut child)
+                super::services::stop_process_tree(&mut child)
             }
         })
         .detach()

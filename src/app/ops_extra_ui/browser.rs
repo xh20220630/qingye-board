@@ -727,6 +727,10 @@ impl GxboardApp {
             }
         };
         let owner = cx.weak_entity();
+        let folder_shell = item
+            .dir()
+            .then(|| self.shell_target(Some(&item.name)))
+            .flatten();
         let open_label = if item.dir() || item.link() {
             "打开目录"
         } else {
@@ -787,6 +791,14 @@ impl GxboardApp {
             let mut m = m.item(command(&owner, "folder-open", open_label, |a, cx| {
                 a.open_entry(cx)
             }));
+            if let Some((host, path)) = folder_shell.clone() {
+                m = m.item(command(
+                    &owner,
+                    "square-terminal",
+                    "在此目录打开终端",
+                    move |app, cx| app.open_folder_shell(&host, &path, cx),
+                ));
+            }
             for (icon, task) in [
                 ("download", Task::Download),
                 ("pencil", Task::Rename),
@@ -1034,6 +1046,28 @@ impl GxboardApp {
             .into_any_element()
     }
 
+    fn shell_target(&self, folder: Option<&str>) -> Option<(String, String)> {
+        let ops = &self.features.ops;
+        let b = &ops.browser;
+        let host = ops.selected_ssh.as_ref()?;
+        let profile = self.state.ssh_profiles.iter().find(|p| &p.id == host)?;
+        if !ops.detail.sessions.contains(host)
+            || !(profile.is_local_config() || matches!(profile.kind.as_str(), "" | "ssh"))
+            || b.pending_path.is_some()
+            || b.failed_path.is_some()
+            || b.editing_path
+            || !b.path.starts_with('/')
+        {
+            return None;
+        }
+        let path = match folder {
+            Some(name) if !name.contains('/') && !matches!(name, "." | "..") => join(&b.path, name),
+            Some(_) => return None,
+            None => b.path.clone(),
+        };
+        safe(&path).then(|| (host.clone(), path))
+    }
+
     fn file_nav(&self, cx: &mut Context<Self>) -> AnyElement {
         let b = &self.features.ops.browser;
         let mut nav = row()
@@ -1131,6 +1165,24 @@ impl GxboardApp {
                 cx.notify()
             })),
         )
+        .when_some(self.shell_target(None), |s, (host, path)| {
+            s.child(
+                mini("folder-terminal", "square-terminal", "在当前目录新建终端")
+                    .when(b.width >= 620., |button| {
+                        button.w_auto().px_2().gap_1().child("在此打开终端")
+                    })
+                    .on_click(cx.listener(move |a, _, _, cx| {
+                        if a.shell_target(None)
+                            .as_ref()
+                            .is_some_and(|(id, dir)| *id == host && *dir == path)
+                        {
+                            a.open_folder_shell(&host, &path, cx);
+                        } else {
+                            a.set_toast("目录已变化，请再次确认当前位置", cx);
+                        }
+                    })),
+            )
+        })
         .child(
             mini("refresh-files", "refresh-cw", "刷新目录").on_click(cx.listener(|a, _, _, cx| {
                 if a.features.ops.sftp_running || a.features.ops.browser.task.is_some() {
@@ -1159,7 +1211,6 @@ impl GxboardApp {
         } else {
             window.viewport_size().width.as_f32()
                 - self.rail_width(window)
-                - self.dock_width(window)
                 // 首帧尚未测量内容，预留工作区两侧间距即可。
                 - 2. * crate::ui::workspace::GUTTER
         };

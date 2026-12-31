@@ -1,8 +1,10 @@
 use super::*;
 use crate::app::{acp, state::FeatureState, studio::mini};
 use crate::store::{AiProfile, Settings};
-use gpui_component::Disableable;
-use std::{os::windows::process::CommandExt, process::Command};
+use gpui_component::{Disableable, scroll::ScrollableElement};
+
+mod directory;
+pub(in crate::app) use directory::ProviderDirectory;
 
 const PRESETS: &[(&str, &str, &str)] = &[
     ("DeepSeek", "https://api.deepseek.com", "deepseek-flash"),
@@ -26,7 +28,6 @@ const PRESETS: &[(&str, &str, &str)] = &[
     ("Kimi", "https://api.moonshot.ai/v1", ""),
     ("智谱", "https://open.bigmodel.cn/api/paas/v4", ""),
     ("Ollama", "http://localhost:11434/v1", ""),
-    ("自定义", "", ""),
 ];
 
 pub(in crate::app) fn init_providers(s: &mut Settings, f: &mut FeatureState) {
@@ -45,13 +46,27 @@ pub(in crate::app) fn init_providers(s: &mut Settings, f: &mut FeatureState) {
             key: s.ai_api_key.clone(),
         });
     }
-    f.settings.provider_id = s.ai_active.clone();
     f.settings.acp_tab = !s.ai_acp.is_empty();
-    f.forms.ai_name = s
+    let profile = s
         .ai_profiles
         .iter()
         .find(|p| p.id == s.ai_active)
-        .map_or_else(|| "DeepSeek".into(), |p| p.name.clone());
+        .or_else(|| s.ai_profiles.first());
+    f.settings.directory.open = profile.is_none();
+    if let Some(profile) = profile {
+        replace_form(f, profile.clone());
+    }
+}
+
+fn replace_form(f: &mut FeatureState, profile: AiProfile) -> AiProfile {
+    use std::mem::replace;
+    AiProfile {
+        id: replace(&mut f.settings.provider_id, profile.id),
+        name: replace(&mut f.forms.ai_name, profile.name),
+        base: replace(&mut f.forms.ai_base, profile.base),
+        model: replace(&mut f.forms.ai_model, profile.model),
+        key: replace(&mut f.forms.ai_key, profile.key),
+    }
 }
 
 fn valid_base(base: &str) -> bool {
@@ -65,53 +80,13 @@ fn valid_base(base: &str) -> bool {
     })
 }
 
-fn directory() -> Result<Vec<(String, String)>, String> {
-    let result = Command::new("curl.exe")
-        .creation_flags(0x08000000)
-        .args([
-            "--disable",
-            "--fail",
-            "--silent",
-            "--max-time",
-            "20",
-            "--max-filesize",
-            "20971520",
-            "https://models.dev/api.json",
-        ])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !result.status.success() {
-        return Err("无法读取 Models.dev，请检查网络或使用内置预设".into());
-    }
-    let data: serde_json::Value =
-        serde_json::from_slice(&result.stdout).map_err(|e| e.to_string())?;
-    let mut list = data
-        .as_object()
-        .ok_or("目录格式异常")?
-        .values()
-        .filter_map(|p| {
-            let base = p["api"].as_str()?;
-            let name = p["name"].as_str()?;
-            (p["npm"] == "@ai-sdk/openai-compatible"
-                && valid_base(base)
-                && base.starts_with("https://")
-                && !base.contains(['{', '}', '$'])
-                && !name.trim().is_empty())
-            .then(|| (name.to_owned(), base.to_owned()))
-        })
-        .collect::<Vec<_>>();
-    list.sort();
-    list.dedup();
-    Ok(list)
-}
-
 fn row() -> Div {
     div().flex().items_center().gap_2().min_w_0()
 }
 fn stack() -> Div {
     div().flex().flex_col().gap_3().min_w_0().w_full()
 }
-fn brand_badge(id: &str, index: usize) -> Div {
+fn brand_badge(id: &str, label: &str) -> Div {
     let name = match id {
         "claude" | "api.anthropic.com" => "claude-code",
         "api.openai.com" => "codex",
@@ -119,7 +94,6 @@ fn brand_badge(id: &str, index: usize) -> Div {
         _ => id,
     };
     if let Some(asset) = crate::brand_assets::brand(name) {
-        // 供应商与软件库使用同一组品牌前景和底色，不受按钮强调色影响。
         return crate::ui::workspace::brand_tile(32., asset.bg).child(
             svg()
                 .size(px(20.))
@@ -127,44 +101,41 @@ fn brand_badge(id: &str, index: usize) -> Div {
                 .text_color(rgb(asset.fg)),
         );
     }
-    badge(
-        match id {
-            "localhost" | "127.0.0.1" => "server",
-            "gemini" | "generativelanguage.googleapis.com" => "sparkles",
-            _ => "cloud",
-        },
-        index,
-    )
-}
-
-fn badge(glyph: &'static str, index: usize) -> Div {
-    div()
-        .size(px(31.))
-        .flex_none()
-        .rounded(px(6.))
+    let tile = ws::well(32.)
         .bg(inset_color())
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(kit_icon(glyph, 17., tone(index % 3)))
+        .border_color(border_soft())
+        .text_color(fg_secondary())
+        .font_weight(WEIGHT_SEMIBOLD);
+    match id {
+        "localhost" | "127.0.0.1" => tile.child(kit_icon("server", 17., fg_secondary())),
+        "gemini" | "generativelanguage.googleapis.com" => {
+            tile.child(kit_icon("sparkles", 17., tone(0)))
+        }
+        _ => tile.child(
+            label
+                .chars()
+                .next()
+                .unwrap_or('?')
+                .to_uppercase()
+                .to_string(),
+        ),
+    }
 }
 
 impl GxboardApp {
-    fn edit_provider(&mut self, p: AiProfile, cx: &mut Context<Self>) {
+    fn edit_provider(&mut self, profile: AiProfile, cx: &mut Context<Self>) {
+        let previous = replace_form(&mut self.features, profile);
         let ui = &mut self.features.settings;
+        // 添加时暂存原编辑内容。新表单的密钥只来自本次选择，不复用原供应商的值。
+        if ui.directory.open && !previous.id.is_empty() {
+            ui.previous_profile = Some(previous);
+        }
         ui.ai_epoch += 1;
         ui.message.clear();
         ui.models.clear();
-        ui.provider_id = p.id;
         ui.ai_remove = false;
-        ui.directory.clear();
-        let f = &mut self.features.forms;
-        f.ai_provider_filter.clear();
-        f.ai_model_filter.clear();
-        f.ai_name = p.name;
-        f.ai_base = p.base;
-        f.ai_model = p.model;
-        f.ai_key = p.key;
+        ui.directory.open = false;
+        self.features.forms.ai_model_filter.clear();
         cx.notify()
     }
     pub(super) fn begin_api_request(&mut self, cx: &mut Context<Self>) -> Option<u64> {
@@ -217,6 +188,7 @@ impl GxboardApp {
         s.ai_model = p.model;
         s.ai_api_key = p.key;
         ui.ai_remove = false;
+        ui.previous_profile = None;
         self.reset_provider();
         self.persist();
         self.features.settings.message = self
@@ -258,50 +230,18 @@ impl GxboardApp {
             .ai_profiles
             .iter()
             .find(|p| p.id == self.state.settings.ai_active)
+            .or_else(|| self.state.settings.ai_profiles.first())
             .cloned()
             .unwrap_or_default();
         self.edit_provider(next, cx);
+        if self.state.settings.ai_profiles.is_empty() {
+            self.show_provider_directory(cx);
+        }
         self.persist();
         self.features.settings.message = self
             .save_error
             .clone()
             .unwrap_or_else(|| "已删除供应商".into());
-    }
-    fn load_directory(&mut self, cx: &mut Context<Self>) {
-        let ui = &mut self.features.settings;
-        if ui.catalog_query {
-            return;
-        }
-        if !ui.directory.is_empty() {
-            ui.directory.clear();
-            ui.message.clear();
-            cx.notify();
-            return;
-        }
-        ui.catalog_query = true;
-        ui.ai_epoch += 1;
-        let epoch = ui.ai_epoch;
-        ui.message = "正在读取 Models.dev 兼容供应商目录…".into();
-        cx.notify();
-        let job = cx.background_spawn(async { directory() });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |app, cx| {
-                let ui = &mut app.features.settings;
-                ui.catalog_query = false;
-                if ui.ai_epoch == epoch {
-                    ui.message = match result {
-                        Ok(list) => {
-                            ui.directory = list;
-                            format!("{} 个兼容端点 · 填写密钥前请核对域名", ui.directory.len())
-                        }
-                        Err(e) => e,
-                    };
-                }
-                cx.notify()
-            });
-        })
-        .detach()
     }
 
     pub(super) fn scan_agents(&mut self, cx: &mut Context<Self>) {
@@ -398,7 +338,7 @@ impl GxboardApp {
         .detach()
     }
 
-    pub(super) fn render_settings_ai(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_settings_ai(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let ui = &self.features.settings;
         let s = &self.state.settings;
         let active = if let Some(agent) = acp::agent(&s.ai_acp) {
@@ -414,59 +354,62 @@ impl GxboardApp {
             .enumerate()
             .map(|(index, (label, glyph))| {
                 let selected = index == usize::from(ui.acp_tab);
-                gpui_component::tab::Tab::new()
-                    .label(label)
-                    .prefix(kit_icon(
-                        glyph,
-                        15.,
-                        if selected { accent_ink() } else { fg_muted() },
-                    ))
+                let ink = if selected { accent_ink() } else { fg_muted() };
+                gpui_component::tab::Tab::new().aria_label(label).child(
+                    row()
+                        .gap(px(6.))
+                        .text_color(ink)
+                        .child(kit_icon(glyph, 16., ink))
+                        .child(label),
+                )
             });
-        let tabs = row()
-            .flex_wrap()
-            .child(
-                div()
-                    .w(px(264.))
-                    .max_w_full()
-                    .child(crate::app::section_tabs(
-                        "ai-provider-source",
-                        usize::from(ui.acp_tab),
-                        sources,
-                        cx,
-                        |a, index, cx| {
-                            let ui = &mut a.features.settings;
-                            ui.acp_tab = index == 1;
-                            ui.message.clear();
-                            ui.ai_epoch += 1;
-                            ui.ai_remove = false;
-                            if ui.acp_tab {
-                                a.scan_agents(cx)
-                            }
-                        },
-                    )),
-            );
+        let tabs = row().child(
+            div()
+                .w(px(240.))
+                .flex_none()
+                .child(crate::app::section_tabs(
+                    "ai-provider-source",
+                    usize::from(ui.acp_tab),
+                    sources,
+                    cx,
+                    |app, index, cx| {
+                        let ui = &mut app.features.settings;
+                        ui.message.clear();
+                        ui.ai_epoch += 1;
+                        ui.ai_remove = false;
+                        ui.scroll.set_offset(Default::default());
+                        if index == 1 {
+                            ui.acp_tab = true;
+                            app.scan_agents(cx)
+                        } else {
+                            app.open_api_tab(cx)
+                        }
+                    },
+                )),
+        );
         stack()
             .flex_none()
             .text_size(px(13.))
             .child(
                 self.setting_anchor(
                     "provider",
-                    tabs.child(div().flex_1())
-                        .child(kit_icon(
-                            "circle-check",
-                            14.,
-                            if s.ai_configured || !s.ai_acp.is_empty() {
-                                success_color()
-                            } else {
-                                fg_muted()
-                            },
-                        ))
-                        .child(muted(active).max_w(px(280.)).truncate()),
+                    tabs.child(
+                        row()
+                            .flex_1()
+                            .justify_end()
+                            .gap(px(6.))
+                            .when(s.ai_configured || !s.ai_acp.is_empty(), |s| {
+                                s.child(kit_icon("circle-check", 14., success_color()).flex_none())
+                            })
+                            .child(muted(active).min_w_0().truncate()),
+                    ),
                 ),
             )
             .child(rule())
             .child(if ui.acp_tab {
                 self.agent_panel(cx)
+            } else if ui.directory.open {
+                self.provider_directory(window, cx)
             } else {
                 self.provider_panel(cx)
             })
@@ -538,7 +481,7 @@ impl GxboardApp {
                 } else {
                     border_soft()
                 })
-                .child(brand_badge(agent.id, i))
+                .child(brand_badge(agent.id, agent.name))
                 .child(
                     div()
                         .flex_1()
@@ -636,206 +579,123 @@ impl GxboardApp {
         panel.child(muted("测试握手只创建会话，不发送对话。启用后，聊天与 SQL 生成、修复走 ACP。连续 Tab 补全仅适用于 API。"))
     }
 
+    fn saved_providers(&self, cx: &mut Context<Self>) -> Div {
+        let ui = &self.features.settings;
+        let s = &self.state.settings;
+        let header = row()
+            .child(caption("我的供应商"))
+            .child(ws::count(s.ai_profiles.len()))
+            .child(div().flex_1())
+            .child(self.icon_action(
+                "add-api",
+                "plus",
+                "添加供应商",
+                false,
+                cx,
+                Self::show_provider_directory,
+            ));
+        let mut list = div()
+            .max_h(px(182.))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .when(s.ai_profiles.len() > 3, |s| s.occlude());
+        for (i, p) in s.ai_profiles.iter().enumerate() {
+            let id = p.id.clone();
+            let active = s.ai_acp.is_empty() && s.ai_active == p.id;
+            let selected = ui.provider_id == p.id;
+            let host = url::Url::parse(&p.base)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default();
+            list = list.child(
+                // 左边线标记正在编辑的配置，实际启用状态仍由右侧徽标单独表示。
+                ws::item(("api-profile", i), selected)
+                    .h(px(53.))
+                    .child(brand_badge(&host, &p.name))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(WEIGHT_MEDIUM)
+                                    .child(p.name.clone()),
+                            )
+                            .child(muted(format!("{host}  ·  {}", p.model)).truncate()),
+                    )
+                    .when(active, |s| {
+                        s.child(muted("使用中").text_color(success_text_color()))
+                    })
+                    .child(kit_icon(
+                        if selected { "pencil" } else { "chevron-right" },
+                        14.,
+                        fg_muted(),
+                    ))
+                    .on_click(cx.listener(move |a, _, _, cx| {
+                        if let Some(p) = a
+                            .state
+                            .settings
+                            .ai_profiles
+                            .iter()
+                            .find(|p| p.id == id)
+                            .cloned()
+                        {
+                            a.edit_provider(p, cx)
+                        }
+                    })),
+            );
+        }
+        stack()
+            .child(header)
+            .child(list.overflow_y_scrollbar().id("saved-providers"))
+    }
+
     fn provider_panel(&self, cx: &mut Context<Self>) -> Div {
         let ui = &self.features.settings;
         let f = &self.features.forms;
-        let s = &self.state.settings;
         let new = ui.provider_id.is_empty();
-        let mut panel = stack().child(
+        let mut panel = stack().when(!new, |s| s.child(self.saved_providers(cx)));
+        let header = if new {
             row()
-                .child(caption("我的供应商"))
-                .child(ws::count(s.ai_profiles.len()))
+                .child(caption("添加供应商"))
+                .child(muted("OpenAI Chat Completions"))
                 .child(div().flex_1())
-                .child(
-                    self.action("add-api", "添加供应商", false, cx, |a, cx| {
-                        a.edit_provider(AiProfile::default(), cx);
-                        a.features.active_input = Some(InputId::AiName)
-                    })
-                    .child(kit_icon("plus", 14., fg_secondary())),
-                ),
-        );
-        if !s.ai_profiles.is_empty() {
-            let mut list = div()
-                .id("saved-providers")
-                .max_h(px(182.))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap_1();
-            for (i, p) in s.ai_profiles.iter().enumerate() {
-                let id = p.id.clone();
-                let active = s.ai_acp.is_empty() && s.ai_active == p.id;
-                let selected = ui.provider_id == p.id;
-                let host = url::Url::parse(&p.base)
-                    .ok()
-                    .and_then(|u| u.host_str().map(str::to_string))
-                    .unwrap_or_default();
-                list = list.child(
-                    // 左边线标记正在编辑的配置，实际启用状态仍由右侧徽标单独表示。
-                    ws::item(("api-profile", i), selected)
-                        .h(px(53.))
-                        .child(brand_badge(&host, i))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .font_weight(WEIGHT_MEDIUM)
-                                        .child(p.name.clone()),
-                                )
-                                .child(muted(format!("{host}  ·  {}", p.model)).truncate()),
-                        )
-                        .when(active, |s| {
-                            s.child(muted("使用中").text_color(success_text_color()))
-                        })
-                        .child(kit_icon(
-                            if selected { "pencil" } else { "chevron-right" },
-                            14.,
-                            fg_muted(),
-                        ))
-                        .on_click(cx.listener(move |a, _, _, cx| {
-                            if let Some(p) = a
-                                .state
-                                .settings
-                                .ai_profiles
-                                .iter()
-                                .find(|p| p.id == id)
-                                .cloned()
-                            {
-                                a.edit_provider(p, cx)
-                            }
-                        })),
-                );
-            }
-            panel = panel.child(list)
-        }
-        panel = panel.child(
-            row()
-                .child(caption(if new {
-                    "添加 API 配置"
-                } else {
-                    "编辑 API 配置"
-                }))
-                .child(div().flex_1())
-                .child(muted("OpenAI Chat Completions")),
-        );
-        if new {
-            let mut presets = row().flex_wrap();
-            for (i, &(name, base, model)) in PRESETS.iter().enumerate() {
-                presets = presets.child(self.action(
-                    ("preset", i),
-                    name,
-                    f.ai_base == base,
-                    cx,
-                    move |a, cx| {
-                        a.edit_provider(
-                            AiProfile {
-                                name: if base.is_empty() {
-                                    String::new()
-                                } else {
-                                    name.into()
-                                },
-                                base: base.into(),
-                                model: model.into(),
-                                ..Default::default()
-                            },
-                            cx,
-                        )
-                    },
-                ));
-            }
-            let catalog = self
-                .action(
-                    "provider-catalog",
-                    if ui.directory.is_empty() {
-                        "更多供应商"
-                    } else {
-                        "收起目录"
-                    },
+                .child(self.icon_action(
+                    "change-provider",
+                    "arrow-left",
+                    "更换供应商",
                     false,
                     cx,
-                    Self::load_directory,
-                )
-                .child(kit_icon("globe", 14., fg_secondary()));
-            panel = panel.child(presets.child(catalog)).child(muted(
-                "Codex 和 Claude Code 请在「本地 ACP」中连接。这里使用 API 密钥，仅支持兼容模型。",
-            ));
-            if !ui.directory.is_empty() {
-                let query = f.ai_provider_filter.trim().to_lowercase();
-                let matches = ui
-                    .directory
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (name, base))| {
-                        name.to_lowercase().contains(&query) || base.to_lowercase().contains(&query)
-                    })
-                    .collect::<Vec<_>>();
-                panel = panel
-                    .child(
-                        row()
-                            .child(div().flex_1().min_w_0().child(self.input_box(
-                                InputId::AiProviderFilter,
-                                "搜索供应商名称或域名",
-                                cx,
-                            )))
-                            .child(muted(format!("Models.dev · {} 项", matches.len()))),
-                    )
-                    .child(
-                        div()
-                            .id("ai-directory")
-                            .max_h(px(200.))
-                            .overflow_y_scroll()
-                            .border_1()
-                            .border_color(border_soft())
-                            .rounded(px(5.))
-                            .when(matches.is_empty(), |s| {
-                                s.child(muted("没有匹配的供应商，可手动填写地址").p_2())
-                            })
-                            .children(matches.into_iter().map(|(i, (name, base))| {
-                                let name = name.clone();
-                                let base = base.clone();
-                                ws::item(("directory-provider", i), false)
-                                    .h(px(34.))
-                                    .text_size(px(13.))
-                                    .child(div().w(px(155.)).truncate().child(name.clone()))
-                                    .child(muted(base.clone()).flex_1().truncate())
-                                    .on_click(cx.listener(move |a, _, _, cx| {
-                                        a.edit_provider(
-                                            AiProfile {
-                                                name: name.clone(),
-                                                base: base.clone(),
-                                                ..Default::default()
-                                            },
-                                            cx,
-                                        )
-                                    }))
-                            })),
-                    )
-            }
-        }
+                    Self::show_provider_directory,
+                ))
+        } else {
+            row()
+                .child(caption("编辑 API 配置"))
+                .child(div().flex_1())
+                .child(muted("OpenAI Chat Completions"))
+        };
+        panel = panel.child(header);
         panel = panel
             .child(
                 row()
                     .flex_wrap()
+                    .gap_3()
                     .child(div().min_w(px(150.)).flex_1().child(self.settings_field(
                         "供应商名称",
                         InputId::AiName,
                         "例如团队网关",
                         cx,
                     )))
-                    .child(
-                        div()
-                            .min_w(px(240.))
-                            .flex_grow(2.)
-                            .child(self.settings_field(
-                                "API Base URL",
-                                InputId::AiBase,
-                                "https://api.example.com/v1",
-                                cx,
-                            )),
-                    ),
+                    .child(div().min_w(px(240.)).flex_1().flex_grow(2.).child(
+                        self.settings_field(
+                            "API Base URL",
+                            InputId::AiBase,
+                            "https://api.example.com/v1",
+                            cx,
+                        ),
+                    )),
             )
             .child(self.settings_field(
                 "API Key（选填）",
@@ -855,14 +715,15 @@ impl GxboardApp {
                         cx,
                     )))
                     .child(
-                        self.action(
+                        self.icon_action(
                             "models-fetch",
+                            "list",
                             "获取模型",
                             false,
                             cx,
                             Self::settings_fetch_models,
                         )
-                        .child(kit_icon("list", 14., fg_secondary())),
+                        .h(px(crate::ui::form::HEIGHT)),
                     ),
             );
         if !ui.models.is_empty() {
@@ -877,9 +738,10 @@ impl GxboardApp {
                 .child(self.input_box(InputId::AiModelFilter, "搜索可用模型", cx))
                 .child(
                     div()
-                        .id("ai-models")
-                        .max_h(px(158.))
-                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .max_h(px(160.))
+                        .when(filtered.len() > 5, |s| s.occlude())
                         .when(filtered.is_empty(), |s| {
                             s.child(muted("没有匹配的模型").p_2())
                         })
@@ -904,12 +766,24 @@ impl GxboardApp {
                                     a.features.settings.message.clear();
                                     cx.notify()
                                 }))
-                        })),
+                        }))
+                        .overflow_y_scrollbar()
+                        .id("ai-models"),
                 )
         }
         panel.child(
             row()
                 .flex_wrap()
+                .when(new, |s| {
+                    s.child(self.icon_action(
+                        "cancel-new-provider",
+                        "x",
+                        "取消",
+                        false,
+                        cx,
+                        Self::cancel_add_provider,
+                    ))
+                })
                 .when(!new, |s| {
                     s.child(
                         mini("remove-profile", "trash", "删除此供应商").on_click(cx.listener(
@@ -921,8 +795,9 @@ impl GxboardApp {
                     )
                     .when(ui.ai_remove, |s| {
                         s.child(
-                            self.action(
+                            self.icon_action(
                                 "confirm-profile-delete",
+                                "trash",
                                 "确认删除",
                                 false,
                                 cx,
@@ -930,8 +805,9 @@ impl GxboardApp {
                             )
                             .text_color(danger_text()),
                         )
-                        .child(self.action(
+                        .child(self.icon_action(
                             "cancel-profile-delete",
+                            "x",
                             "取消",
                             false,
                             cx,
@@ -943,26 +819,22 @@ impl GxboardApp {
                     })
                 })
                 .child(div().flex_1())
-                .child(
-                    self.action(
-                        "settings-test-ai",
-                        "测试连接",
-                        false,
-                        cx,
-                        Self::settings_test_ai,
-                    )
-                    .child(kit_icon("plug", 14., fg_secondary())),
-                )
-                .child(
-                    self.action(
-                        "settings-save-ai",
-                        "保存并启用",
-                        true,
-                        cx,
-                        Self::save_provider,
-                    )
-                    .child(kit_icon("check", 14., on_accent())),
-                ),
+                .child(self.icon_action(
+                    "settings-test-ai",
+                    "plug",
+                    "测试连接",
+                    false,
+                    cx,
+                    Self::settings_test_ai,
+                ))
+                .child(self.icon_action(
+                    "settings-save-ai",
+                    "check",
+                    "保存并启用",
+                    true,
+                    cx,
+                    Self::save_provider,
+                )),
         )
     }
 }
@@ -970,6 +842,26 @@ impl GxboardApp {
 #[cfg(test)]
 mod tests {
     use super::{AiProfile, FeatureState, Settings, init_providers, valid_base};
+
+    #[test]
+    fn starts_with_picker_or_restores_a_saved_profile_without_enabling_it() {
+        let mut settings = Settings::default();
+        let mut features = FeatureState::default();
+        init_providers(&mut settings, &mut features);
+        assert!(features.settings.directory.open);
+        settings.ai_profiles.push(AiProfile {
+            id: "saved".into(),
+            name: "本地服务".into(),
+            base: "http://localhost:11434/v1".into(),
+            ..Default::default()
+        });
+        init_providers(&mut settings, &mut features);
+        assert!(!features.settings.directory.open);
+        assert_eq!(features.settings.provider_id, "saved");
+        assert_eq!(features.forms.ai_base, settings.ai_profiles[0].base);
+        assert!(settings.ai_active.is_empty());
+        assert!(!settings.ai_configured);
+    }
 
     #[test]
     fn migrates_once_and_protects_each_profile() {

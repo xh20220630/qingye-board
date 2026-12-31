@@ -42,41 +42,6 @@ pub(super) fn notice(
         )
 }
 
-pub(super) fn connection_hint(error: &str) -> &'static str {
-    let e = error.to_lowercase();
-    if ["refused", "10061", "拒绝连接", "积极拒绝"]
-        .iter()
-        .any(|t| e.contains(t))
-    {
-        "连接被拒绝。请检查主机、端口和服务是否已启动。"
-    } else if [
-        "password",
-        "authenticat",
-        "access denied",
-        "permission denied",
-        "认证",
-        "权限",
-    ]
-    .iter()
-    .any(|t| e.contains(t))
-    {
-        "身份验证或访问被拒绝。请核对用户名、密码或私钥及访问权限。"
-    } else if ["timeout", "timed out", "超时", "10060"]
-        .iter()
-        .any(|t| e.contains(t))
-    {
-        "连接超时。请确认网络、代理、隧道和防火墙设置。"
-    } else if ["resolve", "dns", "11001", "解析", "主机名"]
-        .iter()
-        .any(|t| e.contains(t))
-    {
-        "找不到主机。请核对地址和名称解析配置。"
-    } else if e.contains("certificate") || e.contains("tls") {
-        "安全连接失败。请检查证书、域名和系统时间。"
-    } else {
-        "请核对连接配置、请求内容和访问权限，展开详情查看具体原因。"
-    }
-}
 pub(super) fn highlight(value: &str, query: &str) -> StyledText {
     let base = StyledText::new(value.to_owned());
     if query.trim().is_empty() {

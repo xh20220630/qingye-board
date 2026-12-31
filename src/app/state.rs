@@ -26,24 +26,12 @@ macro_rules! fields {
 }
 
 fields! {
-    ResultTitle=>result_title,
-    CaseTitle=>case_title,
-    DdlTable=>ddl_table,
-    DdlField=>ddl_field,
-    DdlOther=>ddl_other,
-    DdlAdd=>ddl_add,
-    DdlConstraint=>ddl_constraint,
-    SchemaName=>schema_name,
-    SchemaFields=>schema_fields,
-    ApiLibrary => api_library,
     Palette => palette,
     DisplayName => display_name,
     AccountEndpoint=>account_endpoint,
     AccountName=>account_name,
     AccountPassword=>account_password,
     AccountCode=>account_code,
-    DbKindSearch => db_kind_search,
-    DbUri => db_uri,
     SettingsSearch => settings_search,
     SshPassword=>ssh_password,
     SshTunnelPort=>ssh_tunnel_port,
@@ -55,36 +43,6 @@ fields! {
     SshEnv=>ssh_env,
     SshPath=>ssh_path,
     SshKeepalive=>ssh_keepalive,
-    DbCa => db_ca,
-    DbCert => db_cert,
-    DbCertKey => db_cert_key,
-    DbJump => db_jump,
-    DbJumpProxy => db_jump_proxy,
-    DbJumpPort => db_jump_port,
-    DbJumpUser => db_jump_user,
-    DbJumpKey => db_jump_key,
-    DbJumpPassword=>db_jump_password,
-    DbProxy => db_proxy,
-    DbProxyPort => db_proxy_port,
-    DbProxyUser => db_proxy_user,
-    DbProxyPassword => db_proxy_password,
-    DbName => db_name,
-    DbHost => db_host,
-    DbPort => db_port,
-    DbUser => db_user,
-    DbPassword => db_password,
-    DbDatabase => db_database,
-    DbPath => db_path,
-    DbSql => db_sql,
-    RedisFilter => redis_filter,
-    RedisKey => redis_key,
-    RedisValue => redis_value,
-    ApiUrl => api_url,
-    ApiBody => api_body,
-    ApiExpectStatus => api_expect_status,
-    ApiExpectBody => api_expect_body,
-    ApiSuiteName => api_suite_name,
-    ApiCaseSearch => api_case_search,
     MonitorName => monitor_name,
     MonitorUrl => monitor_url,
     MonitorKeyword => monitor_keyword,
@@ -96,9 +54,17 @@ fields! {
     SshSearch => ssh_search,
     // SSH 应用复用工作台输入绑定，草稿不进入持久配置。
     TerminalSearch => terminal_search,
+    TerminalExportsSearch => terminal_exports_search,
     EnvSearch => env_search,
+    EnvSourceSearch => env_source_search,
     EnvKey => env_key,
     EnvValue => env_value,
+    ProjectSearch => project_search,
+    ProjectName => project_name,
+    ProjectUrl => project_url,
+    ProjectDirectory => project_directory,
+    ProjectStart => project_start,
+    ProjectStop => project_stop,
     DockerSearch=>docker_search,
     SftpRemote => sftp_remote,
     SftpFilter => sftp_filter,
@@ -115,6 +81,14 @@ fields! {
     TunnelToken => tunnel_token,
     NoteTitle => note_title,
     NoteBody => note_body,
+    PublishUrl => publish_url,
+    PublishProject => publish_project,
+    PublishPosts => publish_posts,
+    PublishService => publish_service,
+    PublishSlug => publish_slug,
+    PublishTags => publish_tags,
+    PublishDescription => publish_description,
+    PublishSearch => publish_search,
     AiName => ai_name,
     AiProviderFilter => ai_provider_filter,
     AiModelFilter => ai_model_filter,
@@ -122,28 +96,24 @@ fields! {
     AiModel => ai_model,
     AiKey => ai_key,
     ChatInput => chat_input,
-    AiCatalogSearch => ai_catalog_search,
+    BookmarkSearch => bookmark_search,
+    BookmarkFilter => bookmark_filter,
+    DouyinName => douyin_name,
+    DouyinQuery => douyin_query,
+    DouyinSearchKey => douyin_search_key,
+    DouyinLink => douyin_link,
+    DouyinBlock => douyin_block,
+    DouyinAllow => douyin_allow,
+    LiveSearch => live_search,
+    LiveRoom => live_room,
+    LiveBilibili => live_bilibili,
+    LiveSocket => live_socket,
     ToolInput => tool_input,
-    SoftwareSearch => software_search,
-    InstallRoot => install_root,
-    ServiceConfig => service_config,
-    ServicePort => service_port,
-    ServiceUser => service_user,
-    ServicePassword => service_password,
-    LogSearch => log_search,
     NoteSearch => note_search,
     DavFolder => dav_folder,
     DavUser => dav_user,
     DavPassword => dav_password,
-    DbSearch => db_search,
     HomeSearch => home_search,
-    DbPrompt => db_prompt,
-    DbHistory => db_history,
-    EditCell => edit_cell,
-    RedisArg => redis_arg,
-    RedisFirst => redis_first,
-    RedisSecond => redis_second,
-    CaptureSearch => capture_search,
     SftpTarget => sftp_target,
     SftpText => sftp_text,
     MonitorInterval => monitor_interval,
@@ -161,77 +131,11 @@ impl InputId {
             self,
             Self::ChatInput
                 | Self::InstructionText
-                | Self::SchemaFields
-                | Self::RedisValue
                 | Self::SshEnv
                 | Self::NoteBody
                 | Self::SftpText
         )
     }
-}
-
-type SqlEditor = std::rc::Rc<std::cell::RefCell<Option<WeakEntity<EditorState>>>>;
-
-#[derive(Default)]
-pub struct DbUi {
-    pub designer: super::designer::Designer,
-    pub queries: super::database_ui::Queries,
-    pub panel: super::insights::ResultPanel,
-    pub source: Option<super::insights::Source>,
-    pub editor: SqlEditor,
-    pub wizard: super::database_ui::Wizard,
-    pub generation: u64,
-    pub table: String,
-    pub busy: bool,
-    pub ai_prompt: bool,
-    pub inline_sql: bool,
-    pub grid_x: ScrollHandle,
-    pub grid_y: ScrollHandle,
-    pub page: usize,
-    pub edit: Option<(usize, usize)>,
-    pub pending: std::collections::BTreeMap<(usize, usize), String>,
-    pub redis_op: usize,
-    pub browsed: bool,
-    pub cancel: Option<super::db_export::Cancel>,
-    pub drafts: std::collections::HashMap<String, String>,
-    pub adding: bool,
-    pub editing_id: Option<String>,
-    /// sqlite | mysql | postgres | redis | mongodb
-    pub kind: String,
-    pub selected: Option<String>,
-    pub tables: Vec<String>,
-    pub table_comments: std::collections::HashMap<String, String>,
-    pub result_columns: Vec<String>,
-    pub result_rows: Vec<Vec<String>>,
-    pub message: String,
-    pub message_ok: bool,
-    pub redis_db: u8,
-    pub redis_keys: Vec<String>,
-    pub redis_selected: Option<String>,
-    pub redis_delete: Option<String>,
-    pub redis_kind: String,
-    pub redis_value: String,
-    pub redis_ttl: i64,
-}
-
-#[derive(Default)]
-pub struct ApiUi {
-    pub workbench: super::api_ui::ApiWorkbench,
-    pub request_tab: usize,
-    pub history: Vec<crate::store::ApiStep>,
-    pub history_visible: bool,
-    pub tab: usize,
-    pub method_idx: usize,
-    pub suite_selected: Option<String>,
-    pub suite_running: bool,
-    pub editing_case: Option<(String, String)>,
-    pub deleting: Option<String>,
-    pub status: Option<u16>,
-    pub elapsed_ms: Option<u128>,
-    pub response_headers: String,
-    pub response_body: String,
-    pub error: Option<String>,
-    pub sending: bool,
 }
 
 #[derive(Default)]
@@ -261,6 +165,8 @@ pub struct OpsUi {
 
 #[derive(Default)]
 pub struct NotesUi {
+    pub desktop: super::notebook::desktop::Desktop,
+    pub publishing: super::notebook::publish::Panel,
     pub collapsed: bool,
     pub format_hidden: bool,
     pub drafts_hidden: bool,
@@ -269,7 +175,7 @@ pub struct NotesUi {
     pub revision: u64,
     pub written: u64,
     pub draft_error: bool,
-    pub sync_status: String,
+    pub draft_load_error: bool,
     pub view: usize,
     pub confirm_delete: bool,
     pub drafts: std::collections::HashMap<String, (String, String, Option<String>)>,
@@ -277,19 +183,15 @@ pub struct NotesUi {
     pub rich: Option<super::notebook::Session>,
     pub focus_body: bool,
     pub selected: Option<String>,
-    pub syncing: bool,
-    pub storage_visible: bool,
-    pub etag: Option<String>,
     pub status: String,
 }
 
 #[derive(Default)]
 pub struct ToolboxUi {
+    pub live: super::live_ui::Panel,
     pub last_action: Option<usize>,
-    pub favorites: bool,
     pub busy: bool,
     pub category: usize,
-    pub ai_category: usize,
     pub output: String,
     pub error: String,
 }
@@ -305,6 +207,7 @@ pub struct SettingsUi {
     pub guide: Option<usize>,
     pub models: Vec<String>,
     pub provider_id: String,
+    pub previous_profile: Option<crate::store::AiProfile>,
     pub acp_tab: bool,
     pub agents: Vec<super::acp::Detection>,
     pub ai_epoch: u64,
@@ -312,17 +215,13 @@ pub struct SettingsUi {
     pub scanning: bool,
     pub installing_agent: Option<&'static str>,
     pub agent_install_result: Option<(&'static str, Result<(), String>)>,
-    pub directory: Vec<(String, String)>,
-    pub catalog_query: bool,
+    pub directory: super::settings_ui::ProviderDirectory,
     pub section: usize,
     pub message: String,
 }
 
 #[derive(Default)]
 pub struct HomeUi {
-    pub scroll: ScrollHandle,
-    pub panel: bool,
-    pub history: bool,
     pub connection_info: Option<(String, bool)>,
     pub account: bool,
     pub account_busy: bool,
@@ -337,12 +236,13 @@ pub struct FeatureState {
     pub issues: Vec<(InputId, &'static str)>,
     pub active_input: Option<InputId>,
     pub forms: FormFields,
-    pub db: DbUi,
-    pub api: ApiUi,
     pub ops: OpsUi,
     pub notes: NotesUi,
+    pub logic: super::logic_canvas::Desktop,
+    pub voice: super::voice_studio::Desktop,
     pub cast: super::cast::Desktop,
     pub toolbox: ToolboxUi,
+    pub entertainment: super::entertainment::Panel,
     pub settings: SettingsUi,
     pub home: HomeUi,
 }
@@ -350,7 +250,6 @@ pub struct FeatureState {
 #[derive(IntoElement)]
 struct Field {
     composer: super::assistant::Composer,
-    sql_editor: Option<SqlEditor>,
     owner: WeakEntity<GxboardApp>,
     id: InputId,
     text: String,
@@ -364,7 +263,6 @@ impl RenderOnce for Field {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
             composer,
-            sql_editor,
             owner,
             id,
             text,
@@ -395,9 +293,6 @@ impl RenderOnce for Field {
                                         app.features.forms.ai_key.clear();
                                         app.features.settings.models.clear();
                                     }
-                                    if app.features.db.adding && app.input_value(id) != next {
-                                        app.features.db.wizard.invalidate();
-                                    }
                                     app.features.issues.retain(|(i, _)| *i != id);
                                     if matches!(
                                         id,
@@ -410,15 +305,27 @@ impl RenderOnce for Field {
                                             app.features.settings.models.clear()
                                         }
                                     }
-                                    *app.input_value_mut(id) = next;
-                                    if id == InputId::DbSql
-                                        && app.features.db.inline_sql
-                                        && let Some(id) = app.features.db.selected.clone()
+                                    if id == InputId::SettingsSearch && !next.is_empty() {
+                                        app.cancel_pairing();
+                                    }
+                                    if id == InputId::AiProviderFilter
+                                        && next != app.input_value(id)
                                     {
-                                        app.features.db.wizard.ai_drafts.insert(id);
+                                        app.features.settings.directory.reset_results();
+                                    }
+                                    *app.input_value_mut(id) = next;
+                                    if matches!(
+                                        id,
+                                        InputId::PublishUrl
+                                            | InputId::PublishProject
+                                            | InputId::PublishPosts
+                                            | InputId::PublishService
+                                    ) {
+                                        app.features.notes.publishing.clear_check();
                                     }
                                     if id == InputId::ChatInput {
                                         app.composer_changed();
+                                        app.load_mention_bookmarks(cx);
                                     }
                                     if matches!(id, InputId::NoteTitle | InputId::NoteBody) {
                                         app.features.notes.confirm_delete = false;
@@ -436,6 +343,12 @@ impl RenderOnce for Field {
                                     if id == InputId::DockerSearch {
                                         app.docker_search_changed();
                                     }
+                                    if id == InputId::ProjectSearch {
+                                        app.project_search_changed();
+                                    }
+                                    if id == InputId::LiveSearch {
+                                        app.features.toolbox.live.scroll_to_latest();
+                                    }
                                     if id == InputId::SftpFilter && !app.features.ops.sftp_running {
                                         app.features.ops.browser.reset_filter();
                                     }
@@ -448,33 +361,31 @@ impl RenderOnce for Field {
                                         app.features.ops.transfer_confirmation = None;
                                     }
                                     if id == InputId::Palette {
-                                        app.features.studio.cursor = 0;
-                                    }
-                                    if id == InputId::SoftwareSearch {
-                                        app.software_scroll.set_offset(point(px(0.), px(0.)));
+                                        app.features.studio.reset_results();
                                     }
                                     cx.notify();
                                 }
-                                InputEvent::PressEnter {
-                                    secondary,
-                                    shift: false,
-                                } => match id {
+                                InputEvent::PressEnter { shift: false, .. } => match id {
                                     InputId::NoteTitle => {
                                         app.features.notes.focus_body = true;
                                         app.features.notes.view = 0;
-                                        app.features.active_input = None;
+                                        app.features.notes.desktop.focus = None;
                                         cx.notify()
                                     }
+                                    InputId::BookmarkSearch => app.save_bookmark_input(cx),
+                                    InputId::DouyinQuery => app.search_douyin(cx),
+                                    InputId::DouyinSearchKey => app.save_public_search_key(cx),
+                                    InputId::DouyinLink => app.add_douyin_link(cx),
+                                    InputId::LiveRoom
+                                    | InputId::LiveBilibili
+                                    | InputId::LiveSocket => app.connect_live(cx),
+                                    InputId::LiveSearch => app.first_live_result(cx),
                                     InputId::TerminalSearch => app.find_output(cx),
+                                    InputId::ProjectSearch => app.open_project_match(cx),
                                     InputId::ChatInput => app.send_ai_message(cx),
                                     InputId::SftpRemote => app.visit_path(cx),
                                     InputId::SftpLocal | InputId::SftpTarget => app.run_task(cx),
-                                    InputId::DbKindSearch => app.db_next_kind(cx),
-                                    InputId::DbUri => app.db_parse_uri(cx),
-                                    InputId::ApiUrl => app.send_api_request(cx),
                                     InputId::AccountPassword => app.account_action("login", cx),
-                                    InputId::DbPrompt => app.generate_sql(false, cx),
-                                    InputId::DbSql if *secondary => app.db_run_sql(cx),
                                     _ => {}
                                 },
                                 _ => {}
@@ -483,68 +394,42 @@ impl RenderOnce for Field {
                     (editor, subscription)
                 });
                 let editor = binding.read(cx).0.clone();
-                if editor.read(cx).value().as_ref() != text.as_str() {
+                if form::needs_value_sync(editor.read(cx), &text) {
                     editor.update(cx, |state, cx| {
-                        let end = text.len();
                         state.set_value(text, window, cx);
                         if id == InputId::ChatInput {
-                            state.set_selections(vec![(end..end, false)], cx)
+                            form::resume_draft(state, cx);
                         }
                     });
+                } else if focus && !disabled && id == InputId::ChatInput {
+                    editor.update(cx, form::resume_draft);
                 }
                 if focus && !disabled {
-                    if id == InputId::ChatInput {
-                        editor.update(cx, |s, cx| {
-                            let end = s.value().len();
-                            s.set_selections(vec![(end..end, false)], cx)
-                        });
-                    }
                     window.focus(&editor.focus_handle(cx), cx);
                 }
                 editor
             }};
         }
-        let field = if matches!(
-            id,
-            InputId::DbSql | InputId::ApiBody | InputId::ServiceConfig | InputId::SftpText
-        ) {
-            let language = match id {
-                InputId::DbSql => "sql",
-                InputId::ApiBody => "json",
-                _ => "plain",
-            };
-            let state = bind!(EditorState, |s: EditorState| {
-                let mut s = s.language(language).line_number(true);
-                if id == InputId::DbSql {
-                    s.lsp_mut().completion_provider = Some(std::rc::Rc::new(
-                        super::database_ui::SqlProvider(owner.clone()),
-                    ));
-                }
-                s
-            });
-            if let Some(editor) = sql_editor {
-                *editor.borrow_mut() = Some(state.downgrade());
-            }
-            if matches!(id, InputId::DbSql | InputId::SftpText) {
-                // 全屏编辑器已有外部容器，不能叠加一圈表单描边。
-                Editor::new(&state)
-                    .aria_label(placeholder)
-                    .appearance(false)
-                    .bordered(false)
-                    .h(relative(1.))
-                    .into_any_element()
-            } else {
-                let height = if id == InputId::ServiceConfig {
-                    340.
-                } else {
-                    124.
-                };
-                form::editor(&state, placeholder, height, window, cx).into_any_element()
-            }
+
+        let field = if id == InputId::SftpText {
+            let state = bind!(EditorState, |s: EditorState| s
+                .language("plain")
+                .line_number(true));
+            // 远程文件的编辑器已有外部容器，不能叠加一圈表单描边。
+            Editor::new(&state)
+                .aria_label(placeholder)
+                .appearance(false)
+                .bordered(false)
+                .h(relative(1.))
+                .into_any_element()
         } else if id.multiline() {
-            let state = bind!(TextareaState, |s: TextareaState| s
-                .rows(4)
-                .submit_on_enter(id == InputId::ChatInput));
+            let state = bind!(TextareaState, |s: TextareaState| {
+                if id == InputId::ChatInput {
+                    s.auto_grow(1, 4).submit_on_enter(true)
+                } else {
+                    s.rows(4)
+                }
+            });
             if id == InputId::ChatInput {
                 *composer.borrow_mut() = Some(state.downgrade());
             }
@@ -554,7 +439,7 @@ impl RenderOnce for Field {
                     .aria_label(placeholder)
                     .appearance(false)
                     .bordered(false)
-                    .h(px(70.))
+                    .text_size(px(16.))
                     .into_any_element()
             } else {
                 let height = match id {
@@ -569,15 +454,13 @@ impl RenderOnce for Field {
             let secret = matches!(
                 id,
                 InputId::AlertUrl
+                    | InputId::EnvValue
                     | InputId::SshPassword
                     | InputId::AccountPassword
                     | InputId::AccountCode
                     | InputId::DavPassword
-                    | InputId::ServicePassword
-                    | InputId::DbProxyPassword
-                    | InputId::DbJumpPassword
-                    | InputId::DbPassword
                     | InputId::AiKey
+                    | InputId::DouyinSearchKey
                     | InputId::TunnelToken
             );
             let state = bind!(InputState, |s: InputState| s.masked(secret));
@@ -598,31 +481,25 @@ impl RenderOnce for Field {
                 let kind = match id {
                     _ if secret => Kind::Secret,
                     InputId::Palette => Kind::Palette,
-                    InputId::ApiUrl => Kind::Address,
                     InputId::DockerSearch
                     | InputId::SftpFilter
-                    | InputId::ApiLibrary
                     | InputId::HomeSearch
-                    | InputId::SoftwareSearch
-                    | InputId::DbSearch
-                    | InputId::DbHistory
                     | InputId::AiProviderFilter
                     | InputId::AiModelFilter
                     | InputId::SshSearch
                     | InputId::EnvSearch
+                    | InputId::EnvSourceSearch
+                    | InputId::ProjectSearch
                     | InputId::TerminalSearch
-                    | InputId::DbKindSearch
+                    | InputId::TerminalExportsSearch
                     | InputId::SettingsSearch
-                    | InputId::AiCatalogSearch
+                    | InputId::BookmarkFilter
+                    | InputId::DouyinQuery
+                    | InputId::BookmarkSearch
+                    | InputId::LiveSearch
                     | InputId::NoteSearch
-                    | InputId::LogSearch
-                    | InputId::CaptureSearch
-                    | InputId::ApiCaseSearch
-                    | InputId::RedisFilter => Kind::Search,
-                    InputId::DbPort
-                    | InputId::DbJumpPort
-                    | InputId::DbProxyPort
-                    | InputId::SshPort
+                    | InputId::PublishSearch => Kind::Search,
+                    InputId::SshPort
                     | InputId::SshTunnelPort
                     | InputId::SshTargetPort
                     | InputId::SshTimeout
@@ -630,23 +507,15 @@ impl RenderOnce for Field {
                     | InputId::MonitorInterval
                     | InputId::MonitorTimeout
                     | InputId::MonitorRetries
-                    | InputId::SitePort
-                    | InputId::ServicePort
-                    | InputId::ApiExpectStatus => Kind::Number,
-                    InputId::EditCell
+                    | InputId::SitePort => Kind::Number,
+                    InputId::DouyinLink
+                    | InputId::LiveRoom
+                    | InputId::LiveBilibili
+                    | InputId::LiveSocket
                     | InputId::SftpRemote
                     | InputId::SftpLocal
                     | InputId::SftpTarget
-                    | InputId::DdlTable
-                    | InputId::DdlField
-                    | InputId::DdlOther
-                    | InputId::DdlAdd
-                    | InputId::DdlConstraint
-                    | InputId::DbPrompt
-                    | InputId::CustomAccent
-                    | InputId::RedisArg
-                    | InputId::RedisFirst
-                    | InputId::RedisSecond => Kind::Compact,
+                    | InputId::CustomAccent => Kind::Compact,
                     _ => Kind::Text,
                 };
                 form::Field::new(&state, placeholder)
@@ -660,10 +529,9 @@ impl RenderOnce for Field {
             .w_full()
             .min_w(px(0.))
             .flex_none()
-            .when(
-                matches!(id, InputId::NoteBody | InputId::DbSql | InputId::SftpText),
-                |s| s.h_full(),
-            )
+            .when(matches!(id, InputId::NoteBody | InputId::SftpText), |s| {
+                s.h_full()
+            })
             .child(field)
     }
 }
@@ -696,12 +564,13 @@ impl GxboardApp {
             disabled: !enabled,
             invalid: issue.is_some(),
             composer: self.features.assistant.composer.clone(),
-            sql_editor: (id == InputId::DbSql).then(|| self.features.db.editor.clone()),
             owner: cx.weak_entity(),
             id,
             text: self.input_value(id).to_owned(),
             placeholder,
-            focus: self.features.active_input == Some(id),
+            focus: self.desktop.layout_page() == self.desktop.page()
+                && (self.features.active_input == Some(id)
+                    || self.features.notes.desktop.focus == Some(id)),
         }
         .into_any_element();
         if let Some(hint) = issue {

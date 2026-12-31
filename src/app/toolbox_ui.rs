@@ -1,4 +1,4 @@
-use super::{GxboardApp, cast, state::InputId};
+use super::{DesktopApp, GxboardApp, cast, live_ui, logic_canvas, state::InputId, voice_studio};
 use crate::theme::*;
 use crate::ui::workspace as ws;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -22,49 +22,38 @@ impl GxboardApp {
             self.open_cast(cx);
             return;
         }
-        self.features.toolbox.category = match id {
-            1 | 2 => id,
-            _ => 0,
-        };
-        self.features.active_input = None;
-        if id == 2 {
-            self.remember("tool:data-url".into());
+        if id == voice_studio::TOOL {
+            self.open_voice_studio(cx);
+            return;
         }
-        cx.notify();
+        if id == logic_canvas::TOOL {
+            self.open_logic_canvas(cx);
+            return;
+        }
+        if id == live_ui::TOOL {
+            self.show_entertainment(super::entertainment::Tab::Live, cx);
+            return;
+        }
+        if id == 1 {
+            self.open_notebook_window(cx);
+            return;
+        }
+        match id {
+            2 => self.open_desktop_app(DesktopApp::Images, cx),
+            3 => self.open_desktop_app(DesktopApp::Bookmarks, cx),
+            _ => {}
+        }
     }
     pub(super) fn render_toolbox_workspace(
         &self,
-        window: &mut Window,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let current = self.features.toolbox.category;
-        if current == 1 {
-            return self.render_notes_manager(cx);
+        if self.desktop.layout_page() == DesktopApp::Images {
+            self.image_host(cx)
+        } else {
+            self.bookmarks_page(width, cx)
         }
-        let width = window.viewport_size().width.as_f32()
-            - self.rail_width(window)
-            - self.dock_width(window);
-        // 顶部 tab 只控制工具切换，笔记仍使用独立的沉浸式编辑区。
-        let tabs = crate::ui::text_tabs(
-            "toolbox-pages",
-            if current == 2 { 1 } else { 0 },
-            &["AI 工具集", "图床", "青野投屏", "笔记"],
-        )
-        .on_click(cx.listener(|app, i: &usize, _, cx| app.pick_tool([0, 2, cast::TOOL, 1][*i], cx)));
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h_0()
-            .bg(surface_color())
-            .child(ws::header().child(tabs))
-            .child(if current == 2 {
-                self.image_host(cx)
-            } else {
-                self.render_ai_catalog(width, window, cx)
-            })
-            .into_any_element()
     }
     fn image_host(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = &self.features.toolbox;
@@ -220,7 +209,7 @@ impl GxboardApp {
                     .max_w(px(884.))
                     .gap(px(16.))
                     .child(card)
-                    .child(self.storage_panel(false, cx)),
+                    .child(self.storage_panel(cx)),
             )
             .into_any_element()
     }

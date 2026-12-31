@@ -167,52 +167,6 @@ pub(crate) fn session_slot() -> Div {
     div().flex_1().min_w_0().self_end()
 }
 
-/// 方法列固定，长地址和标题在剩余空间省略。颜色由宿主按 HTTP 方法提供。
-pub(crate) fn request_item(
-    id: impl Into<ElementId>,
-    selected: bool,
-    method: impl Into<SharedString>,
-    title: impl Into<SharedString>,
-) -> Stateful<Div> {
-    let method = method.into();
-    let tint = super::request::method_color(&method);
-    item(id, selected)
-        .h(px(39.))
-        .w_full()
-        .gap(px(6.))
-        .child(
-            div()
-                .text_color(tint)
-                .w(px(54.))
-                .flex_none()
-                .font_family(MONO)
-                .text_size(px(13.))
-                .font_weight(WEIGHT_SEMIBOLD)
-                .child(method),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(title.into()))
-}
-
-/// 分隔条的静态样貌和交互分开。预览复用轮廓，拖动及恢复尺寸由业务页的鼠标事件处理。
-pub(crate) fn separator(active: bool) -> Div {
-    div()
-        .w_full()
-        .h(px(12.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .px(px(12.))
-        .gap(px(6.))
-        .child(div().flex_1().h(px(1.)).bg(border()))
-        .child(div().w(px(28.)).h(px(3.)).rounded_full().bg(if active {
-            accent_color()
-        } else {
-            fg_muted()
-        }))
-        .child(div().flex_1().h(px(1.)).bg(border()))
-}
-
 /// 操作行与标题栏区分，不在工具条外再画卡片。
 pub(crate) fn toolbar() -> Div {
     div()
@@ -287,8 +241,7 @@ pub(crate) fn empty(
         )
 }
 
-/// 软件服务按品牌元数据成对使用底色与前景色，数据库及协议使用类型色配白色图案。
-/// 黑白强调色仅影响操作控件，不覆盖用来识别品牌的原色。
+/// 品牌图标保留配套底色，不受主题强调色影响。
 pub(crate) fn brand_tile(size: f32, color: u32) -> Div {
     well(size).bg(rgb(color)).border_color(transparent())
 }
@@ -305,7 +258,6 @@ pub(crate) fn count(value: usize) -> Div {
         .child(value.to_string())
 }
 
-/// 请求表格只在外围画一圈边框，单元格之间用细线。表头与可编辑行采用相同列宽。
 pub(crate) fn grid() -> Div {
     div()
         .flex()
@@ -318,43 +270,7 @@ pub(crate) fn grid() -> Div {
         .border_color(border())
 }
 
-pub(crate) fn pair_head(names: [&'static str; 2], select: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .h(px(36.))
-        .bg(surface_color().blend(fg_color().opacity(0.04)))
-        .border_b_1()
-        .border_color(border_soft())
-        .text_color(fg_secondary())
-        .text_size(px(13.))
-        .font_weight(WEIGHT_MEDIUM)
-        .child(
-            div()
-                .w(px(40.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .px(px(10.))
-                .border_r_1()
-                .border_color(border_soft())
-                .child(select),
-        )
-        .children(names.map(|name| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .px(px(10.))
-                .border_r_1()
-                .border_color(border_soft())
-                .child(name)
-        }))
-        .child(div().w(px(40.)).flex_none())
-}
-
-/// 状态不能只靠色相判断。即使 HTTP 为 2xx，断言不通过时也应显示警示图标。
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
 pub(crate) fn status(label: impl Into<SharedString>, color: Rgba, ok: bool) -> Div {
     div()
         .flex()
@@ -373,7 +289,7 @@ pub(crate) fn status(label: impl Into<SharedString>, color: Rgba, ok: bool) -> D
         .child(label.into())
 }
 
-/// 日志、证书和 SQL 是只读文本，使用内凹底色和稳定的等宽行距，不改变复制内容。
+/// 命令和路径是只读文本，使用内凹底色和稳定的等宽行距，不改变复制内容。
 pub(crate) fn code_block() -> Div {
     div()
         .min_w_0()

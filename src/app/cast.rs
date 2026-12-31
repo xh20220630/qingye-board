@@ -1,16 +1,18 @@
-use super::GxboardApp;
+mod devices;
+
+use super::{DesktopApp, GxboardApp, floating};
 use crate::{theme::*, ui};
 use gpui::{prelude::*, *};
 use qingye_cast::{Phase, Receiver, Scale, Snapshot};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
+    cell::Cell,
     ptr::null_mut,
     sync::Arc,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{POINT, RECT},
-    UI::WindowsAndMessaging::*,
+    Foundation::POINT, Graphics::Gdi::ScreenToClient, UI::WindowsAndMessaging::*,
 };
 
 pub(super) const TOOL: usize = 7;
@@ -20,71 +22,76 @@ const PICTURE: f32 = 52.;
 
 #[derive(Default)]
 pub(super) struct Desktop {
-    opening: bool,
-    window: Option<AnyWindowHandle>,
+    view: Option<Entity<Panel>>,
+    visible: bool,
+}
+
+impl Desktop {
+    pub(super) fn set_visible(&mut self, visible: bool, cx: &mut App) {
+        self.visible = visible;
+        if let Some(view) = &self.view {
+            view.update(cx, |panel, _| {
+                panel.visible = visible;
+                if !visible {
+                    panel.hide_video();
+                    panel.inbox.revealed = false;
+                }
+            });
+        }
+    }
+
+    pub(super) fn close(&mut self, cx: &mut App) -> bool {
+        self.set_visible(false, cx);
+        self.view = None;
+        true
+    }
 }
 
 impl GxboardApp {
     pub(crate) fn open_cast(&mut self, cx: &mut Context<Self>) {
-        self.features.studio.palette = false;
-        let state = &mut self.features.cast;
-        if state.opening
-            || state.window.is_some_and(|handle| {
-                handle
-                    .update(cx, |_, window, _| window.activate_window())
-                    .is_ok()
-            })
-        {
-            cx.notify();
-            return;
+        self.open_desktop_app(DesktopApp::Cast, cx);
+        self.remember("tool:cast".into());
+    }
+
+    pub(super) fn render_cast_app(
+        &mut self,
+        size: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.desktop.active() != Some(DesktopApp::Cast) {
+            return Self::native_app_preview(DesktopApp::Cast, "点击窗口查看设备");
         }
-        state.opening = true;
-        let mut extent = size(px(960.), px(650.));
-        if let Some(display) = cx.primary_display() {
-            let available = display.visible_bounds().size;
-            extent.width = extent.width.min((available.width - px(40.)).max(px(700.)));
-            extent.height = extent
-                .height
-                .min((available.height - px(64.)).max(px(510.)));
-        }
-        let bounds = Bounds::centered(None, extent, cx);
-        let pending = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(700.), px(510.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("青野投屏".into()),
-                    appears_transparent: false,
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            |window, cx| {
-                let view = cx.new(|cx| Panel::new(window, cx));
-                cx.new(|cx| gpui_component::Root::new(view, window, cx))
-            },
-        );
-        cx.spawn(async move |this, cx| {
-            let result = pending.await;
-            let _ = this.update(cx, |app, cx| {
-                app.features.cast.opening = false;
-                match result {
-                    Ok(handle) => {
-                        app.features.cast.window = Some(handle.into());
-                        app.remember("tool:cast".into());
-                    }
-                    Err(e) => app.set_toast(format!("打开投屏失败 · {e}"), cx),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
+        let desktop = &mut self.features.cast;
+        let view = desktop.view.get_or_insert_with(|| {
+            let owner = cx.weak_entity();
+            cx.new(|cx| Panel::new(owner, window, cx))
+        });
+        view.update(cx, |panel, cx| {
+            panel.visible = desktop.visible;
+            panel.viewport = size;
+            panel.maximized = self.desktop.maximized(DesktopApp::Cast);
+            if !panel.maximized {
+                panel.hide_bar = false;
+            }
+            if panel.visible
+                && let Some(focus) = &panel.focus
+                && self.focus_handle.is_focused(window)
+            {
+                window.focus(focus, cx);
+            }
+        });
+        view.clone().into_any_element()
     }
 }
 
 #[derive(Default)]
 struct Panel {
+    owner: Option<WeakEntity<GxboardApp>>,
+    visible: bool,
+    maximized: bool,
+    viewport: Size<Pixels>,
+    video: Cell<Option<Bounds<DevicePixels>>>,
     parent: isize,
     child: isize,
     receiver: Option<Receiver>,
@@ -99,16 +106,18 @@ struct Panel {
     show_code: bool,
     details: bool,
     focus: Option<FocusHandle>,
+    inbox: devices::Inbox,
 }
 
 impl Panel {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(owner: WeakEntity<GxboardApp>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let parent = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
             Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
             _ => 0,
         };
         let mut panel = Self::default();
         panel.parent = parent;
+        panel.owner = Some(owner);
         let mut args = std::env::args_os().skip(1);
         if args.next().is_some_and(|arg| arg == "--cast") {
             for arg in args {
@@ -120,13 +129,8 @@ impl Panel {
             }
         }
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         panel.focus = Some(focus);
         panel.start();
-        cx.observe_window_bounds(window, |panel, window, _| {
-            panel.layout(window.scale_factor())
-        })
-        .detach();
         let handle = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {
@@ -135,12 +139,15 @@ impl Panel {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
-                    if handle
-                        .update_in(cx, |panel, window, cx| {
+                    let result = cx.update(|window, cx| {
+                        handle.update(cx, |panel, cx| {
+                            if panel.inbox.revealed && !window.is_window_active() {
+                                panel.inbox.revealed = false;
+                                cx.notify();
+                            }
                             let hidden = panel.fullscreen_video(window, &mut last_hover);
                             if hidden != panel.hide_bar {
                                 panel.hide_bar = hidden;
-                                panel.layout(window.scale_factor());
                                 cx.notify();
                             }
                             let Some(server) = &panel.receiver else {
@@ -163,24 +170,32 @@ impl Panel {
                                 if snapshot.phone != panel.view.phone
                                     || snapshot.credential_count != panel.view.credential_count
                                 {
+                                    panel.inbox.reconcile(
+                                        &snapshot.devices,
+                                        panel.show_code.then_some(&panel.view.devices),
+                                    );
                                     panel.confirm = false;
                                     panel.show_code = false;
+                                    if snapshot.phone != panel.view.phone {
+                                        panel.inbox.open_in_cast = false;
+                                        panel.inbox.revealed = false;
+                                    }
                                 }
                                 if panel.view.phase != snapshot.phase
                                     || panel.view.phone != snapshot.phone
                                 {
                                     panel.hide_bar = false;
                                     last_hover = Instant::now();
-                                    panel.view = snapshot;
-                                    panel.layout(window.scale_factor());
-                                } else {
-                                    panel.view = snapshot;
+                                    if snapshot.phase != Phase::Live {
+                                        panel.hide_video();
+                                    }
                                 }
+                                panel.view = snapshot;
                                 cx.notify();
                             }
                         })
-                        .is_err()
-                    {
+                    });
+                    if !matches!(result, Ok(Ok(()))) {
                         break;
                     }
                 }
@@ -196,6 +211,7 @@ impl Panel {
                     0,
                     windows_sys::w!("STATIC"),
                     std::ptr::null(),
+                    // 视频子窗口只绘制画面，焦点与快捷键始终留给 GPUI。
                     WS_CHILD | WS_DISABLED | WS_CLIPSIBLINGS,
                     0,
                     0,
@@ -228,66 +244,85 @@ impl Panel {
         }
     }
     fn fullscreen_video(&self, window: &Window, last_hover: &mut Instant) -> bool {
-        if !window.is_fullscreen() || self.view.phase != Phase::Live || self.tune || self.details {
+        if !self.visible
+            || !self.maximized
+            || self.view.phase != Phase::Live
+            || self.inbox.open_in_cast
+            || self.tune
+            || self.details
+        {
             *last_hover = Instant::now();
             return false;
         }
+        let Some(bounds) = self.video.get() else {
+            *last_hover = Instant::now();
+            return false;
+        };
         let mut cursor = POINT::default();
-        let mut rect = RECT::default();
-        let hot_zone = if self.hide_bar { 8. } else { BAR };
+        let top = bounds.origin.y.0;
+        let bar = (BAR * window.scale_factor()).ceil() as i32;
+        let hot_zone = if self.hide_bar {
+            top..top + (8. * window.scale_factor()).ceil() as i32
+        } else {
+            top - bar..top
+        };
         let at_top = unsafe {
             GetCursorPos(&mut cursor) != 0
-                && GetWindowRect(self.parent as _, &mut rect) != 0
-                && (rect.left..rect.right).contains(&cursor.x)
-                && (0..(hot_zone * window.scale_factor()).ceil() as i32)
-                    .contains(&(cursor.y - rect.top))
+                && ScreenToClient(self.parent as _, &mut cursor) != 0
+                && (bounds.origin.x.0..bounds.origin.x.0 + bounds.size.width.0).contains(&cursor.x)
+                && hot_zone.contains(&cursor.y)
         };
         if at_top {
             *last_hover = Instant::now();
         }
         last_hover.elapsed() >= Duration::from_millis(1400)
     }
-    fn layout(&self, scale: f32) {
-        if self.child == 0 {
-            return;
+
+    fn toggle_zoom(&mut self, cx: &mut Context<Self>) {
+        self.tune = false;
+        self.details = false;
+        self.hide_bar = false;
+        if let Some(owner) = &self.owner {
+            let _ = owner.update(cx, |app, cx| app.toggle_desktop_zoom(cx));
         }
-        unsafe {
-            let mut rect = RECT::default();
-            if self.view.phone.is_some() && GetClientRect(self.parent as _, &mut rect) != 0 {
-                let height = BAR
-                    + if self.view.phase != Phase::Live {
-                        0.
-                    } else if self.tune {
-                        PICTURE
-                    } else if self.details {
-                        METRICS
-                    } else {
-                        0.
-                    };
-                let top = if self.hide_bar {
-                    0
-                } else {
-                    (height * scale).round() as i32
-                };
-                let visibility = if self.view.phase == Phase::Live {
-                    SWP_SHOWWINDOW
-                } else {
-                    SWP_HIDEWINDOW
-                };
-                SetWindowPos(
-                    self.child as _,
-                    HWND_TOP,
-                    0,
-                    top,
-                    rect.right,
-                    (rect.bottom - top).max(1),
-                    SWP_NOACTIVATE | visibility,
-                );
-            } else {
+    }
+
+    fn hide_video(&self) {
+        if self.video.take().is_some() {
+            unsafe {
                 ShowWindow(self.child as _, SW_HIDE);
             }
         }
     }
+
+    fn place_video(&self, bounds: Bounds<DevicePixels>) {
+        if !self.visible
+            || self.inbox.open_in_cast
+            || bounds.is_empty()
+            || self.view.phase != Phase::Live
+        {
+            self.hide_video();
+            return;
+        }
+        if self.child == 0 || self.video.get() == Some(bounds) {
+            return;
+        }
+        let placed = unsafe {
+            SetWindowPos(
+                self.child as _,
+                HWND_TOP,
+                bounds.origin.x.0,
+                bounds.origin.y.0,
+                bounds.size.width.0,
+                bounds.size.height.0,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            )
+        };
+        if placed != 0 {
+            self.video.set(Some(bounds));
+        }
+    }
+
     fn clear(&mut self, cx: &mut Context<Self>) {
         if let Some(receiver) = &self.receiver {
             self.error = receiver.forget().err().map(|e| e.to_string());
@@ -364,12 +399,12 @@ fn indicator(text: &'static str, color: Rgba) -> Div {
 }
 
 impl Panel {
-    fn top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn top(&self, cx: &mut Context<Self>) -> Div {
         let view = &self.view;
         let connected = view.phone.is_some();
         let live = view.phase == Phase::Live;
-        let compact = window.viewport_size().width < px(810.);
-        let fullscreen = window.is_fullscreen();
+        let compact = self.viewport.width < px(810.);
+        let maximized = self.maximized;
         let (status, color) = match view.phase {
             Phase::Starting => ("连接中", fg_secondary()),
             Phase::Buffering => ("正在缓冲", warning_text()),
@@ -399,7 +434,7 @@ impl Panel {
                     ))
                     .child(
                         label(
-                            view.phone.clone().unwrap_or_else(|| "青野投屏".into()),
+                            view.phone.clone().unwrap_or_else(|| "青野设备".into()),
                             16.,
                             fg_color(),
                         )
@@ -437,7 +472,37 @@ impl Panel {
             bar = bar.child(indicator(status, color));
         }
         let mut tools = row().flex_none().gap(px(4.));
-        if live {
+        if connected {
+            let label = if self.inbox.open_in_cast {
+                "返回投屏"
+            } else if view.devices.iter().any(|d| d.pending) {
+                "待接收"
+            } else {
+                "设备"
+            };
+            tools = tools.child(
+                ui::action_button(
+                    "cast-devices",
+                    if self.inbox.open_in_cast {
+                        "cast"
+                    } else {
+                        "smartphone"
+                    },
+                    label,
+                    false,
+                )
+                .h(px(32.))
+                .on_click(cx.listener(|panel, _, _, cx| {
+                    panel.inbox.open_in_cast = !panel.inbox.open_in_cast;
+                    panel.inbox.revealed = false;
+                    panel.inbox.remove = None;
+                    panel.tune = false;
+                    panel.hide_video();
+                    cx.notify();
+                })),
+            );
+        }
+        if live && !self.inbox.open_in_cast {
             let mode = match self.scale {
                 Scale::Standard => "标准",
                 _ if !view.enhanced => "标准缩放",
@@ -457,10 +522,9 @@ impl Panel {
                         },
                     )
                     .when(self.details && !self.tune, |b| b.bg(border_soft()))
-                    .on_click(cx.listener(|panel, _, window, cx| {
+                    .on_click(cx.listener(|panel, _, _, cx| {
                         panel.details = panel.tune || !panel.details;
                         panel.tune = false;
-                        panel.layout(window.scale_factor());
                         cx.notify();
                     })),
                 )
@@ -475,9 +539,8 @@ impl Panel {
                     })
                     .when(self.tune, |b| b.bg(border_soft()))
                     .tooltip("调整电脑端超分和画面范围")
-                    .on_click(cx.listener(|panel, _, window, cx| {
+                    .on_click(cx.listener(|panel, _, _, cx| {
                         panel.tune = !panel.tune;
-                        panel.layout(window.scale_factor());
                         cx.notify();
                     })),
                 );
@@ -485,21 +548,14 @@ impl Panel {
         tools = tools.child(
             ui::mini(
                 "cast-full",
-                if fullscreen { "minimize" } else { "maximize" },
-                if fullscreen {
-                    "退出全屏 · Esc"
+                if maximized { "minimize" } else { "maximize" },
+                if maximized {
+                    "还原窗口 · Esc"
                 } else {
-                    "全屏 · 鼠标移到顶部显示工具栏"
+                    "最大化窗口"
                 },
             )
-            .on_click(cx.listener(|panel, _, window, cx| {
-                panel.tune = false;
-                panel.details = false;
-                panel.hide_bar = false;
-                panel.layout(window.scale_factor());
-                window.toggle_fullscreen();
-                cx.notify();
-            })),
+            .on_click(cx.listener(|panel, _, _, cx| panel.toggle_zoom(cx))),
         );
         bar = bar.child(tools);
         if connected {
@@ -525,7 +581,7 @@ impl Panel {
         bar
     }
 
-    fn picture(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn picture(&self, cx: &mut Context<Self>) -> Div {
         let mut bar = row()
             .w_full()
             .h(px(PICTURE))
@@ -610,7 +666,7 @@ impl Panel {
         let [dw, dh] = self.view.display_size;
         let text = if !self.view.enhanced && self.scale != Scale::Standard {
             "已回退到标准缩放".into()
-        } else if self.view.enhanced && window.viewport_size().width >= px(840.) {
+        } else if self.view.enhanced && self.viewport.width >= px(840.) {
             format!("处理 {w} × {h}    显示 {dw} × {dh}")
         } else if self.view.enhanced {
             format!("处理 {w} × {h}")
@@ -620,18 +676,17 @@ impl Panel {
         bar.child(label(text, 13., fg_secondary()).truncate())
             .child(
                 ui::mini("cast-tune-close", "x", "收起画面设置").on_click(cx.listener(
-                    |panel, _, w, cx| {
+                    |panel, _, _, cx| {
                         panel.tune = false;
-                        panel.layout(w.scale_factor());
                         cx.notify()
                     },
                 )),
             )
     }
 
-    fn metrics(&self, window: &Window) -> Div {
+    fn metrics(&self) -> Div {
         let v = &self.view;
-        let wide = window.viewport_size().width >= px(940.);
+        let wide = self.viewport.width >= px(940.);
         let strip = div()
             .flex()
             .flex_col()
@@ -767,8 +822,8 @@ impl Panel {
         }))
     }
 
-    fn pairing(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let size = window.viewport_size();
+    fn pairing(&self, cx: &mut Context<Self>) -> Div {
+        let size = self.viewport;
         let scale = (f32::from(size.width) / 990.)
             .min(f32::from(size.height) / 650.)
             .clamp(0.81, 1.42);
@@ -798,7 +853,7 @@ impl Panel {
                         fg_secondary(),
                     ))
                     .child(label(
-                        "打开「青野投屏」，点「扫码配对」",
+                        "打开「青野设备」，点「扫码配对」",
                         (15. * scale).max(14.),
                         fg_secondary(),
                     )),
@@ -848,9 +903,9 @@ impl Panel {
             .child(right)
     }
 
-    fn waiting(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn waiting(&self, cx: &mut Context<Self>) -> Div {
         let v = &self.view;
-        let size = window.viewport_size();
+        let size = self.viewport;
         let scale = (f32::from(size.width) / 990.)
             .min(f32::from(size.height) / 650.)
             .clamp(0.75, 1.52);
@@ -862,19 +917,11 @@ impl Panel {
             ),
             Phase::Buffering => ("正在恢复画面", "连接仍在，正在请求新的画面。".to_owned()),
             Phase::Starting => ("正在接收画面", "已连接手机，正在准备第一帧。".to_owned()),
-            _ if no_link => (
-                "暂时无法接收投屏",
+            _ => (
+                "暂时无法连接设备",
                 self.error
                     .clone()
                     .unwrap_or_else(|| "请连接 Wi-Fi 或网线，再重新检测。".into()),
-            ),
-            _ if v.error || self.error.is_some() => (
-                "投屏已中断",
-                self.error.clone().unwrap_or_else(|| v.notice.clone()),
-            ),
-            _ => (
-                "等待手机投屏",
-                format!("在手机的「我的电脑」里选择 {}，点「开始投屏」。", v.name),
             ),
         };
         let mut body = div()
@@ -903,30 +950,6 @@ impl Panel {
             );
         if no_link {
             body = body.child(div().mt(px(10.)).child(self.refresh(true, cx)));
-        } else if v.phase == Phase::Idle {
-            if v.error {
-                body = body.child(
-                    label(
-                        format!("配对仍有效，在手机上选择 {} 再点「开始投屏」。", v.name),
-                        14.,
-                        fg_secondary(),
-                    )
-                    .text_center(),
-                );
-            }
-            body = body.child(div().mt(px(10. * scale)).child(
-                ui::action_button("cast-add", "qr-code", "配对新手机", false).on_click(
-                    cx.listener(|panel, _, _, cx| {
-                        panel.show_code = true;
-                        panel.confirm = false;
-                        panel.error = None;
-                        if let Some(r) = &panel.receiver {
-                            panel.view = r.snapshot()
-                        }
-                        cx.notify();
-                    }),
-                ),
-            ));
         }
         body
     }
@@ -965,27 +988,24 @@ impl Panel {
         footer = footer
             .child(ui::kit_icon("monitor", 17., fg_secondary()))
             .child(
-                label(self.view.name.clone(), 14., fg_secondary())
-                    .truncate()
-                    .max_w(px(224.)),
+                label(
+                    format!("{} · {}", self.view.name, self.view.computer_code),
+                    14.,
+                    fg_secondary(),
+                )
+                .truncate()
+                .max_w(px(274.)),
             );
         if self.view.paired.is_empty() {
             return footer
                 .child(div().flex_1())
                 .child(ui::kit_icon("shield-check", 16., fg_secondary()))
-                .child(label("仅共享画面", 13., fg_secondary()));
+                .child(label("局域网加密直连", 13., fg_secondary()));
         }
         footer
             .child(div().w(px(1.)).h(px(16.)).mx(px(6.)).bg(border()))
-            .child(ui::kit_icon("smartphone", 16., fg_secondary()))
-            .child(
-                label(
-                    format!("已配对  {}", self.view.paired.join("、")),
-                    14.,
-                    fg_secondary(),
-                )
-                .truncate(),
-            )
+            .child(ui::kit_icon("shield-check", 16., fg_secondary()))
+            .child(label("局域网加密直连", 13., fg_secondary()).truncate())
             .child(div().flex_1())
             .child(
                 ui::action_button("cast-unlink", "unlink", "解除全部配对", false)
@@ -993,6 +1013,7 @@ impl Panel {
                     .text_size(px(13.))
                     .on_click(cx.listener(|panel, _, _, cx| {
                         panel.confirm = true;
+                        panel.inbox.remove = None;
                         cx.notify()
                     })),
             )
@@ -1008,17 +1029,22 @@ impl Render for Panel {
             .text_color(fg_color())
             .bg(bg_color())
             .when_some(self.focus.as_ref(), |d, f| d.track_focus(f))
-            .on_key_down(cx.listener(|panel, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "escape" {
+            .on_key_down(cx.listener(|panel, e: &KeyDownEvent, _, cx| {
+                if panel.visible && e.keystroke.key == "escape" {
                     if panel.tune {
                         panel.tune = false;
-                        panel.layout(w.scale_factor());
+                    } else if panel.inbox.remove.take().is_some() {
+                        panel.error = None;
                     } else if panel.confirm {
                         panel.confirm = false
                     } else if panel.show_code {
                         panel.show_code = false
-                    } else if w.is_fullscreen() {
-                        w.toggle_fullscreen()
+                    } else if panel.inbox.revealed {
+                        panel.inbox.revealed = false;
+                    } else if panel.inbox.open_in_cast {
+                        panel.inbox.open_in_cast = false;
+                    } else if panel.maximized {
+                        panel.toggle_zoom(cx)
                     } else {
                         return;
                     }
@@ -1026,15 +1052,34 @@ impl Render for Panel {
                     cx.notify();
                 }
             }))
-            .when(!self.hide_bar, |page| page.child(self.top(window, cx)));
+            .when(!self.hide_bar, |page| page.child(self.top(cx)));
+        if (!self.show_code || self.view.addresses.is_empty())
+            && !self.view.devices.is_empty()
+            && (self.view.phase == Phase::Idle || self.inbox.open_in_cast)
+        {
+            return page
+                .child(self.device_page(window, cx))
+                .when(self.view.phase == Phase::Idle, |d| d.child(self.bottom(cx)))
+                .into_any_element();
+        }
         if self.view.phase == Phase::Live {
             if self.tune {
-                page = page.child(self.picture(window, cx))
+                page = page.child(self.picture(cx))
             } else if self.details {
-                page = page.child(self.metrics(window))
+                page = page.child(self.metrics())
             }
             return page
-                .child(div().flex_1().bg(rgb(0x000000)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .relative()
+                        .bg(rgb(0x000000))
+                        .when(!self.visible, |s| {
+                            s.child(floating::hidden_surface(DesktopApp::Cast))
+                        })
+                        .child(floating::native_surface(cx, Self::place_video)),
+                )
                 .into_any_element();
         }
         let pairing = self.view.phase == Phase::Idle
@@ -1045,9 +1090,9 @@ impl Render for Panel {
             if self.qr.is_none() {
                 self.qr = qr_image(&self.view.qr);
             }
-            self.pairing(window, cx)
+            self.pairing(cx)
         } else {
-            self.waiting(window, cx)
+            self.waiting(cx)
         };
         let mut stage = div()
             .relative()

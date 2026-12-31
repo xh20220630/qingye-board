@@ -1,7 +1,7 @@
 //! Linux 环境工作区。采集结果只在当前主机内存中存在，变量和进程共用同一份快照。
 use super::*;
-use gpui_component::button::ButtonVariants;
-use serde::Deserialize;
+use gpui_component::{Disableable, button::ButtonVariants, menu::PopupMenuItem};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -10,6 +10,11 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+
+mod editor;
+mod jobs;
+mod usage;
+use jobs::{FileReport, Job, Service, ServiceReport};
 
 #[derive(Deserialize)]
 struct Definition {
@@ -25,9 +30,55 @@ struct Process {
     name: String,
     user: String,
     links: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    context: ProcessContext,
+    #[serde(skip)]
+    usage: usage::Usage,
+}
+#[derive(Deserialize, Default)]
+struct ProcessContext {
+    service: Option<String>,
+    container: Option<String>,
+    namespace: Option<u64>,
+    #[serde(default)]
+    pids: Vec<u32>,
+}
+
+impl Process {
+    fn location(&self) -> String {
+        [
+            self.context.service.as_deref(),
+            self.context.container.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
+
+    fn matches_query(&self, query: &str) -> bool {
+        query.is_empty()
+            || format!(
+                "{} {} {} {}",
+                self.pid,
+                self.name,
+                self.user,
+                self.location()
+            )
+            .to_lowercase()
+            .contains(query)
+            || self.context.pids.iter().any(|id| id.to_string() == query)
+    }
 }
 #[derive(Default, Deserialize)]
 struct Snapshot {
+    #[serde(default)]
+    identity: String,
+    #[serde(default)]
+    boot_id: String,
+    #[serde(default)]
+    reports: Vec<FileReport>,
+    service: Option<ServiceReport>,
     entries: Vec<Definition>,
     files: BTreeMap<String, String>,
     processes: Vec<Process>,
@@ -76,8 +127,16 @@ struct Edit {
     key: String,
     before: Option<String>,
     after: Option<String>,
-    review: bool,
     revision: String,
+}
+#[derive(Default, Clone)]
+enum Panel {
+    #[default]
+    Browse,
+    Edit(Edit),
+    Review,
+    History,
+    Restart(Service),
 }
 #[derive(Default)]
 pub(super) struct Environment {
@@ -89,9 +148,14 @@ pub(super) struct Environment {
     processes: bool,
     selected: Option<Target>,
     history: Vec<Target>,
-    edit: Option<Edit>,
-    undo: Option<Edit>,
-    revealed: bool,
+    panel: Panel,
+    queue: Vec<Edit>,
+    undo: Vec<Edit>,
+    failed: Vec<Edit>,
+    services: Vec<Service>,
+    stale: bool,
+    discard_edit: bool,
+    preview_value: Option<usize>,
     // 延时遮罩绑定当次查看，旧计时器不能提前收起下一次查看。
     reveal_id: Option<Arc<()>>,
     edge_page: usize,
@@ -101,7 +165,7 @@ pub(super) struct Environment {
 impl Environment {
     // 离开页面立即恢复掩码。
     pub(super) fn hide_values(&mut self) {
-        self.revealed = false;
+        self.preview_value = None;
     }
 }
 impl Drop for Environment {
@@ -135,12 +199,21 @@ fn display(value: &str) -> String {
 }
 
 impl GxboardApp {
+    pub(in crate::app) fn unsaved_environment(&self) -> bool {
+        let env = &self.features.ops.detail.environment;
+        let f = &self.features.forms;
+        !env.queue.is_empty()
+            || matches!(&env.panel, Panel::Edit(edit)
+            if f.env_key != edit.key || f.env_value != edit.before.as_deref().unwrap_or_default())
+    }
+
     pub(super) fn reset_environment(&mut self) {
         self.features.ops.detail.environment = Default::default();
         let f = &mut self.features.forms;
         f.env_key.clear();
         f.env_value.clear();
         f.env_search.clear();
+        f.env_source_search.clear();
     }
     pub(super) fn prepare_environment(&mut self, cx: &mut Context<Self>) {
         if self.route != super::super::Route::Ops || self.features.ops.tab != ENV {
@@ -157,132 +230,13 @@ impl GxboardApp {
                 .as_ref()
                 .is_some_and(|id| ops.detail.sessions.contains(id))
         {
-            self.collect_env(false, None, cx);
+            self.collect_env(Job::Read(false), cx);
         }
-    }
-
-    // 每个请求独占取消标识。切换主机或旧请求晚到时，不能覆盖新的快照和编辑草稿。
-    fn collect_env(&mut self, scan: bool, edit: Option<Edit>, cx: &mut Context<Self>) {
-        let ops = &mut self.features.ops;
-        let Some(profile) = self
-            .state
-            .ssh_profiles
-            .iter()
-            .find(|p| {
-                Some(&p.id) == ops.selected_ssh.as_ref()
-                    && ops.detail.sessions.contains(&p.id)
-                    && (p.is_local_config() || matches!(p.kind.as_str(), "" | "ssh"))
-            })
-            .cloned()
-        else {
-            return;
-        };
-        let env = &mut ops.detail.environment;
-        if env.running.is_some() {
-            return;
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        env.running = Some(stop.clone());
-        env.attempted = true;
-        env.revealed = false;
-        env.status = if edit.is_some() {
-            "正在保存并核对配置…"
-        } else if scan {
-            "正在扫描可见进程…"
-        } else {
-            "正在读取 SSH 环境… "
-        }
-        .into();
-        let request = match &edit {
-            Some(e) => {
-                json!({"scan":false,"source":e.source,"key":e.key,"value":e.after,"existing":e.before.is_some(),"revision":e.revision})
-            }
-            None => json!({"scan":scan}),
-        };
-        let worker = stop.clone();
-        let task = cx.background_spawn(async move {
-            let raw = crate::remote::environment(&profile, request, &worker)?;
-            let mut data: Snapshot = serde_json::from_str(&raw).map_err(|_| {
-                serde_json::from_str::<serde_json::Value>(&raw)
-                    .ok()
-                    .and_then(|v| v["error"].as_str().map(str::to_owned))
-                    .unwrap_or_else(|| "采集结果不完整，请检查远端 Python 和登录输出".into())
-            })?;
-            data.rebuild();
-            Ok::<_, String>(data)
-        });
-        cx.spawn(async move |owner, cx| {
-            let result = task.await;
-            let _ = owner.update(cx, |a, cx| {
-                let env = &mut a.features.ops.detail.environment;
-                if !env.running.as_ref().is_some_and(|x| Arc::ptr_eq(x, &stop)) {
-                    return;
-                }
-                env.running = None;
-                if stop.load(Ordering::Relaxed) {
-                    env.status = "扫描已取消，保留上次结果".into();
-                    cx.notify();
-                    return;
-                }
-                match result {
-                    Err(e) => {
-                        env.status = if edit.is_some() {
-                            format!("{e} · 请刷新确认写入结果")
-                        } else {
-                            e
-                        };
-                    }
-                    Ok(data) => {
-                        env.history.clear();
-                        env.selected = None;
-                        env.revealed = false;
-                        env.time = chrono::Local::now().format("%H:%M:%S").to_string();
-                        env.status = data.warnings.join(" · ");
-                        if let Some(e) = edit {
-                            // 回退也走同样的版本检查。只在当前主机内保留最近一次逆操作。
-                            let actual = data
-                                .entries
-                                .iter()
-                                .find(|d| d.source == e.source && d.key == e.key);
-                            let matched = match &e.after {
-                                Some(v) => actual.is_some_and(|d| d.value.as_ref() == Some(v)),
-                                None => actual.is_none(),
-                            };
-                            env.undo =
-                                data.files
-                                    .get(&e.source)
-                                    .filter(|_| matched)
-                                    .map(|rev| Edit {
-                                        source: e.source.clone(),
-                                        key: e.key.clone(),
-                                        before: e.after,
-                                        after: e.before,
-                                        review: true,
-                                        revision: rev.clone(),
-                                    });
-                            env.edit = None;
-                            a.features.forms.env_value.clear();
-                            a.features.forms.env_key.clear();
-                            env.processes = false;
-                            env.status = if matched && data.files.contains_key(&e.source) {
-                                format!("{} 已保存 · 新会话验证，运行中进程未更新", e.key)
-                            } else {
-                                "写入结果待核对，请刷新配置".into()
-                            };
-                        }
-                        env.data = data;
-                    }
-                }
-                cx.notify()
-            });
-        })
-        .detach();
-        cx.notify();
     }
 
     fn select_env(&mut self, target: Target, follow: bool, cx: &mut Context<Self>) {
         let env = &mut self.features.ops.detail.environment;
-        if env.edit.is_some() || env.running.is_some() {
+        if !matches!(env.panel, Panel::Browse) || env.running.is_some() {
             return;
         }
         if follow {
@@ -294,267 +248,8 @@ impl GxboardApp {
         }
         env.edge_page = 0;
         env.selected = Some(target);
-        env.revealed = false;
+        env.hide_values();
         cx.notify()
-    }
-
-    fn begin_env_edit(
-        &mut self,
-        source: String,
-        entry: Option<usize>,
-        delete: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let env = &mut self.features.ops.detail.environment;
-        if env.running.is_some() {
-            return;
-        }
-        let Some(revision) = env.data.files.get(&source).cloned() else {
-            return;
-        };
-        let old = entry.and_then(|i| env.data.entries.get(i));
-        let key = old.map(|e| e.key.clone()).unwrap_or_default();
-        let before = old.and_then(|e| e.value.clone());
-        self.features.forms.env_key = key.clone();
-        self.features.forms.env_value = before.clone().unwrap_or_default();
-        env.edit = Some(Edit {
-            source,
-            key,
-            before,
-            after: if delete {
-                None
-            } else {
-                Some(self.features.forms.env_value.clone())
-            },
-            review: delete,
-            revision,
-        });
-        env.revealed = false;
-        cx.notify()
-    }
-
-    fn preview_env(&mut self, cx: &mut Context<Self>) {
-        let forms = &self.features.forms;
-        let env = &mut self.features.ops.detail.environment;
-        let Some(edit) = env.edit.as_mut() else {
-            return;
-        };
-        // 对已有项只允许改值，禁止输入法的延迟事件把编辑变成意外重命名。
-        let key = if edit.before.is_some() {
-            edit.key.as_str()
-        } else {
-            forms.env_key.trim()
-        };
-        let val = &forms.env_value;
-        if key.is_empty()
-            || key.len() > 255
-            || key.starts_with(|c: char| c.is_ascii_digit())
-            || !key.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric())
-        {
-            self.set_toast("变量名应由字母、数字和下划线组成，不能以数字开头", cx);
-            return;
-        }
-        // 保持与远端的保护项规则一致；敏感项不能进入明文差异预览。
-        if regex::Regex::new("(?i)pass|secret|token|key|auth|cookie|credential|session|jwt|signing|proxy|dsn|connection_string|url|uri|cert|private|access").unwrap().is_match(key)
-            || val.contains("PRIVATE KEY") || val.to_ascii_lowercase().contains("bearer ") || (val.contains("://") && val.contains('@')) {
-            self.set_toast("敏感项不支持明文编辑，请使用专用凭据管理",cx);return;
-        }
-        if edit.before.is_none()
-            && env
-                .data
-                .entries
-                .iter()
-                .any(|d| d.key == key && d.source == edit.source)
-        {
-            self.set_toast("该来源已定义同名变量，请从详情编辑", cx);
-            return;
-        }
-        if val.len() > 4096 || val.contains('\'') || val.chars().any(char::is_control) {
-            self.set_toast("请输入不含单引号与控制字符的单行值，最多 4096 字节", cx);
-            return;
-        }
-        if edit.before.is_none() {
-            edit.key = forms.env_key.trim().into();
-        }
-        edit.after = Some(val.clone());
-        edit.review = true;
-        cx.notify()
-    }
-
-    fn env_editor(&self, edit: &Edit, cx: &mut Context<Self>) -> AnyElement {
-        let env = &self.features.ops.detail.environment;
-        let deleting = edit.after.is_none();
-        let mut form = div()
-            .id("environment-editor")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(16.))
-            .child(
-                div()
-                    .text_size(px(16.))
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .child(if deleting {
-                        "删除定义"
-                    } else if edit.review {
-                        "预览更改"
-                    } else if edit.before.is_none() {
-                        "新增变量"
-                    } else {
-                        "编辑变量"
-                    }),
-            )
-            .child(
-                caption(format!(
-                    "{} · UID {} · {}",
-                    env.data.host, env.data.user, edit.source
-                ))
-                .my(px(10.)),
-            );
-        if edit.review {
-            form = form.child(div().font_family(MONO).child(edit.key.clone()));
-            for (prefix, value, color) in [
-                ("−", &edit.before, danger_text()),
-                ("+", &edit.after, success_color()),
-            ] {
-                if let Some(v) = value {
-                    form = form.child(
-                        div()
-                            .bg(inset_color())
-                            .my(px(4.))
-                            .p(px(9.))
-                            .rounded(px(6.))
-                            .text_color(color)
-                            .font_family(MONO)
-                            .child(format!("{prefix} {}", display(v))),
-                    );
-                }
-            }
-            let count = env
-                .data
-                .index
-                .get(&edit.key)
-                .map_or(0, |v| v.processes.len());
-            form = form.child(caption(if env.data.scanned {
-                format!("{count} 个 PID 启动时携带同名变量，不能据此确认依赖。")
-            } else {
-                "尚未扫描进程".into()
-            }));
-        } else {
-            if edit.before.is_none() {
-                for (n, src) in env.data.files.keys().enumerate() {
-                    let src = src.clone();
-                    form = form.child(self.icon_action(
-                        ("env-source", n),
-                        "file-text",
-                        src.clone(),
-                        src == edit.source,
-                        cx,
-                        move |a, cx| {
-                            if let Some(e) = &mut a.features.ops.detail.environment.edit {
-                                e.source = src.clone();
-                            }
-                            cx.notify()
-                        },
-                    ));
-                }
-                form = form
-                    .child(caption("变量名").mt(px(10.)))
-                    .child(self.input_box(InputId::EnvKey, "例如 JAVA_HOME", cx));
-            } else {
-                form = form.child(div().font_family(MONO).child(edit.key.clone()));
-            }
-            form = form
-                .child(caption("值 · 仅支持非敏感字面量").mt(px(10.)))
-                .child(self.input_box(InputId::EnvValue, "留空表示空字符串", cx));
-            if self.features.forms.env_key.ends_with("PATH") {
-                // 按索引交换路径段，保留重复路径和空段的实际含义。
-                let parts = self.features.forms.env_value.split(':').collect::<Vec<_>>();
-                for (i, part) in parts.iter().enumerate() {
-                    let mut row = div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .mt(px(4.))
-                        .child(cell(format!(
-                            "{}   {}",
-                            i + 1,
-                            if part.is_empty() {
-                                "空路径段"
-                            } else {
-                                part
-                            }
-                        )));
-                    for (delta, icon, title) in
-                        [(-1, "arrow-up", "上移"), (1, "arrow-down", "下移")]
-                    {
-                        if let Some(j) = i.checked_add_signed(delta).filter(|j| *j < parts.len()) {
-                            row = row.child(crate::ui::mini((icon, i), icon, title).on_click(
-                                cx.listener(move |a, _, _, cx| {
-                                    let value = &mut a.features.forms.env_value;
-                                    let mut parts = value.split(':').collect::<Vec<_>>();
-                                    if i < parts.len() && j < parts.len() {
-                                        parts.swap(i, j);
-                                        *value = parts.join(":");
-                                        cx.notify()
-                                    }
-                                }),
-                            ));
-                        }
-                    }
-                    form = form.child(row);
-                }
-            }
-        }
-        form = form.child(
-            caption("只修改所选文件。请在新登录或新交互会话验证，已有进程不会自动更新。")
-                .my(px(12.)),
-        );
-        if env.running.is_none() {
-            form = form.child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        self.icon_action("env-cancel", "x", "取消", false, cx, |a, cx| {
-                            a.features.ops.detail.environment.edit = None;
-                            a.features.forms.env_value.clear();
-                            a.features.forms.env_key.clear();
-                            cx.notify()
-                        }),
-                    )
-                    .child(self.icon_action(
-                        "env-apply",
-                        if deleting {
-                            "trash"
-                        } else if edit.review {
-                            "save"
-                        } else {
-                            "file-diff"
-                        },
-                        if deleting {
-                            "确认删除"
-                        } else if edit.review {
-                            "确认保存"
-                        } else {
-                            "预览更改"
-                        },
-                        true,
-                        cx,
-                        |a, cx| {
-                            let Some(e) = a.features.ops.detail.environment.edit.clone() else {
-                                return;
-                            };
-                            if e.review {
-                                a.collect_env(false, Some(e), cx)
-                            } else {
-                                a.preview_env(cx)
-                            }
-                        },
-                    )),
-            );
-        }
-        form.into_any_element()
     }
 
     /// 主列表始终保持原来的检索条件，关系跳转只更新右栏，返回不会丢失位置。
@@ -590,7 +285,7 @@ impl GxboardApp {
                             let e = &mut a.features.ops.detail.environment;
                             e.edge_page = 0;
                             e.selected = e.history.pop();
-                            e.revealed = false;
+                            e.hide_values();
                             cx.notify()
                         })),
                     )
@@ -615,52 +310,6 @@ impl GxboardApp {
                         "{} 个定义及会话值",
                         links.definitions.len()
                     )));
-                if links
-                    .definitions
-                    .iter()
-                    .any(|&i| data.entries[i].value.is_some())
-                {
-                    detail = detail.child(
-                        self.icon_action(
-                            "env-show",
-                            if env.revealed { "eye-off" } else { "eye" },
-                            if env.revealed {
-                                "隐藏值"
-                            } else {
-                                "查看普通值"
-                            },
-                            false,
-                            cx,
-                            |a, cx| {
-                                let e = &mut a.features.ops.detail.environment;
-                                e.revealed = !e.revealed;
-                                if e.revealed {
-                                    let token = Arc::new(());
-                                    e.reveal_id = Some(token.clone());
-                                    cx.spawn(async move |owner, cx| {
-                                        cx.background_executor()
-                                            .timer(std::time::Duration::from_secs(15))
-                                            .await;
-                                        let _ = owner.update(cx, |a, cx| {
-                                            let env = &mut a.features.ops.detail.environment;
-                                            if env
-                                                .reveal_id
-                                                .as_ref()
-                                                .is_some_and(|id| Arc::ptr_eq(id, &token))
-                                            {
-                                                env.hide_values();
-                                                cx.notify();
-                                            }
-                                        });
-                                    })
-                                    .detach();
-                                }
-                                cx.notify()
-                            },
-                        )
-                        .ghost(),
-                    );
-                }
                 for &i in &links.definitions {
                     let e = &data.entries[i];
                     let src = e.source.clone();
@@ -677,11 +326,15 @@ impl GxboardApp {
                         .child(div().font_family(MONO).text_size(px(13.)).my(px(5.)).child(
                             match &e.value {
                                 None => "受保护或动态定义".into(),
-                                Some(v) if env.revealed => display(v),
+                                Some(v) if env.preview_value == Some(i) => display(v),
                                 _ => "••••••••".into(),
                             },
                         ));
-                    if data.files.contains_key(&src)
+                    if e.value.is_some() {
+                        block = block.child(self.env_eye(i, cx));
+                    }
+                    if !env.stale
+                        && data.files.contains_key(&src)
                         && e.value.is_some()
                         && links
                             .definitions
@@ -718,7 +371,15 @@ impl GxboardApp {
                                 ),
                         );
                     } else {
-                        block = block.child(caption("只读"));
+                        block = block.child(caption(if e.line == 0 {
+                            "新 SSH 会话只读"
+                        } else if e.value.is_none() {
+                            "受保护或动态定义，不能安全改写"
+                        } else if src.contains(".service") {
+                            "原服务文件只读，可在新增变量中选择受管覆盖文件"
+                        } else {
+                            "无写入权限、来源不受支持或存在重复定义"
+                        }));
                     }
                     detail = detail.child(block);
                 }
@@ -741,11 +402,12 @@ impl GxboardApp {
                         .and_then(|l| l.get(key))
                         .cloned()
                         .unwrap_or_default();
-                    items.push((
-                        Target::Process(i),
-                        format!("{}  ·  {}", p.pid, p.name),
-                        verdict,
-                    ));
+                    let mut label = format!("{}  ·  {}", p.pid, p.name);
+                    let location = p.location();
+                    if !location.is_empty() {
+                        label.push_str(&format!(" · {location}"));
+                    }
+                    items.push((Target::Process(i), label, verdict));
                 }
             }
             Target::Process(i) => {
@@ -759,6 +421,24 @@ impl GxboardApp {
                             .child(format!("{}  ·  PID {}", p.name, p.pid)),
                     )
                     .child(caption(format!("{} · 启动时钟 {} ticks", p.user, p.start)));
+                let location = p.location();
+                if !location.is_empty() {
+                    detail = detail.child(caption(format!("cgroup · {location}")));
+                }
+                if let Some(ns) = p.context.namespace {
+                    detail = detail.child(caption(format!("PID 命名空间 · {ns}")));
+                }
+                if p.context.pids.len() > 1 {
+                    let map = p
+                        .context
+                        .pids
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    detail = detail.child(caption(format!("PID 从外到内 · {map}")));
+                }
+                detail = detail.child(self.usage(*i, cx));
                 if let Some(vars) = &p.links {
                     detail = detail.child(
                         caption(format!("启动时携带 {} 项 · 点击查看其他 PID", vars.len()))
@@ -963,9 +643,14 @@ impl GxboardApp {
             }
             Target::Process(i) => {
                 let p = &data.processes[*i];
+                let location = p.location();
                 (
                     format!("{}  {}", p.pid, p.name),
-                    p.user.clone(),
+                    if location.is_empty() {
+                        p.user.clone()
+                    } else {
+                        format!("{} · {location}", p.user)
+                    },
                     p.links
                         .as_ref()
                         .map_or_else(|| "无权限".into(), |v| v.len().to_string()),
@@ -993,10 +678,7 @@ impl GxboardApp {
         let mut targets = Vec::new();
         if env.processes {
             for (i, p) in d.processes.iter().enumerate() {
-                if format!("{} {} {}", p.pid, p.name, p.user)
-                    .to_lowercase()
-                    .contains(&query)
-                {
+                if p.matches_query(&query) {
                     targets.push(Target::Process(i));
                 }
             }
@@ -1024,13 +706,12 @@ impl GxboardApp {
         }
         let busy = env.running.is_some();
         let count = targets.len();
-        // 图文按钮保持可读宽度，停靠助手或缩小窗口时把搜索框移到第二行。
+        // 图文按钮保持可读宽度，缩小窗口时把搜索框移到第二行。
         let width = window.viewport_size().width.as_f32()
-            - self.rail_width(window)
-            - self.dock_width(window);
+            - self.rail_width(window);
         let mut search_row = None;
         let mut bar = ws::sessions().h(px(48.));
-        if env.edit.is_none() {
+        if matches!(env.panel, Panel::Browse) {
             for (i, label) in ["变量", "进程"].into_iter().enumerate() {
                 bar = bar.child(self.icon_action(
                     ("env-mode", i),
@@ -1043,7 +724,7 @@ impl GxboardApp {
                         e.processes = i == 1;
                         e.selected = None;
                         e.history.clear();
-                        e.revealed = false;
+                        e.hide_values();
                         a.features.forms.env_search.clear();
                         cx.notify()
                     },
@@ -1052,13 +733,13 @@ impl GxboardApp {
             let search = div().flex_1().min_w_0().child(self.input_box(
                 InputId::EnvSearch,
                 if env.processes {
-                    "PID、进程名或账户"
+                    "PID、进程、账户、服务或容器"
                 } else {
                     "搜索变量名、文件或服务"
                 },
                 cx,
             ));
-            if width < 760. {
+            if width < 940. {
                 search_row = Some(ws::sessions().h(px(40.)).child(search));
             } else {
                 bar = bar.child(search.max_w(px(320.)).min_w(px(200.)));
@@ -1078,75 +759,13 @@ impl GxboardApp {
                     },
                 ));
             } else {
-                bar = bar
-                    .child(
-                        crate::ui::mini("env-refresh", "refresh-cw", "刷新当前快照").on_click(
-                            cx.listener(|a, _, _, cx| {
-                                a.collect_env(
-                                    a.features.ops.detail.environment.data.scanned,
-                                    None,
-                                    cx,
-                                )
-                            }),
-                        ),
-                    )
-                    .child(self.icon_action(
-                        "env-scan",
-                        "scan-search",
-                        if d.scanned {
-                            "重新扫描"
-                        } else {
-                            "扫描进程"
-                        },
-                        false,
-                        cx,
-                        |a, cx| a.collect_env(true, None, cx),
-                    ));
-                if env.undo.is_some() {
-                    bar = bar.child(self.icon_action(
-                        "env-undo",
-                        "rotate-ccw",
-                        "回退",
-                        false,
-                        cx,
-                        |a, cx| {
-                            let e = &mut a.features.ops.detail.environment;
-                            e.edit = e.undo.clone();
-                            cx.notify()
-                        },
-                    ));
-                }
-                if !env.processes {
-                    bar = bar.child(self.icon_action(
-                        "env-add",
-                        "plus",
-                        "新增变量",
-                        true,
-                        cx,
-                        |a, cx| {
-                            let files = &a.features.ops.detail.environment.data.files;
-                            if let Some(source) = [
-                                "~/.profile",
-                                "~/.bashrc",
-                                "~/.bash_profile",
-                                "/etc/environment",
-                            ]
-                            .into_iter()
-                            .find(|s| files.contains_key(*s))
-                            {
-                                a.begin_env_edit(source.into(), None, false, cx)
-                            } else {
-                                a.set_toast("未找到可安全写入的现有配置文件", cx)
-                            }
-                        },
-                    ));
-                }
+                bar = bar.child(self.env_actions(cx));
             }
         } else {
             bar = bar.child(cell("环境变量  /  配置变更").font_weight(WEIGHT_SEMIBOLD));
         }
         let mut list = div().flex().flex_col().flex_1().min_w_0().min_h_0();
-        if !env.processes && env.edit.is_none() {
+        if !env.processes && matches!(env.panel, Panel::Browse) {
             let mut filters = div()
                 .flex()
                 .items_center()
@@ -1190,7 +809,11 @@ impl GxboardApp {
                 } else {
                     "变量名"
                 }))
-                .child(cell(if env.processes { "账户" } else { "来源" }))
+                .child(cell(if env.processes {
+                    "账户 / 服务 / 容器"
+                } else {
+                    "来源"
+                }))
                 .child(
                     caption(if env.processes {
                         "变量数"
@@ -1235,11 +858,13 @@ impl GxboardApp {
             ));
         }
         let mut body = div().flex().flex_1().min_h_0().min_w_0();
-        let side = env
-            .edit
-            .as_ref()
-            .map(|e| self.env_editor(e, cx))
-            .or_else(|| env.selected.as_ref().map(|t| self.env_details(t, cx)));
+        let side = match &env.panel {
+            Panel::Browse => env.selected.as_ref().map(|t| self.env_details(t, cx)),
+            Panel::Edit(edit) => Some(self.env_editor(edit, cx)),
+            Panel::Review => Some(self.env_review(cx)),
+            Panel::History => Some(self.env_history(cx)),
+            Panel::Restart(service) => Some(self.env_restart(service, cx)),
+        };
         let wide = width >= 960.;
         if wide || side.is_none() {
             body = body.child(list);
@@ -1253,7 +878,13 @@ impl GxboardApp {
                     .min_h_0()
                     .border_l_1()
                     .border_color(border_soft())
-                    .when(wide, |s| s.flex_none().w(px(380.)))
+                    .when(wide, |s| {
+                        s.flex_none().w(px(if matches!(env.panel, Panel::Browse) {
+                            380.
+                        } else {
+                            448.
+                        }))
+                    })
                     .when(!wide, |s| s.flex_1())
                     .child(side),
             );
@@ -1300,6 +931,19 @@ impl GxboardApp {
 #[cfg(test)]
 mod tests {
     use super::{BTreeMap, Process, Snapshot};
+
+    #[test]
+    fn process_search_uses_observed_service_container_and_pid_mapping() {
+        let p: Process = serde_json::from_value(serde_json::json!({
+            "pid":2468,"start":"100","name":"app","user":"test","links":null,
+            "context":{"service":"api.service","container":"Docker aabbccddeeff","pids":[2468,37,1]}
+        }))
+        .unwrap();
+        for query in ["api.service", "docker", "aabbcc", "37"] {
+            assert!(p.matches_query(query));
+        }
+        assert!(!p.matches_query("kubepods"));
+    }
     #[test]
     fn reverse_index_keeps_process_only_keys_and_ignores_denied() {
         // 一个进程包含多个变量，另一个进程无权读取，不能把后者算成匹配。
@@ -1320,10 +964,29 @@ mod tests {
                 name: "demo".into(),
                 user: "test".into(),
                 links,
+                context: Default::default(),
+                usage: Default::default(),
             });
         }
         data.rebuild();
         assert_eq!(data.index["ONLY"].processes, vec![0]);
         assert_eq!(data.index["LANG"].processes, vec![0]);
+    }
+}
+
+impl GxboardApp {
+    pub(in crate::app) fn show_host_variable(&mut self, name: &str, cx: &mut Context<Self>) {
+        let env = &mut self.features.ops.detail.environment;
+        if !matches!(env.panel, Panel::Browse) {
+            self.set_toast("请先完成主机环境页的当前操作", cx);
+            return;
+        }
+        env.processes = false;
+        env.filter = 0;
+        env.selected = None;
+        env.history.clear();
+        env.hide_values();
+        self.features.forms.env_search = name.into();
+        self.select_ops_app(ENV, cx);
     }
 }

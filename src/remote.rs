@@ -153,35 +153,30 @@ fn destination(cmd: &mut Command, profile: &SshProfile) {
     cmd.arg("--").arg(&profile.host);
 }
 
-pub fn stdio_tunnel(t: &crate::store::DbTransport, db: &str) -> Result<Command, String> {
-    let profile = SshProfile {
-        host: t.host.clone(),
-        port: t.port.clone(),
-        username: t.user.clone(),
-        identity_file: t.identity.clone(),
-        options: [("jump".into(), t.jump.clone())].into(),
-        password: t.password.clone(),
-        ..Default::default()
-    };
-    let mut cmd = start(&profile, false, true)?;
-    if t.password.is_empty() {
-        cmd.args(["-o", "BatchMode=yes"]);
-    }
-    cmd.args([
-        "-T",
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "-W",
-        db,
-        "-l",
-        &t.user,
-        "--",
-        &t.host,
-    ]);
-    Ok(cmd)
+pub fn console(p: &SshProfile, tunnel: bool) -> Result<Command, String> {
+    console_with_directory(p, tunnel, None)
 }
 
-pub fn console(p: &SshProfile, tunnel: bool) -> Result<Command, String> {
+pub fn folder_console(p: &SshProfile, path: &str) -> Result<Command, String> {
+    console_with_directory(p, false, Some(path))
+}
+
+fn directory_command(path: &str) -> Result<String, String> {
+    if !path.starts_with('/') || path.chars().any(char::is_control) || path.len() > 4096 {
+        return Err("请先打开有效的远程绝对目录".into());
+    }
+    // 路径来自远程文件名，只作为一个 POSIX 参数传递，绝不粘贴到已有终端中。
+    let literal = path.replace('\'', "'\\''");
+    Ok(format!(
+        r#"cd '{literal}' || {{ printf '%s\n' '无法进入所选目录，请检查路径和权限' >&2; exit 1; }}; exec "${{SHELL:-/bin/sh}}" -i"#
+    ))
+}
+
+fn console_with_directory(
+    p: &SshProfile,
+    tunnel: bool,
+    path: Option<&str>,
+) -> Result<Command, String> {
     let mut cmd = start(p, false, !tunnel)?;
     let val = |k: &str| p.options.get(k).map_or("", String::as_str);
     if val("x11") == "1" {
@@ -222,7 +217,13 @@ pub fn console(p: &SshProfile, tunnel: bool) -> Result<Command, String> {
             cmd.arg("-o").arg(format!("SetEnv={k}={v}"));
         }
     }
+    if path.is_some() {
+        cmd.arg("-tt");
+    }
     destination(&mut cmd, p);
+    if let Some(path) = path {
+        cmd.arg(directory_command(path)?);
+    }
     Ok(cmd)
 }
 
@@ -258,7 +259,7 @@ fn controlled(
     controlled_input(cmd, secs, stdout_limit, stop, None)
 }
 
-// 环境管理的请求含用户值，必须走标准输入而非命令行。写入和读取并发，
+// 远程请求含用户值，必须走标准输入而非命令行。写入和读取并发，
 // 避免管道满后阻塞超时检查，终止本地 SSH 不代表已经撤销远端写入。
 fn controlled_input(
     cmd: Result<Command, String>,
@@ -414,6 +415,16 @@ impl Drop for Forward {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn folder_shell_preserves_a_single_remote_path_and_stops_on_failure() {
+        let command = directory_command("/srv/青野 John's $(date); staging").unwrap();
+        assert!(command.starts_with(r#"cd '/srv/青野 John'\''s $(date); staging' ||"#));
+        assert!(command.ends_with(r#"exit 1; }; exec "${SHELL:-/bin/sh}" -i"#));
+        for path in ["", ".", "folder", "-opt", "/a\nb", "/test\0"] {
+            assert!(directory_command(path).is_err());
+        }
+    }
+
     pub(super) fn fixture() -> SshProfile {
         let mut p = SshProfile {
             kind: "ssh".into(),
@@ -586,18 +597,34 @@ pub fn environment(
     request: serde_json::Value,
     stop: &std::sync::atomic::AtomicBool,
 ) -> Result<String, String> {
+    python_request(p, include_str!("remote/environment.py"), request, stop)
+}
+
+pub(crate) fn python_request(
+    p: &SshProfile,
+    source: &'static str,
+    request: serde_json::Value,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
+    python_request_timeout(p, source, request, stop, 45)
+}
+
+pub(crate) fn python_request_timeout(
+    p: &SshProfile,
+    source: &'static str,
+    request: serde_json::Value,
+    stop: &std::sync::atomic::AtomicBool,
+    timeout: u64,
+) -> Result<String, String> {
     let cmd = start(p, false, false).map(|mut c| {
         destination(&mut c, p);
         c.arg("python3 -I -S -");
         c
     });
     let encoded = data_encoding::BASE64.encode(request.to_string().as_bytes());
-    let script = format!(
-        "{}\nimport base64\nmain(json.loads(base64.b64decode('{}')))\n",
-        include_str!("remote/environment.py"),
-        encoded
-    );
-    let result = controlled_input(cmd, 45, 8 * 1024 * 1024, stop, Some(script.into_bytes()));
+    let script =
+        format!("{source}\nimport base64\nmain(json.loads(base64.b64decode('{encoded}')))\n");
+    let result = controlled_input(cmd, timeout, 8 * 1024 * 1024, stop, Some(script.into_bytes()));
     if let Some(e) = result.error {
         return Err(e);
     }

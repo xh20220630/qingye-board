@@ -1,0 +1,4 @@
+interface:
+  display_name: "青野书签"
+  short_description: "从青野书签查找收藏，参考真实网页的布局、视觉和交互进行设计"
+  default_prompt: "用 $qingye-bookmarks 查找我收藏的 UI/UX 网站，参考其中与需求相关的页面设计这个界面。"

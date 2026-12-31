@@ -1,8 +1,8 @@
 //! cargo ui 的独立窗口。样例数据、输入、收藏和主题只保存在内存里。
-//! 预览不创建 GxboardApp，不访问连接、请求或笔记，也不调用工作台的业务回调。
+//! 预览不创建 GxboardApp，不访问真实连接或笔记，也不调用桌面应用的业务回调。
 mod catalog;
 mod forms;
-// 工作区示例只组装共享组件，入口不依赖正式的连接、安装或同步状态。
+// 工作区示例只组装共享组件，不依赖实际连接或同步状态。
 mod workspace;
 use forms::show_dialog;
 
@@ -10,7 +10,7 @@ use crate::{
     theme::*,
     ui::{
         self, command_button, form,
-        home::{self, HomeLayout, ResourceLayout},
+        home::{self, ResourceLayout},
         kit_icon, mini, text_tabs,
     },
 };
@@ -29,12 +29,12 @@ const EDGE: f32 = 14.;
 
 /// 按正式页的资源种类顺序提供示例。地址只用于演示排版，点击不会联网。
 const EXAMPLES: [(usize, &str, &str, &str); 6] = [
-    (2, "青也工作室", "SSH · studio.local", "刚刚"),
-    (3, "发布清单", "笔记 · Markdown", "12 分钟前"),
-    (1, "用户详情", "GET · 工作台", "35 分钟前"),
-    (0, "本地开发库", "SQLite · demo.db", "1 小时前"),
-    (4, "图床", "工具箱", "昨天"),
-    (1, "订单列表", "GET · 订单服务", "已保存"),
+    (0, "青野工作室", "SSH · studio.local", "刚刚"),
+    (1, "发布清单", "笔记 · Markdown", "12 分钟前"),
+    (2, "逻辑画布", "应用", "35 分钟前"),
+    (1, "灵感手记", "笔记 · 富文本", "1 小时前"),
+    (2, "图床", "应用", "昨天"),
+    (2, "青野设备", "应用", "已保存"),
 ];
 
 pub(super) fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
@@ -65,8 +65,6 @@ pub(super) fn root(window: &mut Window, cx: &mut App) -> Entity<Root> {
             searching: false,
             filter: 0,
             pinned: [true, false, true, false, false, false],
-            hover: None,
-            lifts: Default::default(),
         }
     });
     cx.new(|cx| Root::new(view, window, cx))
@@ -87,8 +85,6 @@ struct Playground {
     searching: bool,
     filter: usize,
     pinned: [bool; EXAMPLES.len()],
-    hover: Option<usize>,
-    lifts: [ui::Slide; 3],
 }
 
 // 使用 Kit 的虚拟表格和真实列配置，列拖动、选择与主题刷新均可直接检验。
@@ -162,11 +158,10 @@ impl Playground {
                     text_tabs(
                         "preview-pages",
                         self.page,
-                        &["首页预览", "工作区", "组件库", "主题"],
+                        &["桌面预览", "工作区", "组件库", "主题"],
                     )
                     .on_click(cx.listener(|this, page: &usize, _, cx| {
                         this.page = *page;
-                        this.hover = None;
                         cx.notify();
                     })),
                 ),
@@ -317,54 +312,19 @@ impl Playground {
         layout.panel(tabs, field, toggle, self.filter_menu(cx), items)
     }
 
-    fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let viewport = window.viewport_size();
-        let layout = HomeLayout::new(
-            viewport.width.as_f32() - EDGE * 2. - 2.,
-            viewport.height.as_f32() - BAR - EDGE - 2.,
-        );
-        let motion = ui::motion::enabled(window, cx);
-        for (i, lift) in self.lifts.iter_mut().enumerate() {
-            lift.hover(self.hover == Some(i), motion, window, cx);
-        }
-        let new = home::new_button().dropdown_menu(|mut m, _, _| {
-            for label in ["数据库连接", "服务器连接", "接口请求", "笔记"] {
-                m = m.item(PopupMenuItem::new(label).on_click(announce(label)));
-            }
-            m.separator()
-                .item(PopupMenuItem::new("SQL 练习场").on_click(announce("SQL 练习场")))
-        });
-        let hero = layout.welcome(
-            "青也",
-            new,
-            home::example_button(false).on_click(announce("SQL 练习场")),
-            home::open_button().on_click(announce("打开")),
-            Some(home::guide_button().on_click(announce("快速上手"))),
-        );
-        let shortcuts = layout.shortcuts(
-            self.lifts.each_ref().map(|s| s.value),
-            motion,
-            |i, b| {
-                b.on_click(announce(home::LAUNCHERS[i].1))
-                    .on_hover(cx.listener(move |this, hover: &bool, _, cx| {
-                        if *hover {
-                            this.hover = Some(i);
-                        } else if this.hover == Some(i) {
-                            this.hover = None;
-                        }
-                        cx.notify();
-                    }))
-            },
-            home::palette_button().on_click(announce("搜索命令")),
-        );
-        layout.page(hero, shortcuts, self.preview_list(layout.resources, cx))
+    fn home(&self, window: &Window) -> AnyElement {
+        let screen = window.viewport_size();
+        let extent = size(screen.width - px(2. * EDGE + 2.), screen.height - px(BAR + EDGE + 2.));
+        stack().relative().size_full().child(ui::desktop::wallpaper())
+            .child(ui::desktop::launchpad(extent, "青野", |app, button| button.on_click(announce(app.name())), |search| search.on_click(announce("搜索应用"))))
+            .into_any_element()
     }
 }
 
 impl Render for Playground {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.page {
-            0 => self.home(window, cx),
+            0 => self.home(window),
             1 => self.workspace(window, cx),
             2 => self.catalog(window, cx),
             _ => self.appearance(cx),

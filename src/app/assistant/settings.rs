@@ -7,7 +7,12 @@ pub(super) fn global() -> Resource {
 pub(super) fn path(r: &Resource) -> PathBuf {
     let mut p = PersistentState::store_dir().join("instructions");
     if r.kind != "global" {
-        p.push(KEYS[r.page]);
+        // 书签继续读取原路径，保留用户已保存的模块指令。
+        p.push(if r.page == DesktopApp::Bookmarks as usize {
+            "tools"
+        } else {
+            KEYS[r.page]
+        });
         if !r.id.is_empty() {
             p.push(digest(&format!("{}:{}", r.kind, r.id)))
         }
@@ -98,7 +103,6 @@ impl GxboardApp {
         self.features.assistant.probe.clear();
         self.state.assistant.verified.clear();
         self.state.assistant.plain = false;
-        self.features.db.inline_sql = false;
     }
     pub(in crate::app) fn probe_model(&mut self, cx: &mut Context<Self>) {
         if !self.state.settings.ai_acp.is_empty()
@@ -150,9 +154,8 @@ impl GxboardApp {
         })
         .detach()
     }
-    pub(super) fn open_ai_settings(&mut self, cx: &mut Context<Self>) {
-        self.features.home.panel = false;
-        self.features.assistant.menu = "";
+    pub(in crate::app) fn open_ai_settings(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_assistant();
         self.visit_page(7, cx);
         self.settings_open_section(3, cx)
     }
@@ -160,7 +163,7 @@ impl GxboardApp {
         self.features.assistant.menu == "rules" && self.features.assistant.scope.is_some()
     }
     pub(in crate::app) fn showing_assistant_options(&self) -> bool {
-        self.features.home.panel && self.features.assistant.menu == "settings"
+        self.features.assistant.visible && self.features.assistant.menu == "settings"
     }
     pub(in crate::app) fn close_assistant_dialog(&mut self) {
         self.features.assistant.menu = "";
@@ -250,6 +253,9 @@ impl GxboardApp {
             return;
         }
         self.state.assistant.mode = m;
+        if self.features.assistant.visible {
+            self.features.active_input = Some(InputId::ChatInput);
+        }
         self.features.assistant.menu = "";
         self.persist();
         self.set_toast(format!("{} · 将持续生效", m.label()), cx)

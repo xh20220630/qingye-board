@@ -3,7 +3,11 @@
 use crate::ui::workspace as ws;
 use gpui::prelude::*;
 use gpui::*;
-use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenu};
+use gpui_component::{
+    InteractiveElementExt as _,
+    menu::{ContextMenuExt, DropdownMenu, PopupMenu},
+    scroll::ScrollableMask,
+};
 
 use crate::brand_assets::ui_icon;
 use crate::store::{Monitor, SshProfile};
@@ -16,22 +20,27 @@ pub(super) mod docker;
 mod environment;
 mod glyphs;
 mod monitor;
+mod projects;
 mod servers;
 use glyphs::symbol;
 
 // 索引与命令面板一致，图标和主题色随入口一起维护。
 pub(super) const SHELL: usize = 6;
 pub(super) const ENV: usize = 7;
-const APP_ORDER: [usize; 8] = [0, SHELL, ENV, 1, 2, 3, 4, 5];
-const OPS_APPS: &[(&str, &str, usize)] = &[
-    ("远程文件", "Server", 3),
-    ("Docker", "Cube", 0),
-    ("网站部署", "Globe", 5),
-    ("SSL 证书", "ShieldCheckmark", 1),
-    ("网页监控", "Pulse", 4),
-    ("内网穿透", "GitNetwork", 2),
-    ("Shell", "Terminal", 5),
-    ("环境变量", "configure", 1),
+pub(super) const PROJECTS: usize = 8;
+const APP_ORDER: [usize; 9] = [0, SHELL, PROJECTS, ENV, 1, 2, 3, 4, 5];
+const APP_WIDTH: f32 = 80.;
+const APP_GAP: f32 = 6.;
+const OPS_APPS: &[(&str, &str, usize, &str)] = &[
+    ("远程文件", "Server", 3, "folder"),
+    ("Docker", "Cube", 0, "box"),
+    ("网站部署", "Globe", 5, "globe"),
+    ("SSL 证书", "ShieldCheckmark", 1, "shield-check"),
+    ("网页监控", "Pulse", 4, "activity"),
+    ("内网穿透", "GitNetwork", 2, "cable"),
+    ("Shell", "Terminal", 5, "square-terminal"),
+    ("环境变量", "configure", 1, "variable"),
+    ("TCP 项目", "network", 2, "network"),
 ];
 const TYPES: &[(&str, &str, &str)] = &[
     ("ssh", "SSH", "Terminal"),
@@ -44,7 +53,7 @@ const TYPES: &[(&str, &str, &str)] = &[
 fn docker_command(op: &str, name: &str) -> Result<String, ()> {
     if !matches!(
         op,
-        "logs --tail 100" | "inspect" | "start" | "stop" | "restart" | docker::NETWORK_SETTINGS
+        "logs --tail 100" | "inspect" | "start" | "stop" | "restart"
     ) || !name
         .as_bytes()
         .first()
@@ -60,12 +69,14 @@ fn docker_command(op: &str, name: &str) -> Result<String, ()> {
 
 #[derive(Default)]
 pub(super) struct OpsDetail {
+    apps_scroll: ScrollHandle,
+    apps_reveal: std::cell::Cell<Option<(usize, usize, Pixels)>>,
     docker: docker::Docker,
     environment: environment::Environment,
+    projects: projects::Projects,
     pub wizard_kind: String,
     wizard_tab: usize,
     wizard_previous: Option<String>,
-    from_selector: bool,
     editing: Option<String>,
     auth: usize,
     color: Option<usize>,
@@ -155,12 +166,29 @@ fn app_heading(
     }
 }
 
+fn available_apps(profile: Option<&SshProfile>) -> Vec<usize> {
+    let ssh = profile.is_some_and(|p| p.is_local_config() || matches!(p.kind.as_str(), "" | "ssh"));
+    APP_ORDER
+        .into_iter()
+        .filter(|i| match *i {
+            4 | 5 => true,
+            SHELL | ENV | PROJECTS => ssh,
+            _ => profile.is_some(),
+        })
+        .collect()
+}
+
 impl GxboardApp {
+    pub(super) fn mask_environment(&mut self) {
+        self.features.ops.detail.environment.hide_values();
+    }
+
     pub(super) fn prepare_host_apps(&mut self, cx: &mut Context<Self>) {
         if self.terminal_visible() {
             self.ensure_shell(cx);
         }
         self.prepare_environment(cx);
+        self.prepare_projects(cx);
     }
 
     pub(super) fn render_ops_workspace(
@@ -176,11 +204,24 @@ impl GxboardApp {
             .iter()
             .find(|p| Some(&p.id) == ops.selected_ssh.as_ref());
         let Some((title, subtitle)) = app_heading(tab, profile, ops.detail.server_open) else {
+            ops.detail.apps_reveal.set(None);
             return self.server_launcher(cx);
         };
-        // 应用排序独立于历史命令索引，只有 SSH 主机展示交互终端和环境管理。
-        let ssh =
-            profile.is_some_and(|p| p.is_local_config() || matches!(p.kind.as_str(), "" | "ssh"));
+        let apps = available_apps(profile);
+        let width = self.frame(window).width - self.rail_width(window);
+        let padding = 16.;
+        let gap = 12.;
+        let host_width = 148.;
+        let strip_width = width - padding * 2. - gap * 3. - 32. - host_width - 1.;
+        let overflow = strip_width < apps.len() as f32 * (APP_WIDTH + APP_GAP) - APP_GAP;
+        let scroll = &ops.detail.apps_scroll;
+        // 命令编号不等于当前主机的显示顺序。只在导航或可用宽度改变时定位，保留手动滚动。
+        let selection = (tab, apps.len(), px(strip_width));
+        if ops.detail.apps_reveal.replace(Some(selection)) != Some(selection)
+            && let Some(index) = apps.iter().position(|&i| i == tab)
+        {
+            scroll.scroll_to_item(index);
+        }
         let content = match tab {
             4 => self.monitor_workspace(cx),
             5 => self.tunnel_workspace(cx),
@@ -198,9 +239,9 @@ impl GxboardApp {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .px(px(16.))
+                    .px(px(padding))
                     .h(px(82.))
-                    .gap(px(12.))
+                    .gap(px(gap))
                     .child(
                         crate::ui::mini("ops-back", "arrow-left", "全部服务器").on_click(
                             cx.listener(|app, _, _, cx| {
@@ -214,7 +255,7 @@ impl GxboardApp {
                     .child(
                         div()
                             .flex_none()
-                            .w(px(148.))
+                            .w(px(host_width))
                             .flex()
                             .flex_col()
                             .gap(px(3.))
@@ -236,23 +277,26 @@ impl GxboardApp {
                     .child(div().flex_none().h(px(30.)).w(px(1.)).bg(border_soft()))
                     .child(
                         div()
-                            .id("ops-apps")
+                            .relative()
                             .flex()
                             .flex_1()
                             .min_w_0()
-                            .overflow_x_scroll()
-                            .gap(px(6.))
-                            .children(
-                                APP_ORDER
-                                    .into_iter()
-                                    .filter(|i| match *i {
-                                        4 | 5 => true,
-                                        SHELL | ENV => ssh,
-                                        _ => profile.is_some(),
-                                    })
-                                    .map(|i| self.ops_app(i, tab, cx)),
-                            ),
-                    ),
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("ops-apps")
+                                    .flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_x_scroll()
+                                    .lock_scroll_axis()
+                                    .track_scroll(scroll)
+                                    .gap(px(APP_GAP))
+                                    .children(apps.iter().map(|&i| self.ops_app(i, tab, cx))),
+                            )
+                            .child(ScrollableMask::vertical_wheel(scroll)),
+                    )
+                    .when(overflow, |s| s.child(self.ops_app_menu(apps, tab, cx))),
             )
             .child(
                 ws::split(true).child(
@@ -275,9 +319,32 @@ impl GxboardApp {
             .into_any_element()
     }
 
-    /// 小应用沿用命令面板的索引。切换工具时只改变视图，不主动建立新连接。
+    fn ops_app_menu(&self, apps: Vec<usize>, current: usize, cx: &mut Context<Self>) -> AnyElement {
+        let owner = cx.weak_entity();
+        crate::ui::mini("ops-apps-menu", "layout-grid", "切换服务器工具")
+            .dropdown_menu(move |m, _, _| {
+                let mut menu = m
+                    .accessibility_label("服务器工具")
+                    .scrollable(true)
+                    .min_w(px(188.))
+                    .check_side(gpui_component::Side::Right);
+                for &i in &apps {
+                    let (label, _, _, icon) = OPS_APPS[i];
+                    menu = menu.item(
+                        super::menus::command(&owner, icon, label, move |app, cx| {
+                            app.select_ops_app(i, cx)
+                        })
+                        .checked(i == current),
+                    );
+                }
+                menu
+            })
+            .anchor(Anchor::TopRight)
+            .into_any_element()
+    }
+
     fn ops_app(&self, i: usize, current: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (label, glyph, palette) = OPS_APPS[i];
+        let (label, glyph, palette, _) = OPS_APPS[i];
         let selected = current == i;
         let color = tone(palette);
         div()
@@ -287,7 +354,7 @@ impl GxboardApp {
             .flex_col()
             .items_center()
             .justify_center()
-            .w(px(80.))
+            .w(px(APP_WIDTH))
             .h(px(66.))
             .gap(px(3.))
             .rounded(px(12.))
@@ -302,31 +369,44 @@ impl GxboardApp {
             .when(!selected, |s| s.hover(|s| s.bg(hover_fill())))
             .child(app_icon(glyph, color, 32.))
             .child(label)
-            .on_click(cx.listener(move |app, _, _, cx| {
-                let ops = &mut app.features.ops;
-                if ops.tab == i {
-                    return;
-                }
-                if i != ENV {
-                    ops.detail.environment.hide_values();
-                }
-                // 从搜索框或文件输入框切回来时，键盘事件必须重新交给终端画布。
-                if i == SHELL {
-                    app.features.studio.refocus = true;
-                }
-                ops.tab = i;
-                ops.detail.server_open = true;
-                ops.detail.files = i == 0
-                    && ops
-                        .selected_ssh
-                        .as_ref()
-                        .is_some_and(|id| ops.detail.sessions.contains(id));
-                if i == 1 {
-                    app.docker_refresh(cx);
-                }
-                app.features.active_input = None;
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |app, _, _, cx| app.select_ops_app(i, cx)))
+    }
+
+    /// 菜单打开后主机可能已切换。重新核对可见范围，不主动建立新连接。
+    pub(super) fn select_ops_app(&mut self, i: usize, cx: &mut Context<Self>) {
+        let ops = &mut self.features.ops;
+        let profile = self
+            .state
+            .ssh_profiles
+            .iter()
+            .find(|p| Some(&p.id) == ops.selected_ssh.as_ref());
+        if !available_apps(profile).contains(&i) {
+            return;
+        }
+        ops.detail.apps_reveal.set(None);
+        if ops.tab == i {
+            cx.notify();
+            return;
+        }
+        if i != ENV {
+            ops.detail.environment.hide_values();
+        }
+        // 从搜索框或文件输入框切回来时，键盘事件必须重新交给终端画布。
+        if i == SHELL {
+            self.features.studio.refocus = true;
+        }
+        ops.tab = i;
+        ops.detail.server_open = true;
+        ops.detail.files = i == 0
+            && ops
+                .selected_ssh
+                .as_ref()
+                .is_some_and(|id| ops.detail.sessions.contains(id));
+        if i == 1 {
+            self.docker_refresh(cx);
+        }
+        self.features.active_input = None;
+        cx.notify();
     }
 
     fn server_commands(m: PopupMenu, owner: &WeakEntity<Self>, id: &str, cx: &App) -> PopupMenu {
@@ -554,7 +634,7 @@ impl GxboardApp {
                                         &owner,
                                         glyph,
                                         label,
-                                        move |app, cx| app.show_server_form(kind, None, false, cx),
+                                        move |app, cx| app.new_server_wizard(kind, cx),
                                     ));
                                 }
                                 m
@@ -595,7 +675,7 @@ impl GxboardApp {
                                                 .bg(primary_soft())
                                         })
                                         .on_click(cx.listener(|app, _, _, cx| {
-                                            app.show_server_form("ssh", None, false, cx)
+                                            app.new_server_wizard("ssh", cx)
                                         }))
                                 })
                                 .child(if has_profiles {
@@ -634,6 +714,7 @@ impl GxboardApp {
                     1 => "连接服务器后查看容器、镜像和资源用量",
                     2 => "连接服务器后管理站点配置和项目发布",
                     3 => "连接服务器后查看证书有效期、申请和续期",
+                    PROJECTS => "连接 SSH 主机后查看 TCP 项目",
                     _ => "连接服务器后浏览远程文件",
                 },
             )
@@ -650,9 +731,6 @@ impl GxboardApp {
                     cx,
                     Self::connect_selected,
                 ))
-                .when(matches!(p.kind.as_str(), "" | "ssh"), |s| {
-                    s.child(self.server_database_button(p, cx))
-                })
             })
             .when(!ops.ssh_status.is_empty() && selected.is_some(), |s| {
                 s.child(
@@ -665,6 +743,7 @@ impl GxboardApp {
             .into_any_element(),
             (SHELL, true) => return self.terminal_view(window, cx),
             (ENV, true) => return self.environment_view(window, cx),
+            (PROJECTS, true) => return self.projects_view(window, cx),
             (1, true) => self.render_ops_docker(window, cx),
             (2, true) => self.render_ops_sites(cx),
             (3, true) => self.render_ops_ssl(cx),
@@ -703,15 +782,6 @@ impl GxboardApp {
                                 },
                             ))
                         })
-                        .when_some(
-                            selected.filter(|p| {
-                                connected && tab <= 1 && matches!(p.kind.as_str(), "" | "ssh")
-                            }),
-                            |s, p| {
-                                s.child(self.server_database_button(p, cx))
-                                    .child(div().flex_none().h(px(16.)).w(px(1.)).bg(border()))
-                            },
-                        )
                         .when(connected, |s| {
                             s.child(
                                 super::studio::mini("ssh-close", "unplug", "断开当前连接")
@@ -970,6 +1040,30 @@ fn send_alert(monitor: &Monitor, url: &str, feishu: bool) -> crate::net::HttpRes
 #[cfg(test)]
 mod tests {
     use super::{Monitor, docker_command, record_sample, send_alert};
+
+    #[test]
+    fn host_app_menu_keeps_display_order_and_ssh_scope() {
+        use super::{ENV, PROJECTS, SHELL, SshProfile, available_apps};
+
+        assert_eq!(available_apps(None), [4, 5]);
+        for kind in ["ssh", "", SshProfile::LOCAL_CONFIG] {
+            let host = SshProfile {
+                kind: kind.into(),
+                ..Default::default()
+            };
+            assert_eq!(
+                available_apps(Some(&host)),
+                [0, SHELL, PROJECTS, ENV, 1, 2, 3, 4, 5]
+            );
+        }
+        for kind in ["ssh-tunnel", "rdp", "serial", "telnet"] {
+            let host = SshProfile {
+                kind: kind.into(),
+                ..Default::default()
+            };
+            assert_eq!(available_apps(Some(&host)), [0, 1, 2, 3, 4, 5]);
+        }
+    }
 
     #[test]
     fn opening_host_reuses_only_its_own_session() {

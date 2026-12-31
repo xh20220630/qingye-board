@@ -1,4 +1,10 @@
+# 工作区内的程序若无法初始化 WebView2，可在本机单独配置产物目录。
+include = [{ path = "webview-local.toml", optional = true }]
+
 [alias]
 # 两个入口共用同一套构建与监听逻辑，-- 之后的选项由 xtask 解析。
 dev = ["run", "--quiet", "-p", "xtask", "--", "dev"]
 ui = ["run", "--quiet", "-p", "xtask", "--", "ui"]
+
+[build]
+jobs = 8

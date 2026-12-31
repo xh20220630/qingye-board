@@ -167,6 +167,7 @@ pub(crate) fn folder_surface() -> impl IntoElement {
 }
 
 /// 宽面板锚定左侧标题长度，窗口放大时不拉伸文件夹的标签。
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
 pub(crate) fn collection_surface() -> impl IntoElement {
     layer(Sheet::Collection)
 }

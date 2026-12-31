@@ -1,4 +1,4 @@
-use super::{GxboardApp, Route, state::InputId};
+use super::{GxboardApp, state::InputId};
 use crate::{
     accounts::{self, Request},
     store::Account,
@@ -307,19 +307,7 @@ impl GxboardApp {
                             .flex_1()
                             .line_height(px(18.))
                             .child(ui.account_notice.clone()),
-                    )
-                    .child(self.dialog_action(
-                        "profile-cloud",
-                        "WebDAV 设置",
-                        false,
-                        cx,
-                        |app, cx| {
-                            app.close_profile(cx);
-                            app.go(Route::Tools, cx);
-                            app.pick_tool(1, cx);
-                            app.features.notes.storage_visible = true
-                        },
-                    )),
+                    ),
             )
     }
 }

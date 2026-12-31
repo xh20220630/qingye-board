@@ -5,10 +5,7 @@ use uuid::Uuid;
 
 mod data;
 mod relations;
-use crate::app::database_ui::{DB_KINDS, endpoint};
-pub(super) const NETWORK_SETTINGS: &str =
-    "inspect --type container --format '{{json .NetworkSettings}}'";
-const ACTION_WIDTH: f32 = 258.;
+const ACTION_WIDTH: f32 = 224.;
 use Resource::Containers;
 use data::{Action, Resource, Row, TABS, brand_key, parse_rows};
 
@@ -63,7 +60,6 @@ pub(super) struct Docker {
     relation: Option<(Uuid, String, String)>,
     resource: Resource,
     pending: Option<Uuid>,
-    database_request: Option<Uuid>,
     changing: bool,
     rows: Vec<Row>,
     raw: Option<String>,
@@ -207,7 +203,6 @@ impl GxboardApp {
             self.features.forms.docker_search.clear();
         }
         let token = Uuid::new_v4();
-        ui.database_request = None;
         ui.relation = None;
         ui.pending = Some(token);
         ui.changing = operation.is_some();
@@ -312,114 +307,9 @@ impl GxboardApp {
         cx.notify()
     }
 
-    fn connect_container_database(&mut self, id: &str, kind: &'static str, cx: &mut Context<Self>) {
-        if self.hold_pending(cx) {
-            return;
-        }
-        let ops = &mut self.features.ops;
-        let ui = &mut ops.detail.docker;
-        if ui.pending.is_some() || ui.resource != Containers {
-            return;
-        }
-        let Some(row) = ui.find(id).filter(|r| r.state == "running") else {
-            return;
-        };
-        let name = row.name.clone();
-        let Some(profile) = self
-            .state
-            .ssh_profiles
-            .iter()
-            .find(|p| {
-                Some(&p.id) == ops.selected_ssh.as_ref()
-                    && ops.detail.sessions.contains(&p.id)
-                    && matches!(p.kind.as_str(), "" | "ssh")
-            })
-            .cloned()
-        else {
-            return;
-        };
-        let Ok(cmd) = docker_command(NETWORK_SETTINGS, id) else {
-            self.set_toast("容器 ID 无效，请刷新列表", cx);
-            return;
-        };
-        let server = profile.id.clone();
-        let token = Uuid::new_v4();
-        ui.database_request = Some(token);
-        ui.confirm = None;
-        cx.notify();
-        let job = cx.background_spawn(async move { crate::remote::exec(&profile, &cmd, 20) });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |a, cx| {
-                let ops = &mut a.features.ops;
-                if ops.detail.docker.database_request != Some(token) {
-                    return;
-                }
-                ops.detail.docker.database_request = None;
-                cx.notify();
-                if a.route != crate::app::Route::Ops
-                    || ops.tab != 1
-                    || ops.selected_ssh.as_ref() != Some(&server)
-                    || !ops.detail.sessions.contains(&server)
-                    || a.nav_locked()
-                {
-                    return;
-                }
-                let Ok(network) = serde_json::from_str::<serde_json::Value>(&result.stdout) else {
-                    a.set_toast(
-                        "无法读取容器网络，请刷新容器或通过服务器的数据库菜单手动连接",
-                        cx,
-                    );
-                    return;
-                };
-                if result.code != Some(0) || result.error.is_some() {
-                    a.set_toast("读取容器网络失败，请检查容器状态", cx);
-                    return;
-                }
-                a.remote_db_draft(
-                    &server,
-                    kind,
-                    Some((&name, endpoint::container(kind, &network))),
-                    cx,
-                );
-            });
-        })
-        .detach();
-    }
-
     fn docker_actions(&self, item: &Row, cx: &mut Context<Self>) -> Div {
         let ui = &self.features.ops.detail.docker;
         let mut actions = line().w(px(ACTION_WIDTH)).justify_end().gap(px(6.));
-        if let Some(kind) = endpoint::engine(&item.middle, &item.note)
-            && !self.state.ssh_profiles.iter().any(|p| {
-                Some(&p.id) == self.features.ops.selected_ssh.as_ref() && p.is_local_config()
-            })
-        {
-            let id = item.id.clone();
-            let running = item.state == "running";
-            actions = actions.child(
-                mini(
-                    format!("docker-db-{id}"),
-                    "database",
-                    if running {
-                        "连接数据库"
-                    } else {
-                        "请先启动数据库容器"
-                    },
-                )
-                .size(px(28.))
-                .disabled(
-                    !running
-                        || ui.pending.is_some()
-                        || ui.database_request.is_some()
-                        || ui.error.is_some(),
-                )
-                .on_click(cx.listener(move |a, _, _, cx| {
-                    cx.stop_propagation();
-                    a.connect_container_database(&id, kind, cx)
-                })),
-            );
-        }
         for (symbol, label, action) in [
             ("scroll-text", "日志", None),
             ("info", "详情", None),
@@ -667,8 +557,6 @@ impl GxboardApp {
         }
         let id = panel.id.clone();
         let logs = panel.logs;
-        let owner = cx.weak_entity();
-        let manual_id = id.clone();
         let expanded = panel.expanded;
         bar = bar
             .child(div().mx_1().w(px(1.)).h(px(14.)).bg(border()))
@@ -676,31 +564,6 @@ impl GxboardApp {
             .when(logs && ui.width >= 550., |d| {
                 d.child(div().text_color(fg_muted()).child("最近 100 行"))
             })
-            .when(
-                !logs && ui.find(&panel.id).is_some_and(|r| r.state == "running"),
-                |d| {
-                    d.child(
-                        mini("docker-db-engine", "database", "选择数据库类型连接")
-                            .size(px(28.))
-                            .disabled(ui.pending.is_some() || ui.database_request.is_some())
-                            .dropdown_menu(move |mut m, _, _| {
-                                m = m.label("连接容器内的数据库");
-                                for &(kind, title) in
-                                    DB_KINDS.iter().filter(|(k, _)| *k != "sqlite")
-                                {
-                                    let id = manual_id.clone();
-                                    m = m.item(crate::app::menus::command(
-                                        &owner,
-                                        "database",
-                                        title,
-                                        move |a, cx| a.connect_container_database(&id, kind, cx),
-                                    ));
-                                }
-                                m
-                            }),
-                    )
-                },
-            )
             .when(panel.overview.is_some(), |d| {
                 d.child(
                     self.action(
@@ -1102,7 +965,6 @@ impl GxboardApp {
         } else {
             window.viewport_size().width.as_f32()
                 - self.rail_width(window)
-                - self.dock_width(window)
                 // 首帧尚未测量内容，预留工作区两侧间距即可。
                 - 2. * crate::ui::workspace::GUTTER
         };
@@ -1127,9 +989,6 @@ impl GxboardApp {
                     .child("Docker"),
             )
             .child(cell().truncate().text_color(fg_muted()).child(profile))
-            .when(ui.database_request.is_some(), |d| {
-                d.child("正在读取容器网络…")
-            })
             .when(ui.pending.is_some(), |d| {
                 d.child(if ui.changing {
                     "正在更新容器…"

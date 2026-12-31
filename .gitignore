@@ -1,3 +1,5 @@
 /target
+/.cargo/webview-local.toml
 *.log
 .DS_Store
+bilibili.env

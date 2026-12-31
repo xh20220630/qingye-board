@@ -40,7 +40,7 @@ fn kind_port(kind: &str) -> &'static str {
 
 impl GxboardApp {
     pub(in crate::app) fn new_server_wizard(&mut self, kind: &str, cx: &mut Context<Self>) {
-        self.show_server_form(kind, None, true, cx);
+        self.show_server_form(kind, None, cx);
     }
 
     pub(in crate::app) fn edit_server(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -51,7 +51,7 @@ impl GxboardApp {
             .find(|p| p.id == id && !p.is_local_config())
             .cloned()
         {
-            self.show_server_form(protocol(&profile), Some(&profile), false, cx);
+            self.show_server_form(protocol(&profile), Some(&profile), cx);
         }
     }
 
@@ -108,17 +108,15 @@ impl GxboardApp {
         ui.x11 = option("x11", "0") == "1";
     }
 
-    pub(super) fn show_server_form(
+    fn show_server_form(
         &mut self,
         kind: &str,
         profile: Option<&SshProfile>,
-        from_selector: bool,
         cx: &mut Context<Self>,
     ) {
         let ui = &mut self.features.ops.detail;
         ui.wizard_kind = kind.to_owned();
         ui.wizard_tab = 0;
-        ui.from_selector = from_selector;
         ui.editing = profile.map(|p| p.id.clone());
         ui.wizard_previous = self.features.ops.selected_ssh.clone();
         self.apply_server(kind, profile);
@@ -198,7 +196,6 @@ impl GxboardApp {
                 })
                 .into_any_element()
         };
-        let back_kind = kind.to_owned();
         dialog
             .title_with_icon(title, crate::ui::kit_icon("server", 21., fg_color()))
             .when(ssh, |d| {
@@ -208,17 +205,20 @@ impl GxboardApp {
             .child(inner)
             .footer(
                 DialogFooter::new()
-                    .child(self.dialog_action(
-                        "server-test",
-                        if self.features.ops.ssh_running {
-                            "测试中…"
-                        } else {
-                            "测试连接"
-                        },
-                        false,
-                        cx,
-                        Self::test_server,
-                    ))
+                    .child(
+                        self.dialog_action(
+                            "server-test",
+                            if self.features.ops.ssh_running {
+                                "测试中…"
+                            } else {
+                                "测试连接"
+                            },
+                            false,
+                            cx,
+                            Self::test_server,
+                        )
+                        .icon(crate::app::menus::icon("plug")),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -230,27 +230,20 @@ impl GxboardApp {
                             .whitespace_nowrap()
                             .child(self.features.ops.ssh_status.clone()),
                     )
-                    .when(ui.from_selector, |s| {
-                        s.child(self.dialog_action(
-                            "server-back",
-                            "上一步",
+                    .child(
+                        self.dialog_action(
+                            "server-cancel",
+                            "取消",
                             false,
                             cx,
-                            move |app, cx| {
-                                app.close_server_wizard(cx);
-                                app.db_new_draft(cx);
-                                app.features.db.kind = back_kind.clone()
-                            },
-                        ))
-                    })
-                    .child(self.dialog_action(
-                        "server-cancel",
-                        "取消",
-                        false,
-                        cx,
-                        Self::close_server_wizard,
-                    ))
-                    .child(self.dialog_action("server-save", "保存", true, cx, Self::save_server)),
+                            Self::close_server_wizard,
+                        )
+                        .icon(crate::app::menus::icon("x")),
+                    )
+                    .child(
+                        self.dialog_action("server-save", "保存", true, cx, Self::save_server)
+                            .icon(crate::app::menus::icon("save")),
+                    ),
             )
     }
 
@@ -668,6 +661,7 @@ impl GxboardApp {
         if self.features.ops.selected_ssh.as_ref() == Some(&id) {
             self.reset_file_browser();
             self.reset_environment();
+            self.reset_projects();
             self.features.studio.terminal = Default::default();
         }
         // 配置即使沿用同一个 ID，目标主机也可能已改变。
@@ -690,6 +684,11 @@ impl GxboardApp {
         let connected = self.features.ops.detail.sessions.contains(&id.to_string());
         let tunnel = profile.kind == "ssh-tunnel";
         self.remember(id.to_string());
+        if self.features.ops.tab == PROJECTS
+            && !matches!(protocol(&profile), "ssh" | SshProfile::LOCAL_CONFIG)
+        {
+            self.features.ops.tab = 0;
+        }
         let changed = self.features.ops.selected_ssh.as_deref() != Some(id);
         if changed {
             // 用户在连接完成前返回网格并打开另一台主机时，允许立即发起新探测。
@@ -697,6 +696,7 @@ impl GxboardApp {
             ops.detail.probe_generation = ops.detail.probe_generation.wrapping_add(1);
             ops.ssh_running = false;
             self.reset_environment();
+            self.reset_projects();
             self.switch_shells(id);
             self.switch_file_browser(id);
         }
@@ -726,6 +726,7 @@ impl GxboardApp {
         self.reset_file_browser();
         // 断开连接同时停止此主机所有交互通道。
         self.reset_environment();
+        self.reset_projects();
         self.features.studio.terminal = Default::default();
         let ops = &mut self.features.ops;
         if let Some(id) = &ops.selected_ssh {
@@ -753,6 +754,11 @@ impl GxboardApp {
         self.disconnect_selected(cx);
         if let Some(id) = self.features.ops.selected_ssh.take() {
             self.state.ssh_profiles.retain(|p| p.id != id);
+            self.state.tcp_settings.retain(|project| {
+                !matches!(
+                    &project.target, crate::projects::Target::Ssh { id: owner, .. } if *owner == id
+                )
+            });
             self.features.forms.ssh_password.clear();
             self.features.ops.detail.deleting = None;
             self.persist();

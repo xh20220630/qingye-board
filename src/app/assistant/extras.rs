@@ -24,106 +24,61 @@ impl GxboardApp {
     pub(super) fn extra_work(
         &mut self,
         a: &Action,
-        stop: Stop,
         cx: &mut Context<Self>,
     ) -> Result<Work, String> {
         let id = &a.target.id;
         let op = a.spec.name;
         let s = a.input.as_str();
         let text = match op {
-            "recent" => format!(
-                "最近使用\n{}\n收藏\n{}",
-                self.state
+            "recent" => {
+                let current = self.active_resource_ids();
+                let recent = self
+                    .state
                     .recent_items
                     .iter()
+                    .filter(|(id, _)| current.contains(id))
                     .take(20)
-                    .map(|(key, _)| key.clone())
+                    .map(|(id, _)| id.as_str())
                     .collect::<Vec<_>>()
-                    .join("\n"),
-                self.state
+                    .join("\n");
+                let pinned = self
+                    .state
                     .pinned_connections
-                    .iter()
-                    .cloned()
+                    .intersection(&current)
+                    .map(String::as_str)
                     .collect::<Vec<_>>()
-                    .join("\n")
-            ),
+                    .join("\n");
+                format!("最近使用\n{recent}\n收藏\n{pinned}")
+            }
             "search" => {
                 let input = match self.page_index() {
-                    0 => InputId::HomeSearch,
-                    1 => InputId::DbSearch,
+                    0 => {
+                        if self.nav_locked() {
+                            return Err("请先处理工作区中的对话框".into());
+                        }
+                        self.open_desktop_app(DesktopApp::Library, cx);
+                        InputId::HomeSearch
+                    }
                     2 => InputId::SshSearch,
-                    3 => InputId::ApiLibrary,
-                    4 => InputId::SoftwareSearch,
-                    5 => InputId::AiCatalogSearch,
+                    5 => InputId::BookmarkSearch,
+                    9 if self.in_live_room() => {
+                        self.features.toolbox.live.scroll_to_latest();
+                        InputId::LiveSearch
+                    }
+                    9 => return Err("请在抖音频道中自行输入关键词".into()),
                     6 => InputId::NoteSearch,
-                    _ => InputId::SettingsSearch,
+                    8 => {
+                        if self.project_input_locked() {
+                            return Err("请先完成端口设置或确认操作".into());
+                        }
+                        self.project_search_changed();
+                        InputId::ProjectSearch
+                    }
+                    7 => InputId::SettingsSearch,
+                    _ => return Err("当前应用不支持搜索".into()),
                 };
                 *self.input_value_mut(input) = s.to_string();
                 "搜索条件已应用".into()
-            }
-            "selection" => {
-                if self.features.db.selected.as_ref() != Some(id) {
-                    return Err("请选中指定连接中的 SQL".into());
-                }
-                let editor = self
-                    .features
-                    .db
-                    .editor
-                    .borrow()
-                    .as_ref()
-                    .and_then(|e| e.upgrade())
-                    .ok_or("编辑器未打开")?;
-                if editor.read(cx).selected_range().is_empty() {
-                    return Err("没有 SQL 选区".into());
-                }
-                editor.read(cx).selected_text().to_string()
-            }
-            "query_history" => self.query_history(id),
-            "export_sql" | "import_csv" => {
-                let p = self
-                    .state
-                    .databases
-                    .iter()
-                    .find(|p| p.id == *id)
-                    .ok_or("连接已移除")?
-                    .clone();
-                if op == "export_sql" {
-                    let path = file_path(s, "sql")?;
-                    return Ok(Box::new(move || {
-                        db_export::dump_to_path(&p, &path, &stop)
-                            .map(|_| format!("已导出至 {}", path.display()))
-                            .map_err(|e| e.to_string())
-                    }));
-                }
-                let (name, path) = s.split_once(' ').ok_or("请指定表名与文件路径")?;
-                if p.kind != "sqlite" {
-                    return Err("此操作仅支持 SQLite".into());
-                }
-                let name = name.to_string();
-                let path = file_path(path, "csv")?;
-                return Ok(Box::new(move || {
-                    insights::import_csv(p.path, path, &name).map(|n| format!("已导入 {n} 行"))
-                }));
-            }
-            "export_csv" => {
-                let path = file_path(s, "csv")?;
-                let db = &self.features.db;
-                if self.stale_rows()
-                    || db.selected.as_ref() != Some(id)
-                    || db.busy
-                    || db.result_columns.is_empty()
-                {
-                    return Err("请先在该连接上生成结果".into());
-                }
-                let cols = db.result_columns.clone();
-                let data = db.result_rows.clone();
-                return Ok(Box::new(move || {
-                    let mut out = csv::Writer::from_writer(vec![]);
-                    for row in std::iter::once(&cols).chain(data.iter()) {
-                        out.write_record(row).map_err(|e| e.to_string())?
-                    }
-                    write_new(&path, &out.into_inner().map_err(|e| e.to_string())?)
-                }));
             }
             "edit_monitor" => {
                 self.visit_page(2, cx);
@@ -135,69 +90,6 @@ impl GxboardApp {
                 self.monitor_check(id.clone(), cx);
                 "已触发检测，请在监控页核对状态".into()
             }
-            "api_history" => self
-                .features
-                .api
-                .history
-                .iter()
-                .take(20)
-                .map(|s| {
-                    format!(
-                        "{}  {}",
-                        s.method,
-                        s.url.split('?').next().unwrap_or_default()
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
-            "import_suite" => {
-                let path = file_path(s, "json")?;
-                if path.metadata().map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
-                    return Err("文件超过 8 MiB".into());
-                }
-                let suite =
-                    api_cases::import_suite(&std::fs::read(path).map_err(|e| e.to_string())?)?;
-                let name = suite.name.clone();
-                self.state.api_suites.push(suite);
-                format!("已导入测试集 · {name}")
-            }
-            "export_suite" => {
-                let path = file_path(s, "json")?;
-                let suite = self
-                    .state
-                    .api_suites
-                    .iter()
-                    .find(|s| s.id == *id)
-                    .ok_or("套件已移除")?
-                    .clone();
-                return Ok(Box::new(move || {
-                    write_new(
-                        &path,
-                        &serde_json::to_vec_pretty(&suite).map_err(|e| e.to_string())?,
-                    )
-                }));
-            }
-            "use_version" | "uninstall" | "open_dir" => {
-                let sw = self
-                    .catalog
-                    .iter()
-                    .find(|p| p.id == *id)
-                    .ok_or("软件已移除")?;
-                let v = sw
-                    .versions
-                    .iter()
-                    .find(|v| v.installed && v.version == s)
-                    .ok_or("指定版本未安装")?;
-                if op == "open_dir" {
-                    cx.open_with_system(Path::new(&v.install_dir));
-                    "已请求打开目录".into()
-                } else if op == "use_version" {
-                    self.use_version(id, s, cx);
-                    format!("已选择 {s}")
-                } else {
-                    self.remove_installed_version(id, s, cx)?
-                }
-            }
             "upload_image" => {
                 if self.state.webdav.folder.is_empty() {
                     return Err("请先在图床中配置 WebDAV".into());
@@ -206,17 +98,10 @@ impl GxboardApp {
                 let path = s.to_owned();
                 return Ok(Box::new(move || storage::upload_image(&cfg, &path)));
             }
-            "open_tool" => {
-                if !id.starts_with("https://") && !id.starts_with("http://") {
-                    return Err("工具链接无效".into());
-                }
-                cx.open_url(id);
-                "已在浏览器打开工具".into()
-            }
             "import_note" => {
                 let (title, body) = notebook::read_markdown(&file_path(s, "md")?)?;
-                let id = self.new_note(&format!("{title}\n{body}"));
-                format!("笔记已保存 · {id}")
+                let id = self.new_note(&format!("{title}\n{body}"))?;
+                return Ok(Box::new(move || Ok(format!("笔记已保存 · {id}"))));
             }
             "export_note" => {
                 let path = file_path(s, "md")?;
@@ -257,12 +142,10 @@ impl GxboardApp {
                         cfg.launch_at_startup = x;
                         crate::tray::set_launch_at_startup(x)
                     }
-                    "table_comments" => cfg.show_table_comments = x,
-                    "field_types" => cfg.show_field_types = x,
                     "collapsed" => cfg.collapsed = x,
                     _ => return Err("不允许通过此入口更改该设置".into()),
                 }
-                crate::tray::configure(cfg.tray_enabled, cfg.close_to_tray, cfg.minimize_to_tray);
+                crate::tray::configure(cfg.tray_enabled, cfg.close_to_tray);
                 format!("已修改 {k} · {v}")
             }
             "account" => {

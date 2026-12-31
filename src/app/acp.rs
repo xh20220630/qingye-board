@@ -125,7 +125,7 @@ fn install_to(agent: Agent, npm: &std::path::Path, root: &std::path::Path) -> Re
                 std::thread::sleep(Duration::from_millis(150))
             }
             _ => {
-                super::software_runtime::stop_process_tree(&mut child);
+                super::services::stop_process_tree(&mut child);
                 return Err("安装超时或 npm 已中断，请检查网络后重试".into());
             }
         }
@@ -360,7 +360,7 @@ pub(super) fn run(
             Err(_) => {}
         }
     };
-    super::software_runtime::stop_process_tree(&mut child);
+    super::services::stop_process_tree(&mut child);
     result
 }
 

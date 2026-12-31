@@ -2,10 +2,12 @@
 //! 预览与正式窗口都调用这里的构造函数，主题重载时不缓存带有配色的 UI 节点。
 // 插画走多色图像路径，工具按钮继续用可随文字变色的线性图标。
 pub(crate) mod art;
+pub(crate) mod desktop;
 pub(crate) mod form;
 pub(crate) mod home;
+mod loading;
+pub(crate) use loading::Loading;
 pub(crate) mod motion;
-pub(crate) mod request;
 // 业务页面和独立预览共用同一套工作区容器。
 pub(crate) mod workspace;
 pub(crate) use motion::{Slide, ease};
@@ -19,8 +21,8 @@ use gpui_component::{
 };
 use std::sync::{Arc, OnceLock};
 
-/// 选中底色只在绘制阶段移动，横向 Dock、侧栏和预览目录的点击范围始终由原位置决定。
-/// 偏移与长度沿主轴度量，另一轴取自轨道本身，窗口缩放不需要缓存屏幕坐标。
+/// 预览目录的选中底色只在绘制阶段移动，点击范围始终由原位置决定。
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
 pub(crate) fn selection_plate(
     axis: Axis,
     offset: f32,

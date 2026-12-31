@@ -19,18 +19,20 @@ pub struct Tool {
     pub risk: Risk,
     pub sensitive: bool,
 }
-pub const PAGES: [&str; 8] = [
-    "首页",
-    "数据库",
-    "服务器",
-    "接口测试",
-    "软件",
-    "工具箱",
-    "笔记",
-    "设置",
-];
-pub const KEYS: [&str; 8] = [
-    "home", "database", "server", "api", "software", "tools", "notes", "settings",
+pub const KEYS: [&str; DesktopApp::ALL.len()] = [
+    "home",
+    "canvas",
+    "server",
+    "voice",
+    "cast",
+    "bookmarks",
+    "notes",
+    "settings",
+    "projects",
+    "entertainment",
+    "images",
+    "library",
+    "activity",
 ];
 
 macro_rules! register {
@@ -40,8 +42,10 @@ macro_rules! register {
 }
 register! {
  0=>[
+    catalog "工作区清单" "" "应用、功能、连接、服务器、站点、监控、笔记、娱乐或设置分类。可追加空格和数量。仅返回名称或总数" Read true,
     resources "查找资源" "" "模块英文名，可加空格和搜索词" Read false,
-    open "打开工作区" "" "模块英文名" Interactive false,
+    open "打开应用" "" "应用名称或模块英文名，home 返回青野桌面" Interactive false,
+    window "管理当前应用窗口" "" "只控制青野当前前台应用。minimize 收起、maximize 最大化、restore 还原大小" Interactive false,
     recent "最近使用和收藏" "" "" Read true,
     search "搜索当前模块" "" "搜索关键词" Interactive false,
     connections "连接概要" "" "" Read false,
@@ -55,24 +59,6 @@ register! {
     page_actions "查看当前页面操作" "" "" Read true,
     page_action "调用页面操作" "" "page_actions 的操作 ID" Interactive false,
     shell "独立 PowerShell" "" "命令，在独立进程运行" Critical true,
- ],
- 1=>[
-    new_database "新建数据库连接" "" "" Interactive false,
-    tables "表和集合" "database" "" Read true,
-    schema "查看表结构" "database" "表名" Read true,
-    query "只读查询" "database" "单条 SELECT 语句" Read true,
-    sql "执行 SQL 或 MongoDB 命令" "database" "SQL 或 JSON，可能更改数据" Critical true,
-    draft_sql "打开新查询草稿" "database" "SQL" Interactive false,
-    redis_keys "查找 Redis 键" "database" "库号 空格 匹配模式" Read true,
-    redis_get "查看 Redis 键" "database" "库号 空格 键名" Read true,
-    redis_set "写入 Redis 字符串" "database" "库号 空格 键名 空格 值" Critical false,
-    redis_delete "删除 Redis 键" "database" "库号 空格 键名" Critical false,
-    export_sql "导出数据库 SQL" "database" "本地 .sql 文件绝对路径" Critical false,
-    export_csv "导出查询结果 CSV" "database" "本地新 .csv 文件绝对路径" Critical false,
-    import_csv "CSV 导入 SQLite" "database" "表名 空格 本地 .csv 路径" Critical false,
-    query_history "查询历史" "database" "" Read true,
-    selection "读取 SQL 选区" "database" "" Read true,
-    result "读取当前结果" "database" "" Read true,
  ],
  2=>[
     new_server "新建服务器" "" "类型，如 ssh、rdp、telnet、serial、ssh-tunnel" Interactive false,
@@ -94,36 +80,8 @@ register! {
     check_monitor "立即检测" "monitor" "" Critical false,
     edit_monitor "编辑监控" "monitor" "" Interactive false,
  ],
- 3=>[
-    request "运行已保存的接口" "request" "" Critical true,
-    suite "运行测试套件" "suite" "" Critical true,
-    response "读取当前接口响应" "" "" Read true,
-    http "发送 HTTP 请求" "" "JSON 含 method、url，可选 body、headers 字符串" Critical true,
-    save_request "添加接口用例" "suite" "JSON 含 name、method、url，可选 body、headers" Write false,
-    import_suite "导入测试套件" "" "本地 .json 文件绝对路径" Critical false,
-    export_suite "导出测试套件" "suite" "本地新 .json 文件绝对路径" Critical false,
-    api_history "接口历史" "" "" Read true,
-    new_suite "创建测试套件" "" "名称" Write false,
-    remove_case "删除用例" "request" "" Critical false,
- ],
- 4=>[
-    services "查看软件与服务" "" "" Read false,
-    versions "查看可用版本" "software" "" Read false,
-    use_version "选择版本" "software" "已安装版本号" Critical false,
-    uninstall "移至回收目录" "software" "已安装版本号" Critical false,
-    open_dir "打开安装目录" "software" "已安装版本号" Interactive false,
-    install "安装指定版本" "software" "版本号" Critical false,
-    service "启动或停止服务" "software" "start 或 stop" Critical false,
-    service_logs "查看软件日志" "software" "" Read true,
-    service_config "查看软件配置" "software" "" Read true,
-    refresh "刷新软件状态" "" "" Read false,
- ],
  5=>[
-    tools "搜索工具目录" "" "关键词或 *" Read false,
-    favorite "收藏或取消收藏" "tool" "on 或 off" Write false,
-    upload_image "上传图片至 WebDAV" "" "本地图片完整路径" Critical true,
-    open_tool "打开外部工具" "tool" "" Interactive false,
-    image_link "生成本地图片链接" "" "本地图片路径，生成 Markdown" Read true,
+    bookmarks "搜索青野书签" "" "青野标签、青也标签指内置书签。输入标题、域名或目录关键词，设计可匹配 UI/UX 收藏，* 查看最近书签与总数。无需资源 ID，不含网页正文" Read true,
  ],
  6=>[
     import_note "导入 Markdown 笔记" "" "本地 .md 文件绝对路径" Critical false,
@@ -135,38 +93,91 @@ register! {
     delete_note "删除笔记" "notes" "" Critical false,
  ],
  7=>[
-    layout "设置导航布局" "" "top、bottom 或 side" Write false,
-    preference "修改偏好" "" "tray、close_to_tray、startup、table_comments、field_types、collapsed 后加空格和 on/off" Critical false,
+    layout "移动 Dock" "" "top 顶部、bottom 底部或 side 左侧" Write false,
+    preference "修改偏好" "" "tray、close_to_tray、startup、collapsed 后加空格和 on/off" Critical false,
     account "打开账号与同步" "" "" Interactive false,
     preferences "查看外观设置" "" "" Read false,
-    theme "切换主题" "" "light 或 dark" Write false,
+    theme "切换主题" "" "light 浅色、dark 深色或 system 跟随系统" Write false,
     motion "减少动效" "" "on 或 off" Write false,
-    settings "打开设置" "" "appearance、general、database、ai、updates 或 about" Interactive false,
+    settings "打开设置" "" "appearance、general、shortcuts、ai、updates、about 或 accounts" Interactive false,
+ ],
+ 8=>[
+    local_projects "打开本机 TCP 项目面板" "" "" Interactive false,
+ ],
+ 9=>[
+    live_status "查询当前直播状态" "" "" Read true,
+ ],
+ 10=>[
+    upload_image "上传图片至 WebDAV" "" "本地图片完整路径" Critical true,
+    image_link "生成本地图片链接" "" "本地图片路径，生成 Markdown" Read true,
  ],
 }
 pub fn tool(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.name == name)
 }
+pub fn page_name(index: usize) -> &'static str {
+    DesktopApp::ALL
+        .get(index)
+        .map_or("历史记录", |app| app.name())
+}
 pub fn page(key: &str) -> Option<usize> {
+    let key = match key {
+        "tools" | "书签" => "bookmarks",
+        "青野语音工作室" => "voice",
+        "青野投屏" | "青野手机" => "cast",
+        "青野足迹" | "行为记录器" => "activity",
+        _ => key,
+    };
     KEYS.iter()
         .position(|x| *x == key)
-        .or_else(|| PAGES.iter().position(|x| *x == key))
+        .or_else(|| DesktopApp::ALL.iter().position(|app| app.name() == key))
 }
 impl Tool {
+    pub fn available(&self, loaded: &HashSet<usize>) -> bool {
+        self.risk == Risk::Read
+            || matches!(
+                self.name,
+                "open" | "navigate" | "window" | "layout" | "theme" | "motion"
+            )
+            || loaded.contains(&self.page)
+    }
+
+    fn options(&self) -> Option<&'static [&'static str]> {
+        match self.name {
+            "window" => Some(&["minimize", "maximize", "restore"]),
+            "theme" => Some(&["light", "dark", "system"]),
+            "layout" => Some(&["top", "bottom", "side"]),
+            "motion" => Some(&["on", "off"]),
+            "settings" => Some(&SETTINGS_KEYS),
+            _ => None,
+        }
+    }
+
     pub fn schema(&self) -> Value {
         let mut props = json!({});
         let mut required = vec![];
         for (key, desc) in [("target", self.target), ("input", self.input)] {
             if !desc.is_empty() {
                 props[key] = json!({"type":"string","description":desc});
+                if key == "input"
+                    && let Some(values) = self.options()
+                {
+                    props[key]["enum"] = json!(values);
+                }
                 required.push(key)
             }
         }
-        json!({"type":"function","function":{"name":self.name,"description":format!("{} · {} {}",PAGES[self.page],self.title,if self.target.is_empty(){""}else{"target 使用 resources 返回的 ID"}),"parameters":{"type":"object","properties":props,"required":required,"additionalProperties":false}}})
+        json!({"type":"function","function":{"name":self.name,"description":format!("{} · {} {}",page_name(self.page),self.title,if self.target.is_empty(){""}else{"target 使用 resources 返回的 ID"}),"parameters":{"type":"object","properties":props,"required":required,"additionalProperties":false}}})
     }
 }
 pub fn discover_schema() -> Value {
-    json!({"type":"function","function":{"name":"discover","description":"按需加载模块操作，input 为模块英文名","parameters":{"type":"object","properties":{"input":{"type":"string","enum":KEYS}},"required":["input"],"additionalProperties":false}}})
+    let modules = KEYS
+        .iter()
+        .enumerate()
+        .map(|(p, key)| format!("{key}={}", page_name(p)))
+        .collect::<Vec<_>>()
+        .join("、");
+    json!({"type":"function","function":{"name":"discover","description":format!("无需打开页面即可加载该模块的其他操作。{modules}"),"parameters":{"type":"object","properties":{"input":{"type":"string","enum":KEYS}},"required":["input"],"additionalProperties":false}}})
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,11 +212,26 @@ impl Resource {
         self
     }
     pub fn matches(&self, kind: &str) -> bool {
-        self.kind == kind
-            || (kind == "connection" && matches!(self.kind.as_str(), "database" | "server"))
+        self.kind == kind || (kind == "connection" && self.kind == "server")
     }
     pub fn display(&self) -> String {
-        format!("{} · {}", PAGES[self.page], self.label)
+        format!("{} · {}", page_name(self.page), self.label)
+    }
+    // 历史步骤只保存页号和标签。页号被新应用复用后，旧记录仍可查看，但不能跳去其他应用。
+    pub fn can_open(&self) -> bool {
+        match (self.page, self.kind.as_str()) {
+            (p, "page") => DesktopApp::ALL
+                .get(p)
+                .is_some_and(|app| app.name() == self.label),
+            (0 | 2, "server") | (2, "site" | "monitor") | (5, "bookmark") | (6, "notes") => true,
+            (7, "section") => self
+                .id
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| SECTIONS.get(i))
+                .is_some_and(|name| *name == self.label),
+            _ => false,
+        }
     }
 }
 
@@ -219,12 +245,62 @@ pub struct Args {
 pub struct Action {
     pub spec: &'static Tool,
     pub target: Resource,
+    pub navigation: bool,
     pub input: String,
     pub call: String,
     pub stamp: String,
 }
 impl Action {
+    pub fn is_lookup(&self) -> bool {
+        matches!(
+            self.spec.name,
+            "resources" | "catalog" | "palette" | "page_actions" | "live_status"
+        )
+    }
+
+    pub fn desktop_control(&self) -> bool {
+        matches!(
+            self.spec.name,
+            "open" | "window" | "theme" | "layout" | "motion" | "settings"
+        )
+    }
+
+    pub fn follows_page(&self) -> bool {
+        self.spec.risk != Risk::Interactive
+            && !matches!(self.spec.name, "bookmarks" | "theme" | "motion" | "layout")
+            && !self.is_lookup()
+    }
+
     pub fn preview(&self) -> String {
+        match (self.spec.name, self.input.as_str()) {
+            ("open", _) if self.target.page == DesktopApp::Home as usize => {
+                return "返回桌面".into();
+            }
+            ("open", _) => return format!("打开「{}」", self.target.label),
+            ("settings", key) => {
+                if let Some(i) = SETTINGS_KEYS.iter().position(|value| *value == key) {
+                    return format!("打开设置中的「{}」", SECTIONS[i]);
+                }
+            }
+            ("window", op) => {
+                let verb = match op {
+                    "minimize" => "最小化",
+                    "maximize" => "最大化",
+                    "restore" => "还原",
+                    _ => "调整",
+                };
+                return format!("{verb}「{}」窗口", self.target.label);
+            }
+            ("theme", "dark") => return "切换到深色模式".into(),
+            ("theme", "light") => return "切换到浅色模式".into(),
+            ("theme", "system") => return "将主题设为跟随系统".into(),
+            ("layout", "side") => return "将 Dock 移到左侧".into(),
+            ("layout", "top") => return "将 Dock 移到顶部".into(),
+            ("layout", "bottom") => return "将 Dock 移到底部".into(),
+            ("motion", "on") => return "开启减少动效".into(),
+            ("motion", "off") => return "关闭减少动效".into(),
+            _ => {}
+        }
         let mut text = self.spec.title.to_string();
         if !self.target.id.is_empty() {
             text.push_str(&format!(" · {}  [{}]", self.target.label, self.target.id))
@@ -236,7 +312,7 @@ impl Action {
     }
     pub fn rule(&self) -> Option<String> {
         match self.spec.name {
-            "service" | "container" | "request" | "suite" | "monitor" | "use_version" => {
+            "container" | "monitor" => {
                 if self.target.id.is_empty() {
                     return None;
                 }
@@ -268,17 +344,7 @@ impl Action {
                     || s == format!("{verb}{name}的{container}容器")
                     || s == format!("{verb} {name} 上的 {container} 容器")
             }
-            "service" => {
-                let verb = match self.input.as_str() {
-                    "start" => "启动",
-                    "stop" => "停止",
-                    _ => return false,
-                };
-                s == format!("{verb}{name}服务") || s == format!("{verb} {name} 服务")
-            }
             "delete_note" => s == format!("删除笔记《{name}》"),
-            "request" => s == format!("运行接口 {name}"),
-            "suite" => s == format!("运行测试套件 {name}"),
             _ => false,
         }
     }
@@ -293,7 +359,20 @@ impl Action {
             return false;
         }
         if self.spec.risk == Interactive {
-            return true;
+            // 同一命令面板还包含连接、执行和编辑入口，只有纯导航可自动通过。
+            return match self.spec.name {
+                // 这两个应用打开时会启动本地服务，保留从命令面板启动时的确认。
+                "open" => {
+                    !self.call.is_empty()
+                        && matches!(
+                            DesktopApp::ALL.get(self.target.page),
+                            Some(DesktopApp::Voice | DesktopApp::Cast)
+                        )
+                }
+                "settings" | "local_projects" | "window" => false,
+                "navigate" => !self.navigation,
+                _ => true,
+            };
         }
         if self.call.is_empty() {
             return matches!(self.spec.name, "shell" | "ssh" | "sftp" | "preference");
@@ -311,55 +390,18 @@ impl GxboardApp {
         let mut add =
             |kind: &str, id: &str, label: &str| out.push(Resource::new(p, kind, id, label));
         match p {
-            0 => {
-                for c in self.connections() {
-                    add(
-                        if c.engine.is_some() {
-                            "database"
-                        } else {
-                            "server"
-                        },
-                        &c.id,
-                        &c.name,
-                    )
-                }
-            }
-            1 => {
-                for d in &self.state.databases {
-                    add("database", &d.id, &d.name)
-                }
-            }
-            2 => {
+            0 | 2 => {
                 for d in &self.state.ssh_profiles {
                     add("server", &d.id, &d.name)
+                }
+                if p == 0 {
+                    return out;
                 }
                 for s in &self.state.sites {
                     add("site", &s.id, &s.name)
                 }
                 for m in &self.state.monitors {
                     add("monitor", &m.id, &m.name)
-                }
-            }
-            3 => {
-                for s in &self.state.api_suites {
-                    add("suite", &s.id, &s.name);
-                    for step in &s.steps {
-                        add(
-                            "request",
-                            &format!("{}/{}", s.id, step.id),
-                            &format!("{} / {}", s.name, step.name),
-                        )
-                    }
-                }
-            }
-            4 => {
-                for sw in &self.catalog {
-                    add("software", &sw.id, &sw.name)
-                }
-            }
-            5 => {
-                for (n, url) in super::super::ai_catalog_ui::tool_links() {
-                    add("tool", url, n)
                 }
             }
             6 => {
@@ -377,16 +419,9 @@ impl GxboardApp {
         out
     }
     pub(super) fn current_resource(&self) -> Resource {
-        let p = self.page_index();
+        let p = self.desktop.page() as usize;
         let id = match p {
-            0 => self.state.home_selected.as_deref(),
-            1 => self.features.db.selected.as_deref(),
             2 => self.features.ops.selected_ssh.as_deref(),
-            3 => self.features.api.suite_selected.as_deref(),
-            4 => match &self.overlay {
-                Some(Overlay::Details { id, .. }) => Some(id.as_str()),
-                _ => None,
-            },
             6 => self.features.notes.selected.as_deref(),
             7 => {
                 return Resource::new(
@@ -401,14 +436,11 @@ impl GxboardApp {
             _ => None,
         };
         if let Some(id) = id
-            && let Some(mut r) = self.assistant_resources(p).into_iter().find(|v| v.id == id)
+            && let Some(r) = self.assistant_resources(p).into_iter().find(|v| v.id == id)
         {
-            if p == 1 && !self.features.db.table.is_empty() {
-                r.label.push_str(&format!(" / {}", self.features.db.table))
-            }
             return r;
         }
-        Resource::new(p, "page", "", PAGES[p])
+        Resource::new(p, "page", "", page_name(p))
     }
     pub(super) fn prepare(
         &self,
@@ -420,6 +452,8 @@ impl GxboardApp {
         if t.input.is_empty() != args.input.trim().is_empty()
             || args.input.len() > 32768
             || args.input.contains('\0')
+            || t.options()
+                .is_some_and(|values| !values.contains(&args.input.as_str()))
         {
             return Err(format!("{} 参数不符合要求 {}", t.name, t.input));
         }
@@ -427,7 +461,16 @@ impl GxboardApp {
             if !args.target.is_empty() {
                 return Err("此操作不接受资源参数".into());
             }
-            Resource::new(t.page, "page", "", PAGES[t.page])
+            let p = match t.name {
+                "open" => page(&args.input).ok_or("未找到该应用")?,
+                "window" => {
+                    self.desktop
+                        .active()
+                        .ok_or("当前在桌面，请先打开要调整的应用")? as usize
+                }
+                _ => t.page,
+            };
+            Resource::new(p, "page", "", page_name(p))
         } else {
             let mut found: Vec<_> = self
                 .assistant_resources(t.page)
@@ -454,6 +497,7 @@ impl GxboardApp {
         let mut a = Action {
             spec: t,
             target,
+            navigation: t.name == "navigate" && self.is_page_command(&args.input),
             input: args.input,
             call,
             stamp: String::new(),
@@ -462,4 +506,21 @@ impl GxboardApp {
         Ok(a)
     }
 }
-pub const SECTIONS: [&str; 6] = ["外观", "通用", "数据库", "AI 助手", "检查更新", "关于"];
+pub const SETTINGS_KEYS: [&str; 7] = [
+    "appearance",
+    "general",
+    "shortcuts",
+    "ai",
+    "updates",
+    "about",
+    "accounts",
+];
+pub const SECTIONS: [&str; SETTINGS_KEYS.len()] = [
+    "外观",
+    "通用",
+    "快捷访问",
+    "AI 助手",
+    "检查更新",
+    "关于",
+    "多账号管理",
+];

@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>青野语音工作室</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/editing.css">
+<script defer src="/app.js"></script>
+<script defer src="/workbench.js"></script>
+<script defer src="/extract.js"></script>
+<script defer src="/editing.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="identity"><img src="/mark.svg" alt="" width="23" height="23"><b>青野语音工作室</b></div>
+  <nav class="tabs" aria-label="工作模式">
+    <button id="speechTab" class="active" aria-pressed="true" aria-controls="speech"><i data-i="sound"></i>语音合成</button>
+    <button id="videoTab" aria-pressed="false" aria-controls="video"><i data-i="video"></i>视频取音</button>
+  </nav>
+  <div class="tools">
+    <span class="status" id="status" role="status"><i></i><span>正在连接</span></span>
+    <button id="apiOpen" class="quiet" title="本地 API" aria-label="本地 API"><i data-i="code"></i><span>本地 API</span></button>
+    <button id="prefsOpen" class="icon" title="本机设置" aria-label="本机设置"><i data-i="settings"></i></button>
+  </div>
+</header>
+<div class="studio" id="speech">
+  <main class="sheet writing">
+    <section class="script">
+      <div class="apart heading">
+        <h1><i data-i="pen"></i>朗读文本</h1>
+        <div class="tools">
+          <button id="example" class="quiet" title="切换示例或恢复草稿"><i data-i="shuffle"></i><span>换个示例</span></button>
+          <button id="copyScript" class="icon" title="复制文本" aria-label="复制文本"><i data-i="copy"></i></button>
+          <button id="clear" class="icon" title="清空文本" aria-label="清空文本"><i data-i="trash"></i></button>
+        </div>
+      </div>
+      <div class="editor">
+        <textarea id="script" placeholder="在这里写下你想听到的文字，或粘贴一段文稿…" maxlength="3000" spellcheck="false" aria-label="朗读文本"></textarea>
+        <div class="apart draftInfo">
+          <span id="draftState"><i data-i="check"></i><span>草稿已保存在本机</span></span>
+          <span id="count"><b>0</b> / 3000</span>
+        </div>
+      </div>
+      <div class="apart editorFoot">
+        <button id="modelBtn" class="outline model" aria-label="选择合成模型" aria-haspopup="dialog">
+          <i data-i="cpu"></i><strong id="modelName">正在查找模型</strong><small id="modelHint"></small><i data-i="chevrons"></i>
+        </button>
+        <div class="tools">
+          <kbd id="generateKey">Ctrl + Enter</kbd>
+          <button id="generate" class="primary" disabled><i data-i="sound"></i><span>开始朗读</span></button>
+        </div>
+      </div>
+      <div class="apart" id="speechError" hidden>
+        <span id="speechErrorText" role="alert"></span>
+        <button class="icon" id="dismissSpeechError" title="关闭错误提示" aria-label="关闭错误提示"><i data-i="x"></i></button>
+      </div>
+    </section>
+    <section class="player">
+      <div class="apart">
+        <div class="tabs" role="group" aria-label="试听内容">
+          <button id="refTab" class="active" aria-pressed="true"><i data-i="mic"></i>原声试听</button>
+          <button id="outTab" disabled aria-pressed="false"><i data-i="sound"></i>合成结果</button>
+        </div>
+        <div class="tools sampleTools">
+          <span class="clipNote" id="clipNote"></span>
+          <button id="editRef" class="quiet" title="编辑样例" aria-label="编辑样例" hidden><i data-i="cut"></i><span>编辑样例</span></button>
+        </div>
+      </div>
+      <div class="tape">
+        <div class="waveArea" id="waveArea">
+          <canvas id="wave" aria-hidden="true"></canvas>
+          <input type="range" min="0" max="1" step="0.01" value="0" id="seek" aria-label="播放进度">
+          <output id="waveTip" hidden></output>
+          <span id="waveMessage" role="status"></span>
+        </div>
+        <div class="apart controls">
+          <div class="tools">
+            <button class="round" id="play" title="播放" aria-label="播放"><i data-i="play"></i></button>
+            <span class="clock"><b id="elapsed">00:00</b> / <span id="duration">00:00</span></span>
+            <div class="rate"><select id="rate" title="试听倍速" aria-label="试听倍速">
+              <option value="0.75">0.75×</option><option value="1" selected>1.0×</option>
+              <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2.0×</option>
+            </select><i data-i="down"></i></div>
+            <button class="icon" id="volume" title="静音" aria-label="静音"><i data-i="volume"></i></button>
+          </div>
+          <div class="export">
+            <button id="save" disabled><i data-i="download"></i><span>导出 MP4</span></button>
+            <div class="format"><i data-i="down"></i><select id="format" title="导出格式" aria-label="导出格式"><option value="mp4">MP4</option><option value="wav">WAV</option></select></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <aside class="sheet library">
+    <div class="apart heading">
+      <h2><i data-i="library"></i>音色库 <small id="voiceCount"></small></h2>
+      <button id="searchVoices" class="icon" aria-label="搜索音色" title="搜索音色" aria-expanded="false" aria-controls="voiceFilter"><i data-i="search"></i></button>
+    </div>
+    <div class="art" aria-hidden="true"><img src="/recording.png" alt="" draggable="false"></div>
+    <label id="voiceFilter" class="inputLine" hidden>
+      <i data-i="search"></i><input id="voiceQuery" type="search" autocomplete="off" placeholder="按名称或来源查找" aria-label="搜索音色">
+    </label>
+    <div id="addRow" class="duo">
+      <button class="outline" id="recordOpen"><i data-i="mic"></i>录制声音</button>
+      <button class="outline" id="importOpen"><i data-i="upload"></i>导入音频</button>
+    </div>
+    <div id="voiceList" role="group" aria-label="选择主音色"></div>
+    <div id="emptyVoices" hidden></div>
+    <section class="mix">
+      <div class="apart"><label for="layer"><i data-i="layers"></i>双声叠读</label><input type="checkbox" role="switch" id="layer" aria-controls="layerPanel"></div>
+      <div id="layerPanel" hidden>
+        <select id="voiceB" aria-label="第二个音色"></select>
+        <div class="apart caps"><span>主音色 <b id="primaryPct">65%</b></span><span>第二音色 <b id="secondaryPct">35%</b></span></div>
+        <input id="share" type="range" min="5" max="95" value="35" step="5" aria-label="第二音色的音量占比">
+        <small>两人读同一段话，按句对齐后叠加。生成时间会更长。</small>
+      </div>
+    </section>
+  </aside>
+</div>
+<div class="studio" id="video" hidden>
+  <main class="sheet mediaSheet">
+    <div class="apart heading">
+      <h1><i data-i="video"></i><span id="trackTitle">视频来源</span></h1>
+      <button id="resetMedia" class="quiet" disabled><i data-i="trash"></i>清除素材</button>
+    </div>
+    <div class="source">
+      <label class="inputLine"><i data-i="link"></i>
+        <input id="addressInput" type="text" inputmode="url" aria-label="网页地址或视频直链" spellcheck="false" autocomplete="off" maxlength="16384" placeholder="粘贴抖音、B 站分享链接或其他网页、视频直链">
+      </label>
+      <button class="primary" id="extract" disabled><i data-i="sound"></i>提取音频</button>
+      <button class="outline" id="localOpen" hidden><i data-i="folder"></i>本地文件</button>
+      <input type="file" id="mediaFile" hidden accept="audio/*,video/*,.mkv,.flv,.ts,.webm,.mov,.m4a">
+    </div>
+    <div id="mediaProgress" class="apart" role="status" hidden>
+      <span id="mediaMessage"></span>
+      <button id="cancelMedia" class="quiet"><i data-i="stop"></i>取消</button>
+    </div>
+    <div id="dropArea">
+      <img src="/film.png" alt="" draggable="false">
+      <h2>拖入视频或音频文件</h2>
+      <p>提取完整音轨，按说话人分轨后可单独试听和导出</p>
+      <button class="outline" id="pickMedia"><i data-i="folder"></i>选择本地文件</button>
+      <small>支持 MP4、MOV、WebM、WAV 等格式 · 最长 2 小时 · 最大 1 GiB</small>
+    </div>
+    <section class="splitOptions" id="splitOptions" hidden>
+      <div class="tools">
+        <label for="people">说话人数<select id="people"><option value="0">自动识别</option></select></label>
+        <label for="skipOverlap"><input id="skipOverlap" type="checkbox" role="switch" checked>跳过重叠发言</label>
+      </div>
+      <button class="outline" id="separate" disabled><i data-i="layers"></i><span>按说话人分轨</span></button>
+    </section>
+    <div id="trackList" role="group" aria-label="音轨列表" hidden></div>
+    <div id="trackPlayer" hidden>
+      <audio id="trackAudio" preload="metadata"></audio>
+      <button class="round" id="trackPlay" title="播放" aria-label="播放"><i data-i="play"></i></button>
+      <strong id="trackName"></strong>
+      <span class="clock" id="trackTime"></span>
+      <input type="range" id="trackSeek" min="0" max="1" step="0.01" value="0" aria-label="音轨播放进度">
+      <button class="quiet" id="toVoice"><i data-i="mic"></i>存为音色</button>
+      <button class="outline" id="saveTrack"><i data-i="download"></i>导出 WAV</button>
+    </div>
+    <div id="dragHint" hidden><i data-i="upload"></i>松开以提取音频</div>
+  </main>
+</div>
+<footer class="apart">
+  <span><i data-i="lock"></i><span id="privacy">录音与合成在本机完成</span></span>
+  <span id="meta">24 kHz · 单声道</span>
+</footer>
+<dialog id="models">
+  <div class="apart"><h1>选择本地模型</h1><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <div id="choices"></div>
+  <p>支持 Breeze TTS 2 的 GGUF 权重和 Kokoro 82M。可将兼容权重放进模型目录后重新扫描。</p>
+  <div class="apart"><button id="folder" class="quiet"><i data-i="folder"></i>模型目录</button><button id="scan" class="outline"><i data-i="refresh"></i>重新扫描</button></div>
+</dialog>
+<dialog id="addVoice" aria-labelledby="addTitle">
+  <div class="apart"><h1 id="addTitle">录制声音</h1><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <div class="voiceContent">
+    <p id="recordTips"></p>
+    <div class="voiceSource">
+      <label class="field">音色名称<input id="name" type="text" maxlength="40" placeholder="例如 我的声音" required></label>
+      <div class="take">
+        <div id="recRow"><button class="outline" id="record"><i data-i="mic"></i><span>开始录音</span></button><span id="timer">00:00</span><meter id="meter" aria-label="麦克风音量" min="0" max="1" value="0"></meter></div>
+        <input type="file" id="file" hidden accept="audio/*,.mp4,.m4a,.webm,.flac,.wav,.mp3,.ogg">
+        <button id="pick" class="outline"><i data-i="upload"></i><span>选择音频文件</span></button>
+      </div>
+    </div>
+    <small class="voiceLimits">仅使用自己或已获授权的声音，录音最长 2 小时，文件最大 1 GiB。</small>
+    <section id="reference" hidden>
+      <audio controls preload="metadata" id="review" aria-label="试听完整录音"></audio>
+      <div class="rangeFields">
+        <label class="field">起点（秒）<input id="refStart" type="number" value="0" step="any" min="0" max="7199.999" aria-describedby="rangeHint" required></label>
+        <label class="field">时长（秒）<input id="refLength" type="number" step="any" min="0.001" max="7200" placeholder="到结尾" aria-describedby="rangeHint"></label>
+        <button class="outline" id="fullRange" aria-pressed="true"><i data-i="check"></i>使用整段</button>
+        <button class="quiet" id="playRange" disabled><i data-i="play"></i>试听片段</button>
+      </div>
+      <small id="rangeHint"></small>
+      <div class="apart transcriptHead">
+        <label for="transcript">片段原文 <small>可校对</small></label>
+        <div id="transcribeProgress">
+          <span id="transcribeStatus" role="status"></span><span id="transcribeTime" aria-hidden="true"></span>
+          <button class="quiet" id="transcribeAction" hidden><i data-i="refresh"></i><span>重试转写</span></button>
+        </div>
+      </div>
+      <small id="transcribeError" role="alert" hidden></small>
+      <div class="field"><textarea id="transcript" rows="3" aria-describedby="transcribeStatus transcribeError" placeholder="可在此校对原文。留空保存时会自动转写。"></textarea></div>
+    </section>
+  </div>
+  <div class="actions"><button class="quiet close"><i data-i="x"></i>取消</button><button class="primary" id="commit" disabled><i data-i="check"></i><span>保存并使用</span></button></div>
+</dialog>
+<dialog id="details">
+  <div class="apart"><h1>音色详情</h1><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <div class="apart"><div id="detailHeader"></div><button id="editVoice" class="outline" hidden><i data-i="cut"></i>编辑样例</button></div><p id="detailOrigin"></p>
+  <section id="detailTranscript"><h2>片段原文</h2><div id="detailText" class="well"></div></section>
+  <div class="assistantChoice">
+    <span id="assistantVoiceStatus" role="status"></span>
+    <button id="assistantVoice" class="outline"><i data-i="sound"></i><span>使用此音色朗读青野 AI 回复</span></button>
+  </div>
+  <div class="apart"><button class="danger quiet" id="deleteVoice"><i data-i="trash"></i>删除录音</button><button class="quiet" id="saveOriginal"><i data-i="download"></i>完整录音</button><button class="outline close"><i data-i="check"></i>完成</button></div>
+</dialog>
+<dialog id="sampleEditor" aria-labelledby="editTitle">
+  <div class="apart editHeader">
+    <h1 id="editTitle"><i data-i="cut"></i>编辑样例</h1><span id="editName"></span>
+    <button class="icon" id="editClose" title="关闭编辑器" aria-label="关闭编辑器"><i data-i="x"></i></button>
+  </div>
+  <div id="editLoading" role="status">
+    <span id="editLoadingText"></span><button id="editRetry" class="outline" hidden><i data-i="refresh"></i>重新加载</button>
+  </div>
+  <div id="editContent" hidden>
+    <div class="apart editToolbar">
+      <div class="tools">
+        <button class="outline" id="editDetect"><i data-i="people"></i><span>识别说话人</span></button>
+        <select id="editCount" aria-label="说话人数" title="说话人数"><option value="0">自动判断人数</option></select>
+        <label><input type="checkbox" role="switch" id="editSkip" checked>跳过重叠发言</label>
+      </div>
+      <div class="tools">
+        <button class="quiet" id="editSample" title="选中上次合成实际使用的短样本" hidden><i data-i="mic"></i>定位合成样本</button>
+        <button class="icon" id="editZoom" title="放大选区" aria-label="放大选区"><i data-i="zoom"></i></button>
+        <button class="icon" id="editFit" title="显示完整时间轴" aria-label="显示完整时间轴"><i data-i="fit"></i></button>
+      </div>
+    </div>
+    <div id="editAnalysis" role="status" hidden></div>
+    <section class="editBoard" aria-label="按录音时间排列的音轨">
+      <div class="editGrid editAxis">
+        <span>音轨</span><div id="editRuler" aria-hidden="true"></div>
+      </div>
+      <div class="editGrid editOriginal">
+        <button id="editAll" class="editLabel" aria-pressed="true">
+          <i data-i="sound"></i><span class="stack"><strong>全部声音</strong><small id="editTotal"></small></span>
+          <i data-i="check"></i>
+        </button>
+        <div id="trimWave">
+          <canvas id="trimCanvas" tabindex="0" role="slider" aria-label="试听位置" aria-describedby="trimHelp"></canvas>
+          <div id="trimArea" aria-hidden="true"></div>
+          <div id="trimIn" data-edge="first" role="slider" tabindex="0" aria-label="入点"></div>
+          <div id="trimOut" data-edge="end" role="slider" tabindex="0" aria-label="出点"></div>
+          <div id="trimCursor" hidden></div>
+          <output id="trimTip" hidden></output>
+        </div>
+      </div>
+      <div id="editSpeakers" role="group" aria-label="选择要保留的说话人"></div>
+    </section>
+    <div class="apart editTransport">
+      <div class="tools">
+        <audio id="editAudio" preload="metadata"></audio>
+        <button id="editPlay" class="round" title="试听选区（空格）" aria-label="试听选区"><i data-i="play"></i></button>
+        <span class="clock"><b id="editPosition"></b> / <span id="editDuration"></span></span>
+        <button class="icon" id="editDownload" aria-label="导出选区 WAV" title="导出选区 WAV"><i data-i="download"></i></button>
+      </div>
+      <div class="tools editTimes">
+        <label>入点<input id="editFirst" type="number" min="0" step="0.001" required aria-label="入点（秒）">秒</label>
+        <label>出点<input id="editEnd" type="number" min="0" step="0.001" required aria-label="出点（秒）">秒</label>
+        <button id="editFull" class="quiet" title="选中整段录音"><i data-i="range"></i>全选</button>
+      </div>
+    </div>
+    <div class="apart editNotes"><small id="trimHelp">拖动波形框选，拖动两端微调。单击波形定位试听。</small><small id="editSummary"></small></div>
+    <div class="apart transcriptHead">
+      <label for="editText">片段原文 <small>可校对</small></label>
+      <div class="tools">
+        <small id="editASR" role="status"></small>
+        <button class="quiet" id="editTranscribe"><i data-i="refresh"></i><span>重新转写</span></button>
+      </div>
+    </div>
+    <small id="editTextError" role="alert" hidden></small>
+    <div class="field"><textarea id="editText" aria-describedby="editASR editTextError" placeholder="填写所保留的发言原文，留空保存时自动转写。"></textarea></div>
+  </div>
+  <div id="editError" role="alert" hidden></div>
+  <div class="apart editFooter">
+    <button class="quiet" id="editReset"><i data-i="undo"></i>恢复上次保存</button>
+    <small id="editHint"></small>
+    <div class="tools">
+      <button class="quiet" id="editCancel"><i data-i="x"></i><span>取消</span></button>
+      <button class="primary" id="editSave"><i data-i="check"></i><span>保存修改</span></button>
+    </div>
+  </div>
+</dialog>
+<dialog id="prefs">
+  <div class="apart"><h1>本机设置</h1><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <label class="field">Breeze 计算设备<select id="device"><option value="auto">自动选择（推荐）</option><option value="gpu">显卡 · Vulkan</option><option value="cpu">处理器 · CPU</option></select></label>
+  <p>显存紧张时，自动模式会将部分或全部计算交给 CPU。切换后，下一次朗读生效。</p>
+  <div class="well"><strong id="engineState"></strong><p>空闲 3 分钟后自动释放模型。需要连续对话时，可以先预热。</p>
+    <div class="duo"><button id="warm" class="outline"><i data-i="cpu"></i><span>预热模型</span></button><button id="unload" class="outline"><i data-i="stop"></i>释放模型</button></div>
+  </div>
+  <label class="apart setting">生成时自动播放<input type="checkbox" role="switch" id="autoplay" checked></label>
+  <div class="actions"><button class="outline close"><i data-i="check"></i>完成</button></div>
+</dialog>
+<dialog id="api">
+  <div class="apart"><h1>本地 API</h1><button class="icon close" aria-label="关闭"><i data-i="x"></i></button></div>
+  <p>只接受本机请求。窗口打开时，其他应用可通过密钥调用当前的模型和音色。</p>
+  <div class="apart well apiHost"><code id="address"></code><button class="quiet" id="copyKey"><i data-i="copy"></i>复制密钥</button></div>
+  <div class="tabs"><button class="apiTab active" data-mode="mp4"><i data-i="download"></i>MP4 文件</button><button class="apiTab" data-mode="pcm"><i data-i="sound"></i>PCM 音频流</button><button class="apiTab" data-mode="ws"><i data-i="code"></i>WebSocket</button></div>
+  <pre id="request"></pre>
+  <div class="apart"><small id="apiHint"></small><button class="outline" id="copyRequest"><i data-i="copy"></i>复制示例</button></div>
+  <p>请妥善保管密钥。复制示例不包含密钥。接口也支持多角色对话，详见使用说明。</p>
+</dialog>
+<dialog id="login">
+  <h1>连接青野语音工作室</h1><p>粘贴工作台复制的临时密钥，或输入本机 API 密钥。临时密钥在工作室窗口关闭后失效。</p>
+  <form id="auth"><label class="field">本机密钥<input type="password" id="token" autocomplete="off" required></label>
+  <div class="actions"><button class="primary" type="submit"><i data-i="check"></i>连接</button></div></form>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

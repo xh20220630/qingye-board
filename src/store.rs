@@ -6,8 +6,6 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::Software;
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiProfile {
@@ -32,22 +30,14 @@ pub struct Settings {
     pub collapsed: bool,
     pub display_name: String,
     pub close_to_tray: bool,
-    pub minimize_to_tray: bool,
     pub tray_enabled: bool,
     pub launch_at_startup: bool,
-    pub show_table_comments: bool,
-    pub show_field_types: bool,
     pub ai_provider: String,
     pub ai_configured: bool,
     pub ai_base_url: String,
     pub ai_model: String,
     #[serde(with = "crate::secrets")]
     pub ai_api_key: String,
-    pub ai_auto_redis: bool,
-    pub ai_confirm_delete: bool,
-    pub ai_confirm_update: bool,
-    pub ai_confirm_insert: bool,
-    pub ai_confirm_query: bool,
 }
 
 impl Default for Settings {
@@ -60,11 +50,8 @@ impl Default for Settings {
             collapsed: false,
             display_name: String::new(),
             close_to_tray: true,
-            minimize_to_tray: true,
             tray_enabled: true,
             launch_at_startup: false,
-            show_table_comments: true,
-            show_field_types: true,
             ai_profiles: vec![],
             ai_active: String::new(),
             ai_acp: String::new(),
@@ -73,55 +60,8 @@ impl Default for Settings {
             ai_base_url: "https://api.deepseek.com".to_string(),
             ai_model: "deepseek-flash".to_string(),
             ai_api_key: String::new(),
-            ai_auto_redis: false,
-            ai_confirm_delete: true,
-            ai_confirm_update: true,
-            ai_confirm_insert: true,
-            ai_confirm_query: false,
         }
     }
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DbTransport {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub jump: String,
-    pub mode: ConnectionMode,
-    pub host: String,
-    pub port: String,
-    pub user: String,
-    #[serde(with = "crate::secrets")]
-    pub password: String,
-    pub ca: String,
-    pub identity: String,
-    pub certificate: String,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ConnectionMode {
-    #[default]
-    Direct,
-    Tls,
-    Ssh,
-    Http,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DbProfile {
-    pub transport: DbTransport,
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub host: String,
-    pub port: String,
-    pub username: String,
-    #[serde(with = "crate::secrets")]
-    pub password: String,
-    pub database: String,
-    /// SQLite file path.
-    pub path: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -212,41 +152,6 @@ impl SshProfile {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ApiStep {
-    #[serde(with = "crate::secrets")]
-    pub pre_script: String,
-    #[serde(with = "crate::secrets")]
-    pub post_script: String,
-    pub scripts_disabled: bool,
-    pub timeout_secs: u64,
-    pub id: String,
-    #[serde(with = "crate::secrets")]
-    pub name: String,
-    pub method: String,
-    #[serde(with = "crate::secrets")]
-    pub url: String,
-    #[serde(with = "crate::secrets")]
-    pub headers: String,
-    #[serde(with = "crate::secrets")]
-    pub body: String,
-    pub expect_status: String,
-    #[serde(with = "crate::secrets")]
-    pub expect_body: String,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ApiSuite {
-    pub id: String,
-    pub name: String,
-    pub steps: Vec<ApiStep>,
-    pub last_ok: Option<bool>,
-    #[serde(with = "crate::secrets")]
-    pub last_log: String,
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SiteProfile {
@@ -297,6 +202,8 @@ pub struct Account {
 #[serde(default)]
 pub struct PersistentState {
     #[serde(default, with = "crate::secrets")]
+    pub env_history: String,
+    #[serde(default, with = "crate::secrets")]
     pub last_image: String,
     pub assistant: crate::app::assistant::Preferences,
     pub account: Account,
@@ -310,30 +217,33 @@ pub struct PersistentState {
     pub monitor_feishu: bool,
     pub recent_connections: Vec<String>,
     pub webdav: WebDav,
+    pub publishing: crate::publishing::Settings,
     pub tunnels: Vec<TunnelProfile>,
-    pub logins: std::collections::HashMap<String, ServiceLogin>,
     #[serde(skip)]
     pub load_error: Option<String>,
-    pub install_root: String,
-    pub favorite_tools: std::collections::HashSet<String>,
     pub settings: Settings,
-    pub databases: Vec<DbProfile>,
     pub notes: Vec<Note>,
     pub monitors: Vec<Monitor>,
     pub ssh_profiles: Vec<SshProfile>,
-    pub api_suites: Vec<ApiSuite>,
+    pub tcp_settings: Vec<crate::projects::PortSettings>,
     pub sites: Vec<SiteProfile>,
-    /// Last known catalog (installed flags, running state, selected versions).
-    /// `None` means "use the bundled initial catalog".
-    pub software: Option<Vec<Software>>,
 }
 
 impl PersistentState {
     pub fn store_dir() -> PathBuf {
+        #[cfg(all(test, feature = "workspace-tests"))]
+        let base = {
+            // 虚拟窗口也会记录最近使用，测试线程不读取或更新日常工作区。
+            thread_local! {
+                static ROOT: tempfile::TempDir = tempfile::tempdir().expect("temporary test workspace");
+            }
+            ROOT.with(|dir| dir.path().to_path_buf())
+        };
+        #[cfg(not(all(test, feature = "workspace-tests")))]
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        // 旧版本迁移、草稿、证书和软件目录都从同一根路径派生。
+        // 旧版本迁移、草稿和证书目录都从同一根路径派生。
         // 开发版不读取正式配置，也不通过修改 LOCALAPPDATA 影响外部进程。
         base.join(if crate::DEVELOPMENT {
             "GXboard-dev"
@@ -343,7 +253,8 @@ impl PersistentState {
     }
 
     pub fn store_path() -> PathBuf {
-        Self::store_dir().join("state-v8.json")
+        // 新版不再读取数据库、接口与软件凭据。另存新版配置，保留旧文件供回退。
+        Self::store_dir().join("state-v9.json")
     }
 
     fn fresh() -> Self {
@@ -351,7 +262,7 @@ impl PersistentState {
             // 首次启动沿用 Settings 的黑白强调色，历史用户仍可保留选择的色板。
             settings: Settings {
                 theme: "dark".into(),
-                layout: "top".into(),
+                layout: "bottom".into(),
                 display_name: "青也".into(),
                 ..Settings::default()
             },
@@ -362,6 +273,7 @@ impl PersistentState {
     pub fn load() -> Self {
         let mut path = Self::store_path();
         for fallback in [
+            "state-v8.json",
             "state-v7.json",
             "state-v6.json",
             "state-v5.json",
@@ -376,6 +288,7 @@ impl PersistentState {
             Ok(text) => match serde_json::from_str::<Self>(&text) {
                 Ok(mut state) => {
                     if path != Self::store_path()
+                        && !path.ends_with("state-v8.json")
                         && !path.ends_with("state-v7.json")
                         && !path.ends_with("state-v6.json")
                     {
@@ -437,7 +350,7 @@ mod appearance_tests {
                 fresh.accent.as_str(),
                 fresh.layout.as_str()
             ),
-            ("dark", "ink", "top")
+            ("dark", "ink", "bottom")
         );
         let old: PersistentState = serde_json::from_str("{}").unwrap();
         assert_eq!(old.settings.layout, "side");
@@ -445,15 +358,45 @@ mod appearance_tests {
         assert_eq!(old.settings.accent, "ink");
     }
 
+    #[cfg(feature = "workspace-tests")]
+    #[test]
+    fn migrating_v8_retains_user_data_without_copying_removed_features() {
+        let directory = PersistentState::store_dir();
+        std::fs::create_dir_all(&directory).unwrap();
+        let previous = directory.join("state-v8.json");
+        let sample = serde_json::json!({
+            "settings":{"layout":"top","theme":"dark","accent":"ink"},
+            "notes":[{"id":"n1","title":"保留","body":"正文"}],
+            "ssh_profiles":[{"id":"s1","name":"本地测试"}],
+            "databases":[{"password":{"dpapi":"invalid-legacy-credential"}}],
+            "api_suites":[{"steps":[{"headers":"old-secret"}]}],
+            "software":[{"id":"example"}],
+            "favorite_tools":["old-tool"]
+        });
+        let original = serde_json::to_vec(&sample).unwrap();
+        std::fs::write(&previous, &original).unwrap();
+        let state = PersistentState::load();
+        assert_eq!(state.settings.layout, "top");
+        assert_eq!(state.notes[0].body, "正文");
+        assert_eq!(state.ssh_profiles[0].name, "本地测试");
+        state.save().unwrap();
+        assert_eq!(std::fs::read(previous).unwrap(), original);
+        let saved = std::fs::read_to_string(PersistentState::store_path()).unwrap();
+        let json = serde_json::from_str::<serde_json::Value>(&saved).unwrap();
+        for key in ["databases", "api_suites", "software", "favorite_tools"] {
+            assert!(json.get(key).is_none());
+        }
+        assert!(!saved.contains("old-secret"));
+    }
+
     #[test]
     fn layout_switch_only_changes_the_layout_preference() {
         // 使用内存样本，不依赖当前 Windows 用户的连接、令牌或笔记库。
         let sample = serde_json::json!({
             "settings":{"layout":"side","theme":"system","accent":"#123456","reduced_motion":true},
-            "quick_tools":["sql","monitor"], "pinned_connections":["qa"],
-            "databases":[{"id":"qa","name":"较长的中文连接名称 · SQLite","kind":"sqlite"}],
-            "notes":[{"id":"note","title":"青也","body":"清单"}],
-            "software":[]
+            "quick_tools":["live","monitor"], "pinned_connections":["qa"],
+            "ssh_profiles":[{"id":"qa","name":"较长的中文连接名称 · SSH"}],
+            "notes":[{"id":"note","title":"青也","body":"清单"}]
         });
         let mut state: PersistentState = serde_json::from_value(sample).unwrap();
         for layout in ["top", "bottom", "side"] {
@@ -464,10 +407,9 @@ mod appearance_tests {
             assert_eq!(state.settings.theme, "system");
             assert_eq!(state.settings.accent, "#123456");
             assert_eq!(state.notes[0].body, "清单");
-            assert_eq!(state.databases[0].id, "qa");
             assert!(state.pinned_connections.contains("qa"));
-            assert_eq!(state.quick_tools, ["sql", "monitor"]);
-            assert!(state.software.is_some());
+            assert_eq!(state.quick_tools, ["live", "monitor"]);
+            assert_eq!(state.ssh_profiles[0].id, "qa");
         }
     }
 }

@@ -1,4 +1,4 @@
-//! 表单预览只保存输入状态。示例开关、菜单和按钮不会调用服务器、数据库或用例保存逻辑。
+//! 表单预览只保存输入状态。示例开关、菜单和按钮不会建立连接或写入配置。
 use super::{catalog::group, *};
 use crate::ui::form::{Field, Kind};
 use gpui_component::{Disableable, dialog::DialogEntrance, input::TextareaState};
@@ -12,16 +12,11 @@ pub(super) struct Examples {
     notes: Entity<TextareaState>,
     fixed: Entity<InputState>,
     disabled: Entity<InputState>,
-    address: Entity<InputState>,
-    key: Entity<InputState>,
-    value: Entity<InputState>,
     protocol: usize,
-    method: usize,
     partial: Option<bool>,
     auth: usize,
     remember: bool,
     forward: bool,
-    enabled: bool,
     _port_change: Subscription,
 }
 
@@ -38,7 +33,7 @@ impl Examples {
             }
         });
         Self {
-            name: input(window, cx, "青也工作室", "连接名称"),
+            name: input(window, cx, "青野工作室", "连接名称"),
             host: input(window, cx, "studio.local", "IP 或主机名"),
             password: cx.new(|cx| {
                 InputState::new(window, cx)
@@ -51,18 +46,13 @@ impl Examples {
                     .rows(3)
                     .placeholder("记录连接用途或环境信息")
             }),
-            fixed: input(window, cx, "工作台 / 服务器", "所在位置"),
+            fixed: input(window, cx, "桌面 / 服务器", "所在位置"),
             disabled: input(window, cx, "跟随系统设置", "代理设置"),
-            address: input(window, cx, "https://api.example.com/users", "请求 URL"),
-            key: input(window, cx, "id", "参数名"),
-            value: input(window, cx, "42", "参数值"),
             protocol: 0,
-            method: 0,
             partial: None,
             auth: 0,
             remember: true,
             forward: false,
-            enabled: true,
             _port_change: port_change,
         }
     }
@@ -73,28 +63,17 @@ fn chooser(
     id: &'static str,
     names: &'static [&'static str],
     selected: usize,
-    tint: Option<fn(&str) -> Rgba>,
     change: impl Fn(usize, &mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
-    // 只有 HTTP 方法有固定语义色，协议和保存位置继续使用普通字段颜色。
     form::select(id, names[selected])
-        .when_some(tint, |s, color| {
-            s.text_color(color(names[selected]))
-                .font_weight(WEIGHT_BOLD)
-        })
         .w_full()
         .dropdown_menu(move |mut m, _, _| {
             m = m.min_w(px(194.)).check_side(gpui_component::Side::Right);
             for (i, &label) in names.iter().enumerate() {
                 let change = change.clone();
-                let item = if let Some(color) = tint {
-                    PopupMenuItem::element(move |_, _| div().text_color(color(label)).child(label))
-                        .accessibility_label(label)
-                } else {
-                    PopupMenuItem::new(label)
-                };
                 m = m.item(
-                    item.checked(i == selected)
+                    PopupMenuItem::new(label)
+                        .checked(i == selected)
                         .on_click(move |_, w, cx| change(i, w, cx)),
                 );
             }
@@ -115,7 +94,6 @@ impl Playground {
             "form-protocol",
             &["SSH", "SFTP", "RDP"],
             d.protocol,
-            None,
             move |i, _, cx| {
                 let _ = owner.update(cx, |this, cx| {
                     this.fields.protocol = i;
@@ -180,7 +158,7 @@ impl Playground {
             )
             .child(
                 form::checkbox("form-mixed")
-                    .label("全选参数")
+                    .label("全选服务器")
                     .checked(d.partial == Some(true))
                     .indeterminate(d.partial.is_none())
                     .on_click(cx.listener(|this, value: &bool, _, cx| {
@@ -235,57 +213,6 @@ impl Playground {
                         s.child(form::error("请输入 1 到 65535 之间的端口号"))
                     }),
             ));
-        // 地址框和键值表只在内存中编辑，预览页没有请求执行入口。
-        let owner = cx.weak_entity();
-        let request = line()
-            .gap(px(8.))
-            .child(div().w(px(100.)).flex_none().child(chooser(
-                "form-http-method",
-                &["GET", "POST", "PATCH", "DELETE"],
-                d.method,
-                Some(ui::request::method_color),
-                move |i, _, cx| {
-                    let _ = owner.update(cx, |this, cx| {
-                        this.fields.method = i;
-                        cx.notify();
-                    });
-                },
-            )))
-            .child(
-                div().min_w_0().flex_1().child(
-                    Field::new(&d.address, "请求 URL")
-                        .kind(Kind::Address)
-                        .clearable(false),
-                ),
-            );
-        let grid = line()
-            .w_full()
-            .border_1()
-            .border_color(border())
-            .bg(rail_color())
-            .rounded(px(spacing().radius))
-            .overflow_hidden()
-            .child(
-                div().flex_none().px(px(12.)).child(
-                    form::checkbox("form-grid")
-                        .accessibility_label("启用参数")
-                        .checked(d.enabled)
-                        .on_click(cx.listener(|this, v: &bool, _, cx| {
-                            this.fields.enabled = *v;
-                            cx.notify();
-                        })),
-                ),
-            )
-            .children(
-                [(&d.key, "参数名"), (&d.value, "参数值")].map(|(input, label)| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .border_l_1()
-                        .border_color(border_soft())
-                        .child(Field::new(input, label).kind(Kind::Cell))
-                }),
-            );
         let search = line()
             .gap(px(10.))
             .child(
@@ -317,33 +244,24 @@ impl Playground {
             .child(section("连接信息", connection))
             .child(section("复选框与开关", selected))
             .child(section("字段状态与校验", states))
-            .child(section(
-                "搜索与表格编辑",
-                stack()
-                    .gap(px(12.))
-                    .child(search)
-                    .child(request)
-                    .child(grid),
-            ))
+            .child(section("资源搜索", search))
     }
 }
 
-/// 每次打开都创建独立草稿。关闭窗口释放订阅，重开后恢复脱敏的示例地址。
+/// 每次打开都创建独立草稿。关闭弹窗时一并释放本次订阅。
 pub(super) fn show_dialog(window: &mut Window, cx: &mut App) {
     let name = cx.new(|cx| {
         InputState::new(window, cx)
-            .default_value("用户详情")
-            .placeholder("用例名称")
+            .default_value("青野工作室")
+            .placeholder("连接名称")
     });
-    let destination = Rc::new(Cell::new(0));
-    let reveal = Rc::new(Cell::new(false));
-    let expanded = Rc::new(Cell::new(false));
+    let protocol = Rc::new(Cell::new(0));
     let name_change = window.subscribe(&name, cx, |_, event: &InputEvent, w, _| {
         if matches!(event, InputEvent::Change) {
             w.refresh();
         }
     });
-    // 与工作台一致，普通弹窗只做短距离淡入，键盘触发立即就位。
+    // 键盘触发时立即就位，避免动画期间焦点错位。
     let entrance = if window.last_input_was_keyboard() {
         DialogEntrance::None
     } else {
@@ -355,61 +273,39 @@ pub(super) fn show_dialog(window: &mut Window, cx: &mut App) {
         let empty = name.read(cx).value().trim().is_empty();
         let field = stack()
             .gap(px(5.))
-            .child(Field::new(&name, "用例名称").invalid(empty))
-            .when(empty, |s| s.child(form::error("请填写用例名称")));
-        let target = destination.clone();
+            .child(Field::new(&name, "连接名称").invalid(empty))
+            .when(empty, |s| s.child(form::error("请填写连接名称")));
+        let target = protocol.clone();
         let selector = chooser(
-            "sample-destination",
-            &["工作台", "用户服务", "订单服务"],
+            "sample-protocol",
+            &["SSH", "SFTP", "RDP"],
             target.get(),
-            None,
             move |index, w, _| {
                 target.set(index);
                 w.refresh();
             },
         );
-        let address = if reveal.get() {
-            "https://api.example.com/users?id=42"
-        } else {
-            "https://api.example.com/users?id=***"
-        };
-        let button = {
-            let show = reveal.clone();
-            form::reveal_button(show.get()).on_click(move |_, w, _| {
-                show.set(!show.get());
-                w.refresh();
-            })
-        };
-        let expand = {
-            let show = expanded.clone();
-            form::details_button(show.get()).on_click(move |_, w, _| {
-                show.set(!show.get());
-                w.refresh();
-            })
-        };
         let panel = stack()
-            .gap(px(16.))
-            .child(form::case_fields(field, selector))
-            .child(form::request_line("GET", address, button, expand))
-            .when(expanded.get(), |s| {
-                s.child(form::request_details(
-                    "示例数据，仅在此窗口显示",
-                    format!("GET  {address}\n\n请求头\nAccept: application/json"),
-                ))
-            });
-        form::case_dialog(dialog_surface(dialog, entrance), "保存新用例")
+            .gap(px(form::ROW_GAP))
+            .child(form::row("连接名称 *", 86., field))
+            .child(form::row("协议", 86., selector));
+        dialog_surface(dialog, entrance)
+            .w(px(480.))
+            .title_with_icon(
+                "新建服务器连接",
+                kit_icon("server", 21., fg_color()).flex_none(),
+            )
+            .description("仅预览表单，不会连接服务器或保存配置。")
             .overlay_closable(false)
             .child(panel)
             .footer(
                 DialogFooter::new()
                     .child(
-                        form::action("sample-cancel", false)
-                            .label("取消")
+                        ui::action_button("sample-cancel", "x", "取消", false)
                             .on_click(|_, w, cx| w.close_dialog(cx)),
                     )
                     .child(
-                        form::action("sample-done", true)
-                            .label("保存新用例")
+                        ui::action_button("sample-done", "check", "完成", true)
                             .disabled(empty)
                             .on_click(|_, w, cx| w.close_dialog(cx)),
                     ),

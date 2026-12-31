@@ -1,0 +1,37 @@
+[package]
+name = "douyin-brige"
+version = "0.1.0"
+edition.workspace = true
+description = "青野抖音个人账号、视频检索与待看队列"
+license = "MIT"
+publish = false
+
+[features]
+webview = ["dep:windows-sys", "dep:windows", "dep:webview2-com"]
+webview-check = ["webview", "dep:tao", "dep:tempfile"]
+
+[[example]]
+name = "webview-check"
+required-features = ["webview-check"]
+
+[target.'cfg(windows)'.dependencies]
+tao = { version = "0.38", default-features = false, features = ["rwh_06"], optional = true }
+tempfile = { version = "3", optional = true }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi"], optional = true }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com"], optional = true }
+webview2-com = { version = "0.39.1", optional = true }
+
+[dependencies]
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+cookie_store = { version = "0.22", default-features = false, features = ["serde"] }
+image.workspace = true
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+http = "1"
+tokio = { version = "1", features = ["macros", "rt", "time"] }

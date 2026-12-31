@@ -10,7 +10,9 @@ use design::palette;
 #[cfg(all(debug_assertions, feature = "dev-tools"))]
 pub(crate) use design::reload;
 pub(crate) use design::{spacing, typography};
-pub(crate) use sheet::{collection_surface, dialog_surface, folded_corner, folder_surface};
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
+pub(crate) use sheet::collection_surface;
+pub(crate) use sheet::{dialog_surface, folded_corner, folder_surface};
 
 /// 只在同步主题时解析字体，避免逐帧枚举 Windows 字库。GPUI 在缺字族时也会返回
 /// 默认字体的 ID，必须核对实际命中的字族，才能优先回退到能覆盖中文的微软雅黑 UI。

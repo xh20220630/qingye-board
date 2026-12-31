@@ -1,4 +1,4 @@
-//! Windows system tray integration and close/minimize-to-tray helpers.
+//! Windows system tray integration and close-to-tray helpers.
 //!
 //! GPUI does not expose a cross-platform tray API, so GXboard registers a
 //! Shell_NotifyIconW icon on a dedicated Win32 window and thread.
@@ -26,17 +26,16 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 // 组件预览不实例化主工作区，不会调用 configure，默认状态也要禁用托盘拦截。
 static ENABLED: AtomicBool = AtomicBool::new(!crate::DEVELOPMENT);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
-static MINIMIZE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
+static EXIT_CONFIRMED: AtomicBool = AtomicBool::new(false);
 
 pub const TITLE: &str = concat!("qingye_board ", env!("CARGO_PKG_VERSION"));
 const TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 1;
 
-pub fn configure(tray_enabled: bool, close_to_tray: bool, minimize_to_tray: bool) {
+pub fn configure(tray_enabled: bool, close_to_tray: bool) {
     // 设置页和助手都会重新配置托盘，开发进程始终允许关闭且不会隐藏。
     ENABLED.store(tray_enabled && !crate::DEVELOPMENT, Ordering::Relaxed);
     CLOSE_TO_TRAY.store(close_to_tray, Ordering::Relaxed);
-    MINIMIZE_TO_TRAY.store(minimize_to_tray, Ordering::Relaxed);
 }
 
 pub fn should_intercept_close() -> bool {
@@ -45,15 +44,14 @@ pub fn should_intercept_close() -> bool {
         && CLOSE_TO_TRAY.load(Ordering::Relaxed)
 }
 
-pub fn minimize_to_tray() -> bool {
-    !EXIT_REQUESTED.load(Ordering::Relaxed)
-        && ENABLED.load(Ordering::Relaxed)
-        && MINIMIZE_TO_TRAY.load(Ordering::Relaxed)
+pub fn review_exit() {
+    if EXIT_REQUESTED.swap(false, Ordering::Relaxed) {
+        show_main_window();
+    }
 }
 
-#[allow(dead_code)]
-pub fn exit_requested() -> bool {
-    EXIT_REQUESTED.load(Ordering::Relaxed)
+pub fn confirm_exit() {
+    EXIT_CONFIRMED.store(true, Ordering::Relaxed);
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -221,7 +219,8 @@ unsafe fn tray_thread() {
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
                 DispatchMessageW(&msg);
             }
-            let want = ENABLED.load(Ordering::Relaxed) && !EXIT_REQUESTED.load(Ordering::Relaxed);
+            // 退出可能因未保存的草稿被取消，收到请求时仍保留托盘入口。
+            let want = ENABLED.load(Ordering::Relaxed) && !EXIT_CONFIRMED.load(Ordering::Relaxed);
             if want != added {
                 let nid = make_nid(hwnd, hicon);
                 let message = if want { NIM_ADD } else { NIM_DELETE };
@@ -229,7 +228,7 @@ unsafe fn tray_thread() {
                     added = want;
                 }
             }
-            if EXIT_REQUESTED.load(Ordering::Relaxed) && !added {
+            if EXIT_CONFIRMED.load(Ordering::Relaxed) && !added {
                 break;
             }
             MsgWaitForMultipleObjects(0, null(), 0, 160, QS_ALLINPUT);

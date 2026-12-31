@@ -1,5 +1,5 @@
 use super::{state::InputId, *};
-use crate::store::{ChatMessage, Note};
+use crate::store::{ChatMessage, Note, Settings};
 use gpui_component::input::TextareaState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,32 +11,32 @@ use std::{
     },
     time::Instant,
 };
+mod bookmarks;
+mod catalog;
 mod composer;
-mod database;
 mod extras;
+mod intent;
 mod jobs;
 mod pages;
 mod registry;
 mod runtime;
 mod settings;
+mod sound;
+mod speech;
 #[cfg(test)]
 mod tests;
 mod transcript;
 mod ui;
+mod voice;
+mod voice_ui;
 use registry::*;
 use registry::{Action, Resource};
+pub(super) use ui::orb;
 type Stop = Arc<AtomicBool>;
 type Output = Result<String, String>;
 type Work = Box<dyn FnOnce() -> Output + Send>;
 pub(super) type Composer = std::rc::Rc<std::cell::RefCell<Option<WeakEntity<TextareaState>>>>;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
-pub enum Layout {
-    #[default]
-    Dock,
-    Float,
-    Full,
-}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
 pub enum Mode {
     ReadOnly,
@@ -56,16 +56,15 @@ impl Mode {
         match self {
             Self::ReadOnly => "只查询和分析，禁止写入",
             Self::Ask => "变更前合并确认，一次任务最多弹窗一次",
-            Self::Auto => "常规修改自动执行，额外的高风险操作仍需确认",
+            Self::Auto => {
+                "常规操作、页面跳转和清单查询自动执行。向模型返回命令、资源名称和所选或明确查询的书签。敏感明细与高风险操作仍需确认"
+            }
         }
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
-    layout: Layout,
-    width: f32,
-    height: f32,
     mode: Mode,
     #[serde(default, with = "crate::secrets")]
     pending: String,
@@ -73,14 +72,12 @@ pub(crate) struct Preferences {
     rules: std::collections::BTreeMap<String, String>,
     recent: Vec<String>,
     pub(super) verified: String,
-    plain: bool,
+    pub(super) plain: bool,
+    auto_read: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
         Self {
-            layout: Layout::Dock,
-            width: 502.,
-            height: 680.,
             mode: Mode::Ask,
             pending: String::new(),
             grants: HashSet::new(),
@@ -88,6 +85,7 @@ impl Default for Preferences {
             recent: vec![],
             verified: String::new(),
             plain: false,
+            auto_read: false,
         }
     }
 }
@@ -97,18 +95,26 @@ pub(super) struct Assistant {
     pub composer: Composer,
     pub follow: bool,
     pub task: Option<Run>,
+    voice: Option<voice::Voice>,
+    sounds: sound::Library,
+    pending_reading: Option<String>,
     expanded: HashSet<usize>,
     detail: HashSet<(usize, usize)>,
     refs: Vec<Resource>,
+    bookmark_loading: Option<(String, uuid::Uuid)>,
     cursor: usize,
     dismissed: bool,
     hint_off: bool,
     menu: &'static str,
-    drag: Option<(f32, f32, f32, f32, bool)>,
+    pub(super) visible: bool,
+    history: bool,
+    scroll: ScrollHandle,
+    conversation_visible: bool,
+    pub(super) unread: bool,
+    return_focus: Option<(DesktopApp, WeakFocusHandle)>,
     probe: String,
     checking: bool,
     scope: Option<Resource>,
-    previous: Option<Layout>,
     error: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -140,9 +146,13 @@ pub(super) struct Run {
     pub review: bool,
     modal: bool,
     sharing: Vec<Share>,
+    approved_results: HashSet<String>,
     running: Option<Action>,
     executed: HashSet<String>,
     manual: bool,
+    voice: bool,
+    private_result: bool,
+    searched_bookmarks: bool,
     pub waiting: bool,
     declined: bool,
     remember: bool,
@@ -162,6 +172,34 @@ fn clip(s: &str, limit: usize) -> String {
     }
     text
 }
+fn table(header: &[String], rows: &[Vec<String>]) -> String {
+    let cells = |values: &[String]| {
+        format!(
+            "| {} |\n",
+            values
+                .iter()
+                .take(24)
+                .map(|v| clip(v, 300).replace('|', "\\|").replace(['\n', '\r'], " "))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        )
+    };
+    let mut out = format!(
+        "{}{}",
+        cells(header),
+        cells(&vec!["---".into(); header.len().min(24)])
+    );
+    let tail = format!("\n已取 {} 行 · 最多展示 100 行，24 列\n", rows.len());
+    for row in rows.iter().take(100) {
+        out.push_str(&cells(row));
+        if out.len() > 64000 {
+            break;
+        }
+    }
+    out.push_str(&tail);
+    out
+}
+
 fn digest(s: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(s.as_bytes())
@@ -169,7 +207,7 @@ fn digest(s: &str) -> String {
         .map(|b| format!("{b:02x}"))
         .collect()
 }
-fn redact(text: &str) -> String {
+pub(super) fn redact(text: &str) -> String {
     use std::sync::LazyLock;
     static PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r#"(?i)(?:\b(?:authorization|cookie|password|passwd|secret|access[_-]?token|api[_-]?key|token|密钥|密码)["']?\s*[:=]\s*|bearer\s+|sk-)[^\r\n,}]+"#).unwrap()
@@ -182,15 +220,9 @@ fn tool_response(id: &str, data: &str) -> Value {
 fn migrate_resource_page(r: &mut Resource) -> bool {
     let page = match (r.kind.as_str(), r.page) {
         ("terminal", 3) => 0,
-        ("suite" | "request", 4) => 3,
-        ("software", 5) => 4,
-        ("tool", 6) => 5,
         ("notes", 7) => 6,
         ("section", 8) => 7,
         ("page", 3) if r.label == "终端" => 0,
-        ("page", 4) if r.label == "接口测试" => 3,
-        ("page", 5) if r.label == "软件" => 4,
-        ("page", 6) if r.label == "工具箱" => 5,
         ("page", 7) if r.label == "笔记" => 6,
         ("page", 8) if r.label == "设置" => 7,
         _ => return false,
@@ -219,7 +251,49 @@ fn migrate_trace_pages(state: &mut PersistentState) {
         }
     }
 }
+fn legacy_endpoint(s: &Settings) -> String {
+    digest(&format!(
+        "{}\n{}",
+        s.ai_base_url.trim().trim_end_matches('/'),
+        s.ai_model.trim()
+    ))
+}
+
+fn model_endpoint(s: &Settings) -> String {
+    if !s.ai_acp.is_empty() {
+        return digest(&format!("acp/{}", s.ai_acp));
+    }
+    if s.ai_active.is_empty() || s.ai_active == "legacy" {
+        return legacy_endpoint(s);
+    }
+    digest(&format!(
+        "{}\n{}\n{}",
+        s.ai_active, s.ai_base_url, s.ai_model
+    ))
+}
+
+fn migrate_model_capability(state: &mut PersistentState) {
+    let s = &state.settings;
+    // 旧版只按接口和模型记录能力。仅在唯一配置完全吻合时迁移检测结果，不迁移历史或数据授权。
+    if let [profile] = s.ai_profiles.as_slice()
+        && s.ai_configured
+        && s.ai_acp.is_empty()
+        && !s.ai_active.is_empty()
+        && s.ai_active != "legacy"
+        && profile.id == s.ai_active
+        && profile.base == s.ai_base_url
+        && profile.model == s.ai_model
+        && profile.key == s.ai_api_key
+        && !s.ai_model.trim().is_empty()
+        && !s.ai_base_url.trim().is_empty()
+        && state.assistant.verified == legacy_endpoint(s)
+    {
+        state.assistant.verified = model_endpoint(s);
+    }
+}
+
 pub(super) fn recover(state: &mut PersistentState) {
+    migrate_model_capability(state);
     migrate_trace_pages(state);
     let pending = std::mem::take(&mut state.assistant.pending);
     if !pending.is_empty() {
@@ -228,21 +302,7 @@ pub(super) fn recover(state: &mut PersistentState) {
 }
 impl GxboardApp {
     fn endpoint(&self) -> String {
-        let s = &self.state.settings;
-        if !s.ai_acp.is_empty() {
-            return digest(&format!("acp/{}", s.ai_acp));
-        }
-        if !s.ai_active.is_empty() && s.ai_active != "legacy" {
-            return digest(&format!(
-                "{}\n{}\n{}",
-                s.ai_active, s.ai_base_url, s.ai_model
-            ));
-        }
-        digest(&format!(
-            "{}\n{}",
-            s.ai_base_url.trim().trim_end_matches('/'),
-            s.ai_model.trim()
-        ))
+        model_endpoint(&self.state.settings)
     }
     fn chat_url(&self) -> String {
         let base = self.state.settings.ai_base_url.trim().trim_end_matches('/');
@@ -255,54 +315,37 @@ impl GxboardApp {
     fn granted(&self) -> bool {
         self.state.settings.ai_acp.is_empty() && self.state.assistant.verified == self.endpoint()
     }
-    fn new_note(&mut self, text: &str) -> String {
+    fn new_note(&mut self, text: &str) -> Result<String, String> {
         let (title, body) = text.split_once('\n').unwrap_or((text, ""));
         let id = uuid::Uuid::new_v4().to_string();
-        self.state.notes.insert(
-            0,
-            Note {
-                id: id.clone(),
-                title: clip(title.trim(), 100),
-                body: body.to_owned(),
-                quiet_xml: None,
-            },
-        );
-        id
+        self.save_assistant_note(Note {
+            id: id.clone(),
+            title: clip(title.trim(), 100),
+            body: body.to_owned(),
+            quiet_xml: None,
+        })?;
+        Ok(id)
     }
     fn focus_resource(&mut self, r: &Resource, cx: &mut Context<Self>) {
-        if self.nav_locked() {
+        if !r.can_open() || self.nav_locked() {
             return;
         }
         let follow = self.features.assistant.follow;
         self.visit_page(r.page, cx);
         if !r.id.is_empty() {
             match r.kind.as_str() {
-                "database" if self.features.db.selected.as_ref() != Some(&r.id) => {
-                    self.open_database(&r.id, false, cx)
-                }
                 "server" => self.ssh_select(&r.id, cx),
                 "notes" => self.note_select(&r.id, cx),
-                "suite" => {
-                    self.features.api.tab = 3;
-                    self.features.api.suite_selected = Some(r.id.clone())
-                }
-                "request" => {
-                    if let Ok(step) = self.saved_request(&r.id) {
-                        self.features.api.tab = 1;
-                        self.library_request(&step, r.id.split_once('/').map(|v| v.0.into()), cx)
-                    }
-                }
-                "software" => self.features.forms.software_search = r.label.clone(),
-                "section" => {
-                    self.settings_open_section(r.id.parse::<usize>().unwrap_or_default().min(5), cx)
-                }
+                "section" => self.settings_open_section(
+                    r.id.parse::<usize>()
+                        .unwrap_or_default()
+                        .min(SECTIONS.len() - 1),
+                    cx,
+                ),
                 _ => {}
             }
         }
         self.features.assistant.follow = follow;
-        if self.state.assistant.layout == Layout::Full {
-            self.state.assistant.layout = Layout::Dock
-        }
         cx.notify()
     }
 }

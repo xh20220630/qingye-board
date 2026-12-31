@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "id": "78feb323-64a6-4b66-9102-989191e4ab04",
+  "device": {
+    "kind": "phone",
+    "platform": "Android",
+    "id": "sample-phone"
+  },
+  "started_at": "2026-12-28T17:53:00.000+08:00",
+  "elapsed_ms": 156000,
+  "status": "completed",
+  "nodes": [
+    {
+      "seq": 1,
+      "offset_ms": 0,
+      "duration_ms": 18000,
+      "action": "operation",
+      "source": "adapter",
+      "category": "tools",
+      "app": "日历",
+      "operation": {
+        "verb": "查看日程",
+        "target": "社区读书会"
+      },
+      "labels": [
+        "日程管理",
+        "读书会"
+      ]
+    },
+    {
+      "seq": 2,
+      "offset_ms": 18000,
+      "duration_ms": 75000,
+      "action": "operation",
+      "source": "accessibility",
+      "category": "tools",
+      "app": "地图",
+      "operation": {
+        "verb": "比较路线",
+        "target": "图书馆"
+      },
+      "visible_text": [
+        "公交",
+        "步行"
+      ],
+      "scene_changes": 2,
+      "labels": [
+        "出行"
+      ]
+    },
+    {
+      "seq": 3,
+      "offset_ms": 78000,
+      "duration_ms": 0,
+      "action": "event",
+      "source": "adapter",
+      "category": "tools",
+      "app": "地图",
+      "operation": {
+        "verb": "收藏路线",
+        "target": "步行路线",
+        "outcome": "已收藏"
+      },
+      "labels": [
+        "出行"
+      ]
+    },
+    {
+      "seq": 4,
+      "offset_ms": 93000,
+      "duration_ms": 63000,
+      "action": "operation",
+      "source": "adapter",
+      "category": "tools",
+      "app": "日历",
+      "operation": {
+        "verb": "查看日程",
+        "target": "社区读书会"
+      },
+      "labels": [
+        "日程管理",
+        "读书会"
+      ]
+    },
+    {
+      "seq": 5,
+      "offset_ms": 152000,
+      "duration_ms": 0,
+      "action": "event",
+      "source": "adapter",
+      "category": "tools",
+      "app": "日历",
+      "operation": {
+        "verb": "设置提醒",
+        "target": "提前十分钟",
+        "outcome": "已保存"
+      },
+      "labels": [
+        "日程管理"
+      ]
+    }
+  ]
+}

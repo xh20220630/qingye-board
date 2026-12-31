@@ -53,19 +53,10 @@ pub(crate) fn ease(ms: u64, enabled: bool) -> Animation {
 #[derive(Default)]
 pub(crate) struct Slide {
     pub(crate) value: f32,
-    pub(crate) target: f32,
     timeline: TransitionState<f32>,
 }
 
 impl Slide {
-    pub(crate) fn update(&mut self, target: f32, enabled: bool, window: &mut Window, cx: &mut App) {
-        self.target = target;
-        self.value = self
-            .timeline
-            .sample(target, transition(REVEAL, enabled), window, cx)
-            .value;
-    }
-
     /// 指针移走时即使上一段反馈尚未结束，也从已显示的进度回落。触屏不产生悬浮位移。
     pub(crate) fn hover(
         &mut self,
@@ -75,10 +66,10 @@ impl Slide {
         cx: &mut App,
     ) {
         let over = hovered && !window.last_input_was_touch() && !window.last_input_was_keyboard();
-        self.target = if over { 1. } else { 0. };
+        let target = if over { 1. } else { 0. };
         self.value = self
             .timeline
-            .sample(self.target, transition(FEEDBACK, enabled), window, cx)
+            .sample(target, transition(FEEDBACK, enabled), window, cx)
             .value;
     }
 }

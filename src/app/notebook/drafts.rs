@@ -1,5 +1,7 @@
 use super::*;
-use crate::{app::state::NotesUi, store::PersistentState};
+use std::path::Path;
+
+type Draft = (String, String, Option<String>);
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PrivateDrafts(#[serde(with = "crate::secrets")] String);
@@ -8,23 +10,91 @@ fn path() -> std::path::PathBuf {
     PersistentState::store_dir().join("note-drafts.json")
 }
 impl NotesUi {
-    pub(in crate::app) fn load_drafts(&mut self) {
+    pub(in crate::app) fn load_drafts(&mut self, saved: &[Note]) {
         self.draft_id = uuid::Uuid::new_v4().to_string();
-        if !path().exists() {
-            return;
-        }
-        let result = std::fs::read(path())
-            .ok()
-            .and_then(|b| serde_json::from_slice::<PrivateDrafts>(&b).ok())
-            .and_then(|v| serde_json::from_str(&v.0).ok());
-        if let Some(drafts) = result {
-            self.drafts = drafts
-        } else {
-            self.draft_error = true
+        self.read_cache(&path(), saved);
+    }
+    fn read_cache(&mut self, path: &Path, saved: &[Note]) {
+        let load = || -> std::io::Result<_> {
+            let bytes = std::fs::read(path)?;
+            let data = serde_json::from_slice::<PrivateDrafts>(&bytes)?;
+            Ok(serde_json::from_str(&data.0)?)
+        };
+        match load() {
+            Ok(drafts) => {
+                self.drafts = drafts;
+                // 主文件落盘和清理缓存之间可能意外退出。只清理同一文档的完全相同版本。
+                let count = self.drafts.len();
+                for note in saved {
+                    if self.drafts.get(&note.id).is_some_and(|(title, body, xml)| {
+                        title == &note.title && body == &note.body && xml == &note.quiet_xml
+                    }) {
+                        self.drafts.remove(&note.id);
+                    }
+                }
+                if count != self.drafts.len() {
+                    self.revision += 1;
+                    self.write_cache(path, None);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {
+                self.draft_load_error = true;
+                self.draft_error = true;
+            }
         }
     }
     pub(super) fn key(&self) -> &str {
         self.selected.as_ref().unwrap_or(&self.draft_id)
+    }
+    pub(super) fn save_id(&self, saved: &[Note]) -> String {
+        if let Some(id) = &self.selected {
+            return id.clone();
+        }
+        if uuid::Uuid::parse_str(&self.draft_id).is_ok()
+            && !saved.iter().any(|note| note.id == self.draft_id)
+        {
+            return self.draft_id.clone();
+        }
+        format!("note-{}", uuid::Uuid::new_v4())
+    }
+    fn write_cache(&mut self, path: &Path, active: Option<Draft>) -> bool {
+        // 读取失败时不能覆盖未恢复的草稿。临时写入失败则保留修订号，允许下一次重试。
+        if self.draft_load_error {
+            return false;
+        }
+        let mut drafts = self.drafts.clone();
+        if let Some(draft) = active {
+            drafts.insert(self.key().to_owned(), draft);
+        } else {
+            drafts.remove(self.key());
+        }
+        let write = || -> std::io::Result<()> {
+            let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+            std::fs::create_dir_all(dir)?;
+            let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+            serde_json::to_writer(
+                tmp.as_file_mut(),
+                &PrivateDrafts(serde_json::to_string(&drafts)?),
+            )?;
+            tmp.as_file().sync_all()?;
+            tmp.persist(path)?;
+            Ok(())
+        };
+        self.draft_error = write().is_err();
+        if !self.draft_error {
+            self.written = self.revision;
+        }
+        !self.draft_error
+    }
+    pub(super) fn discard_draft(&mut self) -> bool {
+        self.revision += 1;
+        if !self.write_cache(&path(), None) {
+            return false;
+        }
+        let key = self.key().to_owned();
+        self.drafts.remove(&key);
+        true
     }
 }
 
@@ -82,38 +152,18 @@ impl GxboardApp {
     }
     pub(in crate::app) fn flush_drafts(&mut self) {
         let n = &self.features.notes;
-        if n.draft_error || n.written == n.revision {
+        if n.draft_load_error || n.written == n.revision {
             return;
         }
-        let mut drafts = n.drafts.clone();
-        if self.note_dirty() {
+        let active = self.note_dirty().then(|| {
             let f = &self.features.forms;
-            drafts.insert(
-                n.key().to_string(),
-                (
-                    f.note_title.clone(),
-                    f.note_body.clone(),
-                    n.quiet_xml.clone(),
-                ),
-            );
-        }
-        let write = || -> std::io::Result<()> {
-            let dir = PersistentState::store_dir();
-            std::fs::create_dir_all(&dir)?;
-            let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-            serde_json::to_writer(
-                tmp.as_file_mut(),
-                &PrivateDrafts(serde_json::to_string(&drafts)?),
-            )?;
-            tmp.as_file().sync_all()?;
-            tmp.persist(path())?;
-            Ok(())
-        };
-        if write().is_ok() {
-            self.features.notes.written = self.features.notes.revision
-        } else {
-            self.features.notes.draft_error = true
-        }
+            (
+                f.note_title.clone(),
+                f.note_body.clone(),
+                n.quiet_xml.clone(),
+            )
+        });
+        self.features.notes.write_cache(&path(), active);
     }
     pub(in crate::app) fn documents(&self, query: &str) -> Vec<DocumentHit> {
         let q = query.trim().to_lowercase();
@@ -170,7 +220,90 @@ impl GxboardApp {
 }
 #[cfg(test)]
 mod tests {
-    use super::{PrivateDrafts, excerpt};
+    use super::{Note, NotesUi, PrivateDrafts, excerpt};
+
+    #[test]
+    fn a_failed_write_can_retry_and_discard_keeps_other_drafts() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("blocked");
+        std::fs::write(&blocked, "file").unwrap();
+        let path = dir.path().join("drafts.json");
+        let mut ui = NotesUi {
+            draft_id: "active".into(),
+            revision: 3,
+            ..Default::default()
+        };
+        let draft = ("草稿".into(), "未保存".into(), Some("<draft/>".into()));
+        ui.drafts.insert("parked".into(), draft.clone());
+        assert!(!ui.write_cache(&blocked.join("drafts.json"), Some(draft.clone())));
+        assert!(ui.draft_error && !ui.draft_load_error);
+        assert_ne!(ui.written, ui.revision);
+        assert!(ui.write_cache(&path, Some(draft.clone())));
+        assert!(!ui.draft_error);
+        assert_eq!(ui.written, ui.revision);
+        let mut restored = NotesUi::default();
+        restored.read_cache(&path, &[]);
+        assert_eq!(restored.drafts.get("active"), Some(&draft));
+        ui.revision += 1;
+        assert!(ui.write_cache(&path, None));
+        restored.read_cache(&path, &[]);
+        assert!(!restored.drafts.contains_key("active"));
+        assert_eq!(restored.drafts.get("parked"), Some(&draft));
+    }
+
+    #[test]
+    fn unreadable_drafts_are_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        std::fs::write(&path, "broken").unwrap();
+        let mut ui = NotesUi::default();
+        ui.read_cache(&path, &[]);
+        assert!(ui.draft_load_error && ui.draft_error);
+        assert!(!ui.write_cache(&path, None));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "broken");
+    }
+
+    #[test]
+    fn reloading_only_removes_exact_matches_for_the_same_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drafts.json");
+        let mut ui = NotesUi {
+            draft_id: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
+        };
+        let saved = Note {
+            id: ui.save_id(&[]),
+            title: "同名笔记".into(),
+            body: "正文".into(),
+            quiet_xml: None,
+        };
+        assert_eq!(saved.id, ui.draft_id);
+        let docs = [
+            saved.clone(),
+            Note {
+                id: "edited".into(),
+                ..saved.clone()
+            },
+        ];
+        assert_ne!(ui.save_id(&docs), saved.id);
+        let draft = (saved.title.clone(), saved.body.clone(), None);
+        let edited = (
+            saved.title.clone(),
+            saved.body.clone(),
+            Some("<style/>".into()),
+        );
+        ui.drafts.insert("edited".into(), edited.clone());
+        ui.drafts.insert("unrelated".into(), draft.clone());
+        assert!(ui.write_cache(&path, Some(draft.clone())));
+        let mut restored = NotesUi::default();
+        restored.read_cache(&path, &docs);
+        assert!(!restored.drafts.contains_key(&saved.id));
+        assert_eq!(restored.drafts.get("edited"), Some(&edited));
+        assert_eq!(restored.drafts.get("unrelated"), Some(&draft));
+        restored.read_cache(&path, &[]);
+        assert!(!restored.drafts.contains_key(&saved.id));
+    }
+
     #[test]
     fn snippet_keeps_line_number_and_unicode() {
         let text = "引言\n第二段📚案例检索\n";

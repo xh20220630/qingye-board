@@ -1,0 +1,22 @@
+[package]
+name = "qingye-activity-core"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+description = "Device-neutral activity timeline, reports and online learning"
+
+[features]
+files = ["dep:tempfile"]
+
+[[bin]]
+name = "qingye-protocol"
+path = "src/main.rs"
+required-features = ["files"]
+
+[dependencies]
+anyhow.workspace = true
+chrono = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+tempfile = { version = "3", optional = true }
+uuid.workspace = true

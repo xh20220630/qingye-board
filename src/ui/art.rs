@@ -37,18 +37,18 @@ impl Illustration {
     }
 }
 
-// 场景插画和快捷入口分开命名。即便调整按钮顺序，图案也不能跟着序号串位。
-pub(crate) static HELPER: Illustration =
-    Illustration::new(include_str!("../../assets/studio/helper.svg"));
 pub(crate) static FOLDER: Illustration =
     Illustration::new(include_str!("../../assets/studio/art-folder.svg"));
 pub(crate) static STATION: Illustration =
     Illustration::new(include_str!("../../assets/studio/art-station.svg"));
 pub(crate) static FLIGHT: Illustration =
     Illustration::new(include_str!("../../assets/studio/art-fly.svg"));
-pub(crate) static DATABASE: Illustration =
-    Illustration::new(include_str!("../../assets/studio/art-db.svg"));
-pub(crate) static REQUEST: Illustration =
-    Illustration::new(include_str!("../../assets/studio/art-api.svg"));
-pub(crate) static SERVER: Illustration =
-    Illustration::new(include_str!("../../assets/studio/art-server.svg"));
+pub(crate) static ACTIVITY: Illustration =
+    Illustration::new(include_str!("../../assets/studio/art-activity.svg"));
+pub(crate) static PLAYER: Illustration =
+    Illustration::new(include_str!("../../assets/studio/douyin-player.svg"));
+pub(crate) static CHANNELS: [Illustration; 3] = [
+    Illustration::new(include_str!("../../assets/studio/douyin-ai.svg")),
+    Illustration::new(include_str!("../../assets/studio/douyin-camera.svg")),
+    Illustration::new(include_str!("../../assets/studio/douyin-trip.svg")),
+];

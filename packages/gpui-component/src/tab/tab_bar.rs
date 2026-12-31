@@ -263,17 +263,21 @@ impl TabBar {
         // switched again mid-slide is redirected from where the indicator
         // actually is rather than restarted from the tab it left.
         let indicator_key = format!("{}-tab-indicator", self.id);
+        let mut motion = cx.theme().motion_tokens().spring_move;
+        if window.last_input_was_keyboard() {
+            motion = motion.with_travel(false);
+        }
         let left = spring(
             (indicator_key.clone(), "left"),
             to_left,
-            cx.theme().motion_tokens().spring_move,
+            motion,
             window,
             cx,
         );
         let width = spring(
             (indicator_key, "width"),
             to_width,
-            cx.theme().motion_tokens().spring_move,
+            motion,
             window,
             cx,
         );

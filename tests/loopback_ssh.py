@@ -45,7 +45,7 @@ async def main():
             return username in ("gxqa","gxjump") and public_key == key.convert_to_public()
 
         def connection_requested(self, dest_host, dest_port, orig_host, orig_port):
-            return dest_host == "127.0.0.1" and dest_port in (ports[0], 56397, 56398, 56399)
+            return dest_host == "127.0.0.1" and dest_port == ports[0]
 
     async def command(process):
         if process.command == "echo GXBOARD_OK":

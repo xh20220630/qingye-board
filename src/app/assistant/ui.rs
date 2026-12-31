@@ -1,7 +1,6 @@
 use super::*;
-use composer::ICONS;
+use gpui_component::Disableable;
 use gpui_component::dialog::Dialog;
-use gpui_component::{Disableable, Sizable, spinner::Spinner};
 use studio::mini;
 pub(super) fn row() -> Div {
     div().flex().items_center().gap(px(6.)).min_w_0()
@@ -19,314 +18,272 @@ pub(super) fn panel() -> Div {
     // 授权、历史操作和输入建议沿用面板的中性灰阶，只在警告内容上使用状态色。
     ws::panel().w_full().gap(px(9.)).p(px(13.))
 }
-pub(super) fn busy(reduce: bool) -> AnyElement {
-    if reduce {
-        kit_icon("clock", 14., fg_muted()).into_any_element()
-    } else {
-        Spinner::new().small().into_any_element()
-    }
+pub(in crate::app) fn orb(size: f32) -> Img {
+    static MARK: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
+    let icon = MARK.get_or_init(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../../../assets/studio/agent.svg").to_vec(),
+        ))
+    });
+    img(icon.clone()).size(px(size)).flex_none()
 }
-impl GxboardApp {
-    pub(in crate::app) fn toggle_assistant(&mut self, cx: &mut Context<Self>) {
-        self.features.home.panel = !self.features.home.panel;
-        if self.features.home.panel {
-            self.features.active_input = Some(InputId::ChatInput);
-            self.features.home.scroll.scroll_to_bottom();
+
+pub(super) fn floating_surface() -> Div {
+    col()
+        .bg(surface_color().opacity(0.98))
+        .border_1()
+        .border_color(if is_dark() {
+            rgba(0xffffff32)
         } else {
-            self.features.studio.refocus = true
+            rgba(0xffffffde)
+        })
+        .rounded(px(20.))
+        .shadow(vec![
+            BoxShadow::new(px(0.), px(2.), black().opacity(0.1)).blur_radius(px(6.)),
+            BoxShadow::new(
+                px(0.),
+                px(12.),
+                black().opacity(if is_dark() { 0.30 } else { 0.15 }),
+            )
+            .blur_radius(px(32.)),
+        ])
+}
+
+impl GxboardApp {
+    pub(in crate::app) fn show_assistant(&mut self, cx: &mut Context<Self>) {
+        let a = &mut self.features.assistant;
+        if !a.visible {
+            a.conversation_visible = a.task.is_some() || a.unread;
+            a.unread = false;
+            a.history = false;
+            a.visible = true;
         }
+        self.features.active_input = Some(InputId::ChatInput);
+        a.scroll.scroll_to_bottom();
         cx.notify()
     }
+
+    pub(in crate::app) fn dismiss_assistant(&mut self) {
+        if !self.features.assistant.visible {
+            return;
+        }
+        self.release_voice(true);
+        self.features.assistant.pending_reading = None;
+        self.features.assistant.visible = false;
+        self.features.assistant.history = false;
+        self.features.assistant.menu = "";
+        if self.features.active_input == Some(InputId::ChatInput) {
+            self.features.active_input = None;
+        }
+    }
+
+    pub(in crate::app) fn toggle_assistant(&mut self, cx: &mut Context<Self>) {
+        if self.features.assistant.visible {
+            self.dismiss_assistant();
+            cx.notify();
+        } else {
+            self.show_assistant(cx);
+        }
+    }
+
+    pub(in crate::app) fn sync_assistant_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.play_pending_reply(w, cx);
+        let page = self.desktop.page();
+        let a = &mut self.features.assistant;
+        if a.visible {
+            a.return_focus.get_or_insert_with(|| {
+                (
+                    page,
+                    w.focused(cx)
+                        .unwrap_or_else(|| self.focus_handle.clone())
+                        .downgrade(),
+                )
+            });
+            if self.dialog.is_none() && self.features.studio.refocus && a.voice.is_none() {
+                self.features.active_input = Some(InputId::ChatInput);
+            }
+        } else if let Some((origin, handle)) = a.return_focus.take()
+            && self.dialog.is_none()
+            && self.features.active_input.is_none()
+            && !self.features.studio.refocus
+        {
+            // 执行任务可能已经换页，不能把输入发回后台的编辑器。
+            if origin == page
+                && let Some(focus) = handle.upgrade()
+            {
+                w.focus(&focus, cx);
+            } else {
+                w.focus(&self.focus_handle, cx);
+            }
+        }
+    }
+
     pub(super) fn assistant_menu(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if key == "voice" {
+            self.features.assistant.sounds.refresh();
+        }
         let a = &mut self.features.assistant;
         a.menu = if a.menu == key { "" } else { key };
-        self.features.home.history = false;
+        self.features.assistant.history = false;
         cx.notify()
     }
-    fn auto_overlay(&self, w: &Window) -> bool {
-        self.state.assistant.layout == Layout::Dock
-            && w.viewport_size().width.as_f32() - self.rail_width(w) < 1000.
-    }
-    fn chat_size(&self, w: &Window) -> (f32, f32) {
-        // 助手面板相对于工具区定位，预留标题栏和底部导航的实际高度。
-        let width = (w.viewport_size().width.as_f32() - self.rail_width(w)).max(340.);
-        let height = (self.frame(w).height - 28.).max(360.);
-        let p = &self.state.assistant;
-        match p.layout {
-            Layout::Full => (width, height),
-            Layout::Dock if self.auto_overlay(w) => {
-                (p.width.clamp(356., (width - 24.).max(356.)), height)
-            }
-            Layout::Dock => (p.width.clamp(356., (width - 622.).max(356.)), height),
-            Layout::Float => (
-                p.width.clamp(356., (width - 32.).max(356.)),
-                p.height.clamp(412., height.max(412.)),
-            ),
-        }
-    }
-    pub(in crate::app) fn dock_width(&self, w: &Window) -> f32 {
-        if self.features.home.panel
-            && self.state.assistant.layout == Layout::Dock
-            && !self.auto_overlay(w)
-        {
-            self.chat_size(w).0
-        } else {
-            0.
-        }
-    }
-    fn set_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
-        if layout == Layout::Full {
-            self.features.assistant.previous = Some(self.state.assistant.layout)
-        }
-        self.state.assistant.layout = layout;
+
+    pub(super) fn reveal_conversation(&mut self, cx: &mut Context<Self>) {
+        self.features.assistant.history = false;
+        self.features.assistant.conversation_visible = !self.state.messages.is_empty();
         self.features.assistant.menu = "";
-        self.persist();
+        self.features.active_input = Some(InputId::ChatInput);
+        self.features.assistant.scroll.scroll_to_bottom();
         cx.notify()
     }
-    fn grab(&self, w: &Window, corner: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (width, height) = self.chat_size(w);
-        div()
-            .id(if corner { "chat-corner" } else { "chat-edge" })
-            .absolute()
-            .left_0()
-            .top_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .when(corner, |s| {
-                s.size(px(13.)).cursor(CursorStyle::ResizeUpDown)
-            })
-            .when(!corner, |s| {
-                s.bottom_0().w(px(10.)).cursor(CursorStyle::ResizeLeftRight)
-            })
-            .hover(|s| s.bg(primary_soft()))
-            .when(!corner, |s| {
-                s.child(div().w(px(2.)).h(px(32.)).rounded_full().bg(border()))
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, e: &MouseDownEvent, _, cx| {
-                    if e.click_count > 1 {
-                        app.state.assistant.width = 502.;
-                        app.state.assistant.height = 680.;
-                        app.persist()
-                    } else {
-                        app.features.assistant.drag = Some((
-                            e.position.x.as_f32(),
-                            e.position.y.as_f32(),
-                            width,
-                            height,
-                            corner,
-                        ))
-                    }
-                    cx.stop_propagation();
-                    cx.notify()
-                }),
-            )
-            .into_any_element()
-    }
-    pub(in crate::app) fn assistant_drag(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (x, y, width, height, corner) = self.features.assistant.drag?;
-        Some(
-            div()
-                .id("chat-drag")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .cursor(if corner {
-                    CursorStyle::ResizeUpDown
-                } else {
-                    CursorStyle::ResizeLeftRight
-                })
-                .on_mouse_move(cx.listener(move |a, e: &MouseMoveEvent, w, cx| {
-                    if e.pressed_button != Some(MouseButton::Left) {
-                        a.end_drag(cx);
-                        return;
-                    }
-                    a.state.assistant.width = width + x - e.position.x.as_f32();
-                    if corner {
-                        a.state.assistant.height = height + y - e.position.y.as_f32()
-                    }
-                    let (v, h) = a.chat_size(w);
-                    a.state.assistant.width = v;
-                    if corner {
-                        a.state.assistant.height = h
-                    }
-                    cx.notify()
-                }))
-                .on_mouse_up(MouseButton::Left, cx.listener(|a, _, _, cx| a.end_drag(cx)))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(|a, _, _, cx| a.end_drag(cx)))
-                .into_any_element(),
-        )
-    }
-    fn end_drag(&mut self, cx: &mut Context<Self>) {
-        self.features.assistant.drag = None;
-        self.persist();
-        cx.notify()
-    }
-    fn change_chat(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+
+    pub(super) fn change_chat(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         if self.features.assistant.task.is_some() {
             self.set_toast("请先完成或停止当前任务", cx);
             return;
         }
-        let chosen = index
-            .map(|i| self.state.conversations.remove(i))
-            .unwrap_or_default();
+        let chosen = match index {
+            Some(i) if i < self.state.conversations.len() => self.state.conversations.remove(i),
+            Some(_) => return,
+            None => Vec::new(),
+        };
         let old = std::mem::replace(&mut self.state.messages, chosen);
         if !old.is_empty() {
             self.state.conversations.insert(0, old);
             self.state.conversations.truncate(40)
         }
         let a = &mut self.features.assistant;
-        a.refs.clear();
         a.detail.clear();
         a.expanded.clear();
-        a.menu = "";
         a.error.clear();
         a.follow = false;
-        self.features.home.history = false;
-        self.features.home.scroll.scroll_to_bottom();
-        self.features.forms.chat_input.clear();
-        self.features.active_input = Some(InputId::ChatInput);
+        self.reveal_conversation(cx);
         self.persist();
-        cx.notify()
     }
-    fn chat_history(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut history =
-            col()
-                .id("chat-history")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .p(px(16.))
-                .gap(px(6.))
-                .child(
-                    row()
-                        .mb(px(6.))
-                        .child(mini("back-to-chat", "arrow-left", "返回对话").on_click(
-                            cx.listener(|a, _, _, cx| {
-                                a.features.home.history = false;
-                                cx.notify()
-                            }),
-                        ))
-                        .child("历史对话"),
-                );
-        if self.state.conversations.is_empty() {
-            history = history.child(muted("新建对话后，之前的记录会保存在这里。"))
-        }
-        for (i, chat) in self.state.conversations.iter().enumerate() {
-            let title = chat
-                .first()
-                .map(|m| m.content.lines().next().unwrap_or_default())
-                .unwrap_or_default();
-            history = history.child(
-                ws::item(format!("load-thread-{i}"), false)
-                    .h(px(42.))
-                    .child(kit_icon("message-square", 15., fg_muted()))
-                    .child(div().flex_1().truncate().child(title.to_owned()))
-                    .child(muted(format!("{} 条", chat.len())))
-                    .on_click(cx.listener(move |a, _, _, cx| a.change_chat(Some(i), cx))),
-            )
-        }
-        history.into_any_element()
-    }
-    fn header(&self, cx: &mut Context<Self>) -> Div {
-        let layout = self.state.assistant.layout;
-        let active = self.features.assistant.task.is_some();
-        let full = layout == Layout::Full;
-        let float = layout == Layout::Float;
-        // 停靠、浮动和全屏复用同一标题条。最窄停靠宽度下为标题和关闭操作留出空间。
-        ws::toolbar()
+
+    fn assistant_header(&self, cx: &mut Context<Self>) -> Div {
+        let history = self.features.assistant.history;
+        let voice = self.features.assistant.voice.is_some();
+        let active = self.features.assistant.task.is_some() || voice;
+        let title = if history { "历史对话" } else { "青野 AI" };
+        row()
+            .flex_none()
             .w_full()
-            .h(px(ws::HEADER))
-            .gap(px(1.))
-            .bg(surface_color())
-            .child(kit_icon("sparkles", 17., fg_color()).flex_none().mr(px(6.)))
+            .px(px(13.))
+            .py(px(7.))
+            .gap(px(2.))
             .child(
                 div()
+                    .pl(px(6.))
                     .flex_1()
                     .min_w_0()
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .text_size(px(15.))
-                    .truncate()
-                    .child("AI 助手"),
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .font_weight(WEIGHT_SEMIBOLD)
+                            .text_size(px(14.))
+                            .child(title),
+                    )
+                    .when(!history, |s| s.child(muted(self.desktop.page().name()))),
             )
+            .when(!history && !voice, |s| s.child(self.auto_read_switch(cx)))
             .child(
-                mini("ai-create", "square-pen", "新建对话")
-                    .w(px(58.))
-                    .gap_1()
-                    .child("新建")
+                mini("ai-create", "square-pen", "新建对话，保留待发送内容")
                     .disabled(active)
                     .on_click(cx.listener(|a, _, _, cx| a.change_chat(None, cx))),
             )
             .child(
-                mini("ai-archive", "rotate-ccw-clock", "历史对话")
-                    .w(px(58.))
-                    .gap_1()
-                    .child("历史")
-                    .disabled(active)
-                    .on_click(cx.listener(|a, _, _, cx| {
-                        a.features.home.history = !a.features.home.history;
-                        a.features.assistant.menu = "";
-                        cx.notify()
-                    })),
+                mini(
+                    "ai-archive",
+                    if history {
+                        "arrow-left"
+                    } else {
+                        "rotate-ccw-clock"
+                    },
+                    if history {
+                        "返回对话"
+                    } else {
+                        "历史对话"
+                    },
+                )
+                .disabled(active)
+                .on_click(cx.listener(|a, _, _, cx| {
+                    a.features.assistant.history = !a.features.assistant.history;
+                    a.features.assistant.menu = "";
+                    a.features.active_input = Some(InputId::ChatInput);
+                    cx.notify()
+                })),
             )
             .child(
                 mini("ai-preferences", "settings-2", "模型、指令与授权")
+                    .disabled(voice)
                     .on_click(cx.listener(|a, _, _, cx| a.assistant_menu("settings", cx))),
-            )
-            .child(div().h(px(14.)).w(px(1.)).bg(border()).mx(px(6.)))
-            .child(
-                mini(
-                    "ai-dock",
-                    if float || full {
-                        "panel-right"
-                    } else {
-                        "picture-in-picture-2"
-                    },
-                    if float || full {
-                        "并排显示"
-                    } else {
-                        "切换为悬浮"
-                    },
-                )
-                .on_click(cx.listener(move |a, _, _, cx| {
-                    a.set_layout(
-                        if float || full {
-                            Layout::Dock
-                        } else {
-                            Layout::Float
-                        },
-                        cx,
-                    )
-                })),
-            )
-            .child(
-                mini(
-                    "ai-full",
-                    if full { "minimize-2" } else { "maximize-2" },
-                    if full { "退出全屏" } else { "全屏显示" },
-                )
-                .on_click(cx.listener(move |a, _, _, cx| {
-                    let next = if full {
-                        a.features.assistant.previous.take().unwrap_or(Layout::Dock)
-                    } else {
-                        Layout::Full
-                    };
-                    a.set_layout(next, cx)
-                })),
             )
             .child(
                 mini("ai-close", "x", "收起助手 · 任务继续运行")
                     .on_click(cx.listener(|a, _, _, cx| a.toggle_assistant(cx))),
             )
     }
+
+    fn chat_history(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut history = col()
+            .id("chat-history")
+            .debug_selector(|| "chat-history".into())
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(10.))
+            .pb(px(10.))
+            .gap(px(3.));
+        if self.state.conversations.is_empty() && self.state.messages.is_empty() {
+            history = history.child(muted("还没有对话记录").p(px(12.)))
+        }
+        for (i, chat) in std::iter::once(&self.state.messages)
+            .chain(&self.state.conversations)
+            .enumerate()
+        {
+            let Some(first) = chat.first() else {
+                continue;
+            };
+            let title = first
+                .content
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(96)
+                .collect::<String>();
+            history = history.child(
+                ws::item(format!("load-thread-{i}"), i == 0)
+                    .h(px(40.))
+                    .flex_none()
+                    .child(kit_icon("message-square", 15., fg_muted()))
+                    .child(div().flex_1().truncate().child(title))
+                    .child(muted(if i == 0 {
+                        "当前对话".into()
+                    } else {
+                        format!("{} 条", chat.len())
+                    }))
+                    .on_click(cx.listener(move |a, _, _, cx| {
+                        if i == 0 {
+                            a.reveal_conversation(cx)
+                        } else {
+                            a.change_chat(Some(i - 1), cx)
+                        }
+                    })),
+            )
+        }
+        history.into_any_element()
+    }
+
     pub(in crate::app) fn assistant_options(
         &self,
         dialog: Dialog,
         cx: &mut Context<Self>,
     ) -> Dialog {
-        let p = self.page_index();
+        let p = self.desktop.page() as usize;
         let r = self.current_resource();
         let ai = &self.features.assistant;
         let status = if ai.checking {
@@ -367,8 +324,8 @@ impl GxboardApp {
         let mut choices = vec![
             ("全局".to_string(), settings::global()),
             (
-                format!("模块 · {}", PAGES[p]),
-                Resource::new(p, "page", "", PAGES[p]),
+                format!("模块 · {}", page_name(p)),
+                Resource::new(p, "page", "", page_name(p)),
             ),
         ];
         if !r.id.is_empty() {
@@ -389,212 +346,96 @@ impl GxboardApp {
             .description(status)
             .child(options)
     }
-    fn welcome(&self, short: bool, cx: &mut Context<Self>) -> Div {
-        let p = self.page_index();
-        let context = [
-            ("查看连接状态", "/connections "),
-            ("列出数据库中的表", "/tables "),
-            ("检查主机运行状态", "/status "),
-            (
-                "查看本机运行时间",
-                "/shell (Get-CimInstance Win32_OperatingSystem).LastBootUpTime",
-            ),
-            ("查看测试套件", "/resources api "),
-            ("检查本机服务状态", "/services "),
-            ("查找设计工具", "/tools 设计"),
-            ("读取当前笔记", "/note "),
-            ("查看当前外观配置", "/preferences "),
-        ][p];
-        let mut v = col()
-            .gap(px(6.))
-            .max_w(px(500.))
-            .px(px(20.))
-            .py(px(if short { 12. } else { 24. }))
-            .when(!short, |s| {
-                s.child(ws::well(46.).mb(px(8.)).child(studio::glyph(28.)))
-            })
-            .child(
-                div()
-                    .font_weight(WEIGHT_SEMIBOLD)
-                    .text_size(px(21.))
-                    .child("想处理什么任务？"),
-            )
-            .child(
-                muted(format!(
-                    "当前在{}，也可以直接交代其他页面的任务。",
-                    PAGES[p]
-                ))
-                .mb(px(14.)),
-            );
-        for (i, (icon, (label, prompt))) in [
-            (ICONS[p], context),
-            (
-                "layers",
-                (
-                    "整理最近的工作笔记",
-                    "帮我查找最近的工作笔记，总结待办并标注来源。",
-                ),
-            ),
-            (
-                "activity",
-                (
-                    "排查接口响应慢的原因",
-                    "检查接口响应、服务器负载和数据库状态，帮我定位响应变慢的原因。先做只读检查。",
-                ),
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            v = v.child(
-                ws::item(format!("starter-{i}"), false)
-                    .h(px(if short { 36. } else { 44. }))
-                    .border_1()
-                    .border_color(border_soft())
-                    .child(kit_icon(icon, 15., fg_secondary()))
-                    .child(div().flex_1().truncate().child(label))
-                    .child(kit_icon("arrow-up-right", 14., fg_muted()))
-                    .on_click(cx.listener(move |a, _, _, cx| {
-                        a.features.forms.chat_input = prompt.into();
-                        a.composer_changed();
-                        a.features.active_input = Some(InputId::ChatInput);
-                        cx.notify()
-                    })),
-            )
-        }
-        if !self.state.settings.ai_acp.is_empty() {
-            v = v.child(muted("ACP · 使用本地 CLI 的登录和默认模型"))
-        } else if !self.state.settings.ai_configured {
-            v = v.child(
-                row().mt(px(8.)).child(muted("本地命令可直接使用")).child(
-                    self.action("init-model", "连接模型", false, cx, |app, cx| {
-                        app.open_ai_settings(cx)
-                    })
-                    .ghost()
-                    .text_color(accent_ink()),
-                ),
-            )
-        } else if !self.granted() {
-            v = v
-                .child(
-                    row()
-                        .mt(px(8.))
-                        .child(muted(if self.features.assistant.checking {
-                            "验证中…"
-                        } else {
-                            "仅对话"
-                        }))
-                        .child(
-                            self.action("init-probe", "检测工具调用", false, cx, |a, cx| {
-                                a.probe_model(cx)
-                            })
-                            .ghost()
-                            .text_color(accent_ink()),
-                        ),
-                )
-                .when(
-                    self.features.assistant.probe.starts_with("验证未通过"),
-                    |s| {
-                        s.child(
-                            div()
-                                .mt_2()
-                                .text_size(px(13.))
-                                .text_color(danger_text())
-                                .child(self.features.assistant.probe.clone()),
-                        )
-                    },
-                )
-        }
-        v
-    }
     pub(in crate::app) fn render_assistant(
         &self,
         w: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self.state.assistant.layout;
-        let full = layout == Layout::Full;
-        let float = layout == Layout::Float;
-        let (width, height) = self.chat_size(w);
         let motion = crate::ui::motion::enabled(w, cx);
-        let mut pane = div()
-            .id("assistant-side")
+        let stage = self.frame(w);
+        let ai = &self.features.assistant;
+        let history = self.features.assistant.history;
+        let conversation = ai.conversation_visible && !self.state.messages.is_empty();
+        let gap = if stage.stage_height < 575. { 12. } else { 24. };
+        let mut stack = col()
+            .id("agent-stack")
+            .debug_selector(|| "agent-stack".into())
             .absolute()
-            .bottom_0()
-            .right_0()
-            .flex()
-            .flex_col()
-            .occlude()
-            .overflow_hidden()
-            .when(!float, |s| s.top_0())
-            .when(float, |s| {
-                s.bottom(px(14.))
-                    .right(px(14.))
-                    .h(px(height))
-                    .rounded(px(spacing().radius_lg))
-                    .shadow_lg()
-                    .border_1()
-            })
-            .when(full, |s| s.w_full())
-            .when(!full, |s| s.w(px(width)).border_l_1())
-            .bg(rail_color())
-            .border_color(border())
-            .text_color(fg_color())
+            .bottom(px(gap))
+            .w(px((stage.stage_width - 42.).min(680.)))
+            .max_h(px(stage.stage_height - 2. * gap))
+            .gap(px(10.))
             .text_size(px(13.))
-            .child(self.header(cx))
-            .when(self.auto_overlay(w), |s| {
-                s.shadow_lg().child(
-                    div()
-                        .flex_none()
-                        .bg(inset_color())
-                        .text_size(px(12.))
-                        .px_3()
-                        .py_1()
-                        .text_color(fg_secondary())
-                        .child("窄窗已自动覆盖 · 拖动左边缘调宽，放大窗口恢复并排"),
-                )
-            });
-        if self.features.home.history {
-            pane = pane.child(self.chat_history(cx))
-        } else {
-            let empty = self.state.messages.is_empty();
-            let mut scroller = col()
-                .id("ai-messages")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&self.features.home.scroll)
-                .items_center();
-            if empty {
-                scroller = scroller
-                    .child(div().flex_1())
-                    .child(self.welcome(height < 570., cx))
-                    .child(div().flex_1())
+            .text_color(fg_color())
+            .occlude();
+        if let Some(sheet) = self.composer_sheet(cx) {
+            stack = stack.child(sheet)
+        } else if history || conversation || ai.task.is_some() {
+            let messages = if history {
+                self.chat_history(cx)
             } else {
-                scroller = scroller.child(self.transcript(cx))
-            }
-            pane = pane.child(scroller).child(
+                // 贴底阅读时跟随流式回答和窗口变化，用户向上翻阅后保留阅读位置。
+                let scroll = &ai.scroll;
+                if scroll.max_offset().y + scroll.offset().y <= px(1.) {
+                    scroll.scroll_to_bottom();
+                }
                 col()
-                    .flex_none()
-                    .items_center()
-                    .child(self.assistant_composer(w, cx)),
-            )
+                    .id("ai-messages")
+                    .debug_selector(|| "ai-messages".into())
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(scroll)
+                    .child(self.transcript(cx))
+                    .into_any_element()
+            };
+            let pane = floating_surface()
+                .id("agent-reply")
+                .debug_selector(|| "agent-reply".into())
+                .min_h_0()
+                .max_h(px(460.))
+                .pb(px(6.))
+                .overflow_hidden()
+                .child(self.assistant_header(cx))
+                .child(div().flex_none().h(px(1.)).mx(px(16.)).bg(border_soft()))
+                .child(messages);
+            stack = stack.child(pane.with_animation(
+                "agent-reply-in",
+                studio::ease(crate::ui::motion::FEEDBACK, motion),
+                |s, v| s.opacity(0.65 + 0.35 * v),
+            ));
         }
-        if !full {
-            pane = pane.child(self.grab(w, false, cx));
-            if float {
-                pane = pane.child(self.grab(w, true, cx))
-            }
-        }
-
-        pane.with_animation(
-            "assistant-in",
-            studio::ease(crate::ui::motion::REVEAL, motion),
-            move |s, v| {
-                s.right(px(if float { 14. } else { 0. } + (v - 1.) * 18.))
-                    .opacity(0.68 + v * 0.32)
-            },
-        )
-        .into_any_element()
+        let shade = div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .id("agent-dismiss")
+            .debug_selector(|| "agent-dismiss".into())
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x0815250b), 0.),
+                linear_color_stop(rgba(if is_dark() { 0x060e1e80 } else { 0x122e4642 }), 1.),
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, w, cx| {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    app.dismiss_assistant();
+                    cx.notify();
+                }),
+            );
+        let stack = stack.child(self.assistant_composer(w, cx));
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .child(shade)
+            .child(stack.with_animation(
+                "agent-in",
+                studio::ease(crate::ui::motion::REVEAL, motion),
+                move |s, v| s.bottom(px(gap - (1. - v) * 10.)).opacity(0.72 + 0.28 * v),
+            ))
+            .into_any_element()
     }
 }

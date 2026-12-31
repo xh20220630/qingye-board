@@ -1,0 +1,1153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 白板老师 · 边讲边画演示</title>
+<link rel="icon" href="data:,">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t='light';try{if(location.hash==='#dark')t='dark';else{var m=/[?&]theme=(dark|light)/.exec(location.search);if(m)t=m[1];else{var s=localStorage.getItem('ai-tutor-theme');if(s==='dark'||s==='light')t=s;}}}catch(e){}document.documentElement.dataset.theme=t;})();</script>
+<style>
+:root{
+  --bg:#f3f3f5;--panel:#fff;--elev:#f0f0f3;--line:rgba(22,22,28,.12);--line-2:rgba(22,22,28,.07);
+  --text:#1d1d20;--text-2:#4c4c54;--text-3:#6f6f78;--accent:#2f6fe4;--accent-soft:rgba(47,111,228,.12);
+  --hover:rgba(22,22,28,.05);--sel:rgba(22,22,28,.09);--ok:#2f9e6b;--danger:#d93a3f;--on-accent:#fff;
+  --board:#fbf8f0;--grid:rgba(120,105,80,.11);--tag:rgba(255,255,255,.6);--ask-bg:rgba(255,255,255,.94);
+  --c-ink:#1f1e1c;--c-red:#d2412b;--c-red-fill:#f39a88;--c-blue:#2b6fd6;--c-blue-fill:#93bdf8;--c-orange:#cf8410;--c-orange-fill:#f8cf63;
+  --c-green:#3f8f5a;--c-green-fill:#a8d8b9;--c-gray:#8d8a84;--c-gray-fill:#cfcac1;--c-dim:#6b6862;
+  --shadow:0 1px 2px rgba(16,16,24,.06),0 10px 28px rgba(16,16,24,.10);
+  --ui:"Noto Sans SC","Microsoft YaHei UI","PingFang SC","Segoe UI",system-ui,sans-serif;
+  --hand:"KaiTi","STKaiti","Kaiti SC","楷体","FangSong","Noto Serif CJK SC","Songti SC",serif;
+  --mono:Consolas,"Cascadia Mono","Courier New",monospace;
+  --ease:cubic-bezier(.22,.8,.24,1);--ease-in:cubic-bezier(.22,1,.36,1);
+  color-scheme:light
+}
+[data-theme="dark"]{
+  --bg:#0c0c0e;--panel:#141416;--elev:#1c1c1f;--line:rgba(255,255,255,.10);--line-2:rgba(255,255,255,.06);
+  --text:#ececee;--text-2:#b4b4bb;--text-3:#8b8b94;--accent:#5b8df5;--accent-soft:rgba(91,141,245,.16);
+  --hover:rgba(255,255,255,.06);--sel:rgba(255,255,255,.13);--ok:#3fb27f;--danger:#e5484d;--on-accent:#fff;
+  --board:#1c1b18;--grid:rgba(239,233,220,.05);--tag:rgba(255,255,255,.06);--ask-bg:#232326;
+  --c-ink:#efe9dc;--c-red:#f0705a;--c-red-fill:#8a3324;--c-blue:#7fb0f5;--c-blue-fill:#234a80;--c-orange:#f0b24a;--c-orange-fill:#7d5612;
+  --c-green:#6fc48a;--c-green-fill:#235c3a;--c-gray:#9a978f;--c-gray-fill:#55524b;--c-dim:#a9a69e;
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 12px 32px rgba(0,0,0,.5);
+  color-scheme:dark
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);font-family:var(--ui);font-size:14px;line-height:1.5;color:var(--text);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+#fit{position:absolute;left:50%;top:50%;width:1640px;height:794px;transform-origin:center}
+
+/* 画布里面：保持手绘 */
+#stage{position:absolute;left:0;top:0;width:1280px;height:720px;background:var(--board);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#stage::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:40px 40px}
+#board{position:absolute;left:0;top:0;width:1280px;height:720px;touch-action:none;cursor:crosshair}
+#board[data-tool="eraser"]{cursor:cell}
+#board text.h{font-family:var(--hand);user-select:none}
+.flash{filter:drop-shadow(0 0 5px rgba(210,65,43,.95))}
+#ttl{position:absolute;left:34px;top:18px;font-family:var(--hand);font-size:24px;padding:2px 14px;color:var(--c-ink);border:2.5px solid var(--c-ink);border-radius:255px 15px 225px 15px/15px 225px 15px 255px;background:var(--tag);filter:url(#wob);pointer-events:none}
+#ttl:empty{display:none}
+#cap{position:absolute;left:70px;right:70px;bottom:12px;text-align:center;font-family:var(--hand);font-size:25px;line-height:1.35;color:var(--c-ink);filter:url(#wob);pointer-events:none}
+#pen{position:absolute;left:0;top:0;width:70px;height:70px;pointer-events:none;opacity:0;transition:opacity .14s ease-out}
+[data-theme="dark"] #pen{filter:drop-shadow(0 3px 4px rgba(0,0,0,.55))}
+#ask{position:absolute;left:110px;top:508px;width:360px;padding:10px 12px;font-family:var(--hand);font-size:19px;line-height:1.35;color:var(--c-ink);background:var(--ask-bg);border:2.5px solid var(--c-blue);border-radius:255px 15px 225px 15px/15px 225px 15px 255px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#ask[hidden]{display:none}
+#ask .hd{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}
+#ask .hd svg{width:18px;height:18px;flex:none;margin-top:3px;color:var(--c-blue);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#ask .btns{display:flex;gap:8px;flex-wrap:wrap}
+#ask .btn{height:auto;font-family:var(--hand);font-size:16px;padding:2px 9px;color:var(--c-ink);border:2.5px solid var(--c-ink);border-radius:255px 15px 225px 15px/15px 225px 15px 255px}
+
+/* 画布外面：普通 AI 软件的样子 */
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;font-size:13px;line-height:1;background:transparent;border:1px solid var(--line);border-radius:8px;cursor:pointer;white-space:nowrap;transition:background .12s var(--ease),border-color .12s var(--ease)}
+.btn svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.btn.icon{width:32px;padding:0;justify-content:center}
+.btn[aria-pressed="true"]{background:var(--sel);border-color:transparent}
+.btn:disabled{opacity:.4;cursor:default}
+.btn:focus-visible,.row:focus-visible,#spd:focus-visible,#askInput:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (hover:hover) and (pointer:fine){.btn:hover:not(:disabled):not([aria-pressed="true"]){background:var(--hover)}}
+.seg{display:inline-flex;gap:2px;padding:2px;background:var(--elev);border:1px solid var(--line-2);border-radius:10px}
+.seg .btn{height:28px;border-color:transparent;border-radius:8px}
+.seg .btn[aria-pressed="true"]{background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.18)}
+#spd{height:32px;font-size:13px;background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 6px;cursor:pointer}
+
+#side{position:absolute;left:1292px;top:0;width:348px;height:720px;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+#side header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 6px}
+#side h2{margin:0;font-size:14px;font-weight:600}
+#side .tip{flex:none;margin:0;padding:0 14px 10px;font-size:12px;line-height:1.55;color:var(--text-3)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border:1px solid var(--line);border-radius:999px;color:var(--text-2);white-space:nowrap}
+.chip::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--text-3)}
+.chip[data-s="run"]::before{background:var(--ok)}
+.chip[data-s="wait"]{color:var(--accent);border-color:transparent;background:var(--accent-soft)}
+.chip[data-s="wait"]::before{background:var(--accent)}
+.chip[data-s="side"]{color:var(--danger)}
+.chip[data-s="side"]::before{background:var(--danger)}
+#ops{position:relative;flex:1;min-height:0;overflow:auto;margin:0;padding:6px 8px;list-style:none;font-family:var(--mono);font-size:12px;line-height:1.5;border-top:1px solid var(--line-2)}
+#ops li{margin:0}
+.row{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 8px;cursor:pointer;color:var(--text-2)}
+.row code{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit}
+.row .n{flex:none;min-width:22px;color:var(--text-3);font-size:11px;text-align:right}
+.row .st{flex:none;font-size:11px;color:var(--text-3);font-family:var(--ui)}
+.row[data-state="done"]{color:var(--text-3)}
+.row[data-state="drawing"]{background:var(--sel);color:var(--text)}
+.row[data-state="drawing"] .st{color:var(--accent)}
+.row[data-state="waiting"]{background:var(--accent-soft);color:var(--text)}
+.row[data-state="waiting"] .st{color:var(--accent)}
+@media (hover:hover) and (pointer:fine){.row:hover{background:var(--hover)}}
+#gen{flex:none;padding:5px 14px 6px;font-size:12px;color:var(--text-3);border-top:1px solid var(--line-2)}
+#gen[hidden]{display:none}
+#chat{flex:none;border-top:1px solid var(--line-2);padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+#chatLog{max-height:104px;overflow:auto;font-size:13px;line-height:1.45;display:flex;flex-direction:column;gap:4px}
+#chatLog.scrolled{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 16px);mask-image:linear-gradient(to bottom,transparent 0,#000 16px)}
+#chatLog:empty{display:none}
+.msg{padding:5px 10px;border-radius:10px;max-width:94%}
+.msg.me{align-self:flex-end;background:var(--accent-soft);color:var(--text)}
+.msg.ai{align-self:flex-start;background:var(--elev);color:var(--text-2)}
+#chips{display:flex;flex-wrap:wrap;gap:6px}
+#chips .btn{height:28px;font-size:12px;padding:0 10px;border-radius:999px}
+#askForm{display:flex;gap:6px;align-items:center}
+#askInput{flex:1;min-width:0;height:36px;font-size:14px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--elev)}
+#askForm .btn.icon{width:36px;height:36px;border-radius:50%;background:var(--accent);border-color:transparent;color:var(--on-accent)}
+@media (hover:hover) and (pointer:fine){#askForm .btn.icon:hover{background:var(--accent);filter:brightness(1.1)}}
+
+#bar{position:absolute;left:0;top:730px;width:1640px;height:64px;display:flex;align-items:center;gap:10px;padding:0 4px}
+#bar .grp{display:flex;align-items:center;gap:8px}
+#bar .sep{width:1px;height:24px;background:var(--line)}
+#st{margin-left:auto;min-width:0;overflow:hidden;font-size:13px;text-align:right;white-space:nowrap;color:var(--text-2)}
+#st small{display:block;font-size:12px;color:var(--text-3);margin-top:2px}
+@media (prefers-reduced-motion:reduce){#pen,.btn{transition:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="wob" x="-5%" y="-25%" width="110%" height="150%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</defs></svg>
+<div id="fit">
+  <div id="stage">
+    <svg id="board" viewBox="0 0 1280 720" width="1280" height="720" data-tool="pen" role="application" aria-label="白板：AI 老师在这里边讲边画，你也可以用笔在上面画">
+      <g id="aiLayer"></g>
+      <g id="userLayer"></g>
+      <g id="hintLayer"></g>
+      <rect id="hit" x="0" y="0" width="1280" height="720" fill="transparent"/>
+    </svg>
+    <div id="ttl"></div>
+    <div id="cap" aria-live="polite"></div>
+    <div id="ask" hidden>
+      <div class="hd">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 13.4l.9-3.6 7.1-7.1 2.7 2.7-7.1 7.1zM9.4 3.9l2.7 2.7"/></svg>
+        <span id="askText"></span>
+      </div>
+      <div class="btns">
+        <button class="btn" id="askHint" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9a3.9 3.9 0 0 0-2.3 7.1c.5.4.8 1 .8 1.6h3c0-.6.3-1.2.8-1.6A3.9 3.9 0 0 0 8 1.9zM6.4 12.5h3.2M6.9 14.2h2.2"/></svg><span>提示</span></button>
+        <button class="btn" id="askSkip" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.6 8S4 3.6 8 3.6 14.4 8 14.4 8 12 12.4 8 12.4 1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.9"/></svg><span>跳过，看老师画</span></button>
+      </div>
+    </div>
+    <div id="pen"><svg width="70" height="70" viewBox="0 0 70 70" aria-hidden="true"><path d="M2 2 L22 8 L60 46 L52 54 L14 16 Z" fill="#f2c14e" stroke="#1f1e1c" stroke-width="2" stroke-linejoin="round"/><path d="M2 2 L22 8 L14 16 Z" fill="#1f1e1c"/><path d="M52 54 L60 46 L66 52 L58 60 Z" fill="#e88a8a" stroke="#1f1e1c" stroke-width="2" stroke-linejoin="round"/></svg></div>
+  </div>
+  <aside id="side" aria-label="AI 指令流与提问">
+    <header><h2>AI 指令流</h2><span id="chip" class="chip" aria-live="polite">准备中</span></header>
+    <p class="tip">模型每写完一行 JSON，白板就画一行。演示里这些行是预先写好的脚本；蓝色的笔迹是你画的。点一下或圈一块白板上的东西，老师会解释。</p>
+    <ol id="ops" aria-label="指令流"></ol>
+    <div id="gen" hidden>模型正在写下一行…</div>
+    <div id="chat">
+      <div id="chatLog" aria-live="polite"></div>
+      <div id="chips">
+        <button class="btn" type="button" data-q="为什么？"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.3a1.75 1.75 0 1 1 2.4 1.6c-.5.2-.7.6-.7 1.1M8 11.4v.1"/></svg><span>为什么？</span></button>
+        <button class="btn" type="button" data-q="没懂，再讲一遍"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.7M13.4 2.2v3.2h-3.2"/></svg><span>没懂，再讲一遍</span></button>
+        <button class="btn" type="button" data-q="换个例子"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.9a3.9 3.9 0 0 0-2.3 7.1c.5.4.8 1 .8 1.6h3c0-.6.3-1.2.8-1.6A3.9 3.9 0 0 0 8 1.9zM6.4 12.5h3.2M6.9 14.2h2.2"/></svg><span>换个例子</span></button>
+        <button class="btn" type="button" data-q="慢一点"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 11.2a5.6 5.6 0 1 1 11.2 0M8 11.2l2.6-3.4"/></svg><span>慢一点</span></button>
+      </div>
+      <form id="askForm">
+        <input id="askInput" type="text" placeholder="随时打断，问点什么…" autocomplete="off" aria-label="向老师提问">
+        <button class="btn icon" type="submit" title="发送" aria-label="发送"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 8h10.4M8.8 3.9 12.9 8l-4.1 4.1"/></svg></button>
+      </form>
+    </div>
+  </aside>
+  <div id="bar">
+    <div class="grp" role="group" aria-label="我的笔">
+      <div class="seg"><button class="btn" id="bPen" type="button" aria-pressed="true" title="在白板上画（P）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 13.4l.9-3.6 7.1-7.1 2.7 2.7-7.1 7.1zM9.4 3.9l2.7 2.7"/></svg><span>画笔</span></button>
+      <button class="btn" id="bEraser" type="button" aria-pressed="false" title="擦掉自己的笔迹（E）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 13.4h7.2M2.8 9.9l5.6-5.6 4.4 4.4-4.2 4.2H5.6zM6.6 6.1l4.4 4.4"/></svg><span>橡皮</span></button></div>
+      <button class="btn" id="bClear" type="button" title="清空我的笔迹"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 4.4h10.4M6.4 4.4V2.8h3.2v1.6M4.4 4.4l.6 8.8h6l.6-8.8"/></svg><span>清空我的笔迹</span></button>
+      <button class="btn" id="bHold" type="button" aria-pressed="true" title="打开后，你落笔时老师会停下等你"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 8.2V3.4a1 1 0 0 1 2 0v3.4M7 6.8V2.6a1 1 0 0 1 2 0v4.2M9 6.8V3.6a1 1 0 0 1 2 0v5.6c0 2.8-1.7 4.6-4.3 4.6S3 12.1 3 10.4V8.6a1 1 0 0 1 2 0"/></svg><span>我画时老师停下</span></button>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="grp" role="group" aria-label="讲解进度">
+      <div class="seg"><button class="btn" id="bPrev" type="button" title="上一步（←）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 2.8v10.4l-7-5.2zM3.5 2.8v10.4"/></svg><span>上一步</span></button>
+      <button class="btn" id="bPlay" type="button" title="播放 / 暂停（空格）"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="playIcon" d="M5 2.8v10.4M11 2.8v10.4"/></svg><span id="playText">暂停</span></button>
+      <button class="btn" id="bNext" type="button" title="下一步（→）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.8v10.4l7-5.2zM12.5 2.8v10.4"/></svg><span>下一步</span></button></div>
+      <button class="btn" id="bReplay" type="button" title="把这一幕重新讲一遍"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.7M13.4 2.2v3.2h-3.2"/></svg><span>重讲这一幕</span></button>
+      <button class="btn" id="bRestart" type="button" title="从头再来（Home）"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5 8 2.8l5.5 4.7M4.2 6.8v6.4h7.6V6.8"/></svg><span>重来</span></button>
+      <select id="spd" title="讲解速度" aria-label="讲解速度">
+        <option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+      </select>
+    </div>
+    <div id="st"><span id="stMain"></span><small>空格 播放/暂停 · → 下一步 · ← 上一步</small></div>
+    <button class="btn" id="bTheme" type="button" title="切换深色 / 浅色" aria-label="切换到暗色"><svg id="themeIcon" viewBox="0 0 16 16" aria-hidden="true"></svg><span id="themeText">暗色</span></button>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = (id) => document.getElementById(id);
+  // 颜色都走 CSS 变量：切换深浅主题时，已经画好的笔迹会跟着变。
+  const PALETTE = ['ink', 'red', 'blue', 'orange', 'green', 'gray', 'dim'];
+  const col = (name) => (PALETTE.indexOf(name) >= 0 ? 'var(--c-' + name + ')' : name || 'var(--c-ink)');
+  const fillCol = (name) => (PALETTE.indexOf(name) >= 0 && name !== 'dim' ? 'var(--c-' + name + '-fill)' : 'var(--c-gray-fill)');
+  const FONT = '"KaiTi","STKaiti","Kaiti SC","楷体","FangSong","Noto Serif CJK SC","Songti SC",serif';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function rng(seed) { let s = (seed >>> 0) || 1; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+  const ease = { lin: (p) => p, out: (p) => 1 - Math.pow(1 - p, 3), io: (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2), soft: (p) => p * p * (3 - 2 * p) };
+
+  /* ---------- 手绘线条：抖动描线、排线、虚线 ---------- */
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    if (attrs) for (const k in attrs) {
+      if (attrs[k] == null) continue;
+      if ((k === 'stroke' || k === 'fill') && String(attrs[k]).indexOf('var(') === 0) e.style.setProperty(k, attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    }
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function smooth(pts, closed) {
+    const n = pts.length;
+    if (n < 2) return '';
+    const get = (i) => (closed ? pts[((i % n) + n) % n] : pts[clamp(i, 0, n - 1)]);
+    let d = 'M' + r1(pts[0][0]) + ' ' + r1(pts[0][1]);
+    const segs = closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) {
+      const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+      d += 'C' + r1(p1[0] + (p2[0] - p0[0]) / 6) + ' ' + r1(p1[1] + (p2[1] - p0[1]) / 6) + ',' +
+        r1(p2[0] - (p3[0] - p1[0]) / 6) + ' ' + r1(p2[1] - (p3[1] - p1[1]) / 6) + ',' + r1(p2[0]) + ' ' + r1(p2[1]);
+    }
+    if (closed) d += 'Z';
+    return d;
+  }
+  function resample(pts, step) {
+    const out = [pts[0].slice()];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const k = Math.max(1, Math.round(L / step));
+      for (let j = 1; j <= k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]);
+    }
+    return out;
+  }
+  function curveD(pts, o) {
+    const opt = Object.assign({ seed: 1, amp: 1.2, step: 22, passes: 2, closed: false }, o || {});
+    const out = [];
+    for (let p = 0; p < opt.passes; p++) {
+      const r = rng(opt.seed * 977 + p * 131 + 7);
+      const rs = resample(pts, opt.step);
+      const j = rs.map(([x, y], i) => {
+        const a = (i === 0 || i === rs.length - 1) && !opt.closed ? opt.amp * 0.4 : opt.amp * (p ? 1.2 : 1);
+        return [x + (r() - 0.5) * 2 * a, y + (r() - 0.5) * 2 * a];
+      });
+      out.push(smooth(j, opt.closed));
+    }
+    return out;
+  }
+  function polyD(pts, o) {
+    const opt = Object.assign({ seed: 1, amp: 1.1, bow: 2.6, passes: 2, closed: false }, o || {});
+    const out = [];
+    for (let p = 0; p < opt.passes; p++) {
+      const r = rng(opt.seed * 7919 + p * 104729 + 13);
+      const k = p ? 1.35 : 1;
+      const q = pts.map(([x, y]) => [x + (r() - 0.5) * 2 * opt.amp * k, y + (r() - 0.5) * 2 * opt.amp * k]);
+      let d = 'M' + r1(q[0][0]) + ' ' + r1(q[0][1]);
+      const m = opt.closed ? q.length : q.length - 1;
+      for (let i = 0; i < m; i++) {
+        const a = q[i], b = q[(i + 1) % q.length];
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+        const nx = -dy / L, ny = dx / L;
+        const pieces = Math.max(1, Math.round(L / 110));
+        let prev = a;
+        for (let s = 1; s <= pieces; s++) {
+          const tt = s / pieces;
+          let end = [a[0] + dx * tt, a[1] + dy * tt];
+          if (s < pieces) end = [end[0] + (r() - 0.5) * 1.6 * k, end[1] + (r() - 0.5) * 1.6 * k];
+          const bb = (r() - 0.5) * 2 * opt.bow * k * (pieces > 1 ? 0.55 : 1);
+          d += 'Q' + r1((prev[0] + end[0]) / 2 + nx * bb) + ' ' + r1((prev[1] + end[1]) / 2 + ny * bb) + ' ' + r1(end[0]) + ' ' + r1(end[1]);
+          prev = end;
+        }
+      }
+      if (opt.closed) d += 'Z';
+      out.push(d);
+    }
+    return out;
+  }
+  function hatchD(pts, o) {
+    const opt = Object.assign({ angle: -45, gap: 9, amp: 0.9, seed: 3 }, o || {});
+    const r = rng(opt.seed * 31 + 5);
+    const ca = Math.cos(opt.angle * Math.PI / 180), sa = Math.sin(opt.angle * Math.PI / 180);
+    const uv = pts.map(([x, y]) => [x * ca + y * sa, -x * sa + y * ca]);
+    let vmin = Infinity, vmax = -Infinity;
+    uv.forEach((p) => { vmin = Math.min(vmin, p[1]); vmax = Math.max(vmax, p[1]); });
+    let d = '';
+    for (let v = vmin + opt.gap / 2; v < vmax; v += opt.gap) {
+      const xs = [];
+      for (let i = 0; i < uv.length; i++) {
+        const a = uv[i], b = uv[(i + 1) % uv.length];
+        if ((a[1] <= v && b[1] > v) || (b[1] <= v && a[1] > v)) {
+          const tt = (v - a[1]) / (b[1] - a[1]);
+          xs.push(a[0] + tt * (b[0] - a[0]));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const u1 = xs[k], u2 = xs[k + 1];
+        if (u2 - u1 < 3) continue;
+        const P = (u, vv) => [u * ca - vv * sa, u * sa + vv * ca];
+        const A = P(u1, v), Bp = P(u2, v);
+        const mx = (A[0] + Bp[0]) / 2 + (r() - 0.5) * 2 * opt.amp, my = (A[1] + Bp[1]) / 2 + (r() - 0.5) * 2 * opt.amp;
+        d += 'M' + r1(A[0] + (r() - 0.5) * opt.amp) + ' ' + r1(A[1] + (r() - 0.5) * opt.amp) +
+          'Q' + r1(mx) + ' ' + r1(my) + ' ' + r1(Bp[0] + (r() - 0.5) * opt.amp) + ' ' + r1(Bp[1] + (r() - 0.5) * opt.amp);
+      }
+    }
+    return d;
+  }
+  let seed = 100;
+  function strokePaths(pts, o, layer) {
+    const opt = Object.assign({ w: 2.8, color: col('ink'), corners: false, passes: 2, seed: ++seed, amp: 1.2, bow: 2.6 }, o || {});
+    const ds = opt.corners ? polyD(pts, opt) : curveD(pts, opt);
+    return ds.map((d, i) => el('path', {
+      d, fill: 'none', stroke: opt.color, 'stroke-width': r1(opt.w * (i ? 0.82 : 1)),
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-opacity': i ? 0.72 : 1
+    }, layer || aiLayer));
+  }
+  function fillPath(pts, color, o, layer) {
+    const opt = Object.assign({ seed: ++seed, amp: 1.0, opacity: 0.5 }, o || {});
+    const r = rng(opt.seed * 53 + 11);
+    const j = pts.map(([x, y]) => [x + (r() - 0.5) * 2 * opt.amp, y + (r() - 0.5) * 2 * opt.amp]);
+    const e = el('path', { d: 'M' + j.map((p) => r1(p[0]) + ' ' + r1(p[1])).join('L') + 'Z', fill: color, stroke: 'none', 'fill-opacity': opt.opacity }, layer || aiLayer);
+    e.style.opacity = '0';
+    return e;
+  }
+  function hatchPath(pts, color, o, layer) {
+    const opt = Object.assign({ seed: ++seed, w: 1.5, gap: 9, angle: -45, opacity: 0.85 }, o || {});
+    return el('path', { d: hatchD(pts, opt), fill: 'none', stroke: color, 'stroke-width': opt.w, 'stroke-linecap': 'round', 'stroke-opacity': opt.opacity }, layer || aiLayer);
+  }
+  function dashPath(pts, o, layer) {
+    const opt = Object.assign({ dash: 11, gap: 8, w: 2.2, color: col('gray'), seed: ++seed }, o || {});
+    const r = rng(opt.seed * 17 + 3);
+    let d = '';
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+      for (let s = 0; s < L; s += opt.dash + opt.gap) {
+        const e = Math.min(L, s + opt.dash), j = () => (r() - 0.5) * 1.6;
+        d += 'M' + r1(a[0] + ux * s + j()) + ' ' + r1(a[1] + uy * s + j()) + 'L' + r1(a[0] + ux * e + j()) + ' ' + r1(a[1] + uy * e + j());
+      }
+    }
+    return el('path', { d, fill: 'none', stroke: opt.color, 'stroke-width': opt.w, 'stroke-linecap': 'round' }, layer || hintLayer);
+  }
+  function bboxOf(pts, pad) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    pts.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
+    return [x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2];
+  }
+  function ringPts(x, y, w, h) {
+    const pts = [], cx = x + w / 2, cy = y + h / 2, rx = w / 2 + 6, ry = h / 2 + 6;
+    for (let i = 0; i <= 18; i++) {
+      const a = -Math.PI / 2 + (i / 16) * Math.PI * 2, k = 1 + i * 0.004;
+      pts.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]);
+    }
+    return pts;
+  }
+
+  /* ---------- 文字排版：{1/2} 写成上下结构的分数 ---------- */
+  const mctx = document.createElement('canvas').getContext('2d');
+  function mw(s) { mctx.font = '100px ' + FONT; return mctx.measureText(s).width / 100; }
+  function parseText(text) {
+    const out = [], re = /\{([^{}]*)\}/g;
+    let last = 0, m;
+    const push = (str) => { for (const ch of str) out.push({ type: 'ch', ch, w: mw(ch) }); };
+    while ((m = re.exec(text))) {
+      push(text.slice(last, m.index));
+      const parts = m[1].split('/');
+      out.push({ type: 'frac', num: parts[0] || '', den: parts[1] || '', w: Math.max(mw(parts[0] || ''), mw(parts[1] || '')) * 0.7 + 0.36 });
+      last = re.lastIndex;
+    }
+    push(text.slice(last));
+    return out;
+  }
+  const PUNCT = /[，。：？！、…]/;
+  function glyph(ch, x, y, size, color, anchor, parent) {
+    const t = el('text', { x: r1(x), y: r1(y), 'font-size': size, fill: color, class: 'h', 'text-anchor': anchor || 'start' }, parent);
+    t.textContent = ch;
+    t.style.opacity = '0';
+    return t;
+  }
+
+  /* ---------- 状态 ---------- */
+  const stage = $('stage'), board = $('board'), penEl = $('pen'), cap = $('cap'), ttl = $('ttl');
+  const aiLayer = $('aiLayer'), userLayer = $('userLayer'), hintLayer = $('hintLayer');
+  const state = {
+    token: 1, sideToken: 1, mainIndex: 0, stepIndex: -1, paused: false, stepMode: false, skipTo: null, speed: 1,
+    userDrawing: false, hold: true, tool: 'pen', pendingAsk: null, finished: false,
+    sideQueue: [], sideBusy: false, sideWaiters: [], pauseWaiters: [], sideSeq: 0,
+    penPos: null, penSeen: 0, noteY: 96, lastAbout: null, opsHover: false, holdTimer: 0
+  };
+  const registry = [];      // 白板上所有可点、可解释的东西
+  const byRun = new Map();   // 一次指令画出来的元素，重讲时整体擦掉
+  const userStrokes = [];
+  function addRec(run, rec) {
+    rec.runId = run.id;
+    if (run.sub) rec.sub = true;
+    registry.push(rec);
+    if (!byRun.has(run.id)) byRun.set(run.id, []);
+    byRun.get(run.id).push(rec);
+    if (rec.about && !run.side) state.lastAbout = { name: rec.name, lines: rec.about };
+    return rec;
+  }
+  function dropRec(rec) {
+    rec.nodes.forEach((n) => n.remove());
+    const i = registry.indexOf(rec);
+    if (i >= 0) registry.splice(i, 1);
+    const list = byRun.get(rec.runId);
+    if (list) { const k = list.indexOf(rec); if (k >= 0) list.splice(k, 1); }
+    if (rec.note) registry.filter((r) => r.sub && r.runId === rec.runId).forEach(dropRec);
+  }
+  function removeRun(id) { (byRun.get(id) || []).slice().forEach(dropRec); byRun.delete(id); }
+
+  /* ---------- 时钟：一支笔，同一时刻只画一笔 ---------- */
+  const tweens = new Set();
+  function tween(dur, fn, o) {
+    o = o || {};
+    const run = o.run || {};
+    if (run.instant || reduced || dur <= 0) { fn(1); return Promise.resolve(); }
+    return new Promise((resolve) => tweens.add({ dur, el: 0, fn, ease: o.ease || ease.soft, pen: o.pen || null, side: !!run.side, token: run.token, resolve }));
+  }
+  let lastStatus = '';
+  function syncStatus() {
+    let s, k = 'idle';
+    if (state.sideBusy) { s = '正在回答你'; k = 'side'; }
+    else if (state.userDrawing) { s = '你先画，老师等你'; k = 'wait'; }
+    else if (state.pendingAsk) { s = '等你动手'; k = 'wait'; }
+    else if (state.finished) s = '讲完了';
+    else if (state.paused) s = '已暂停';
+    else { s = '边讲边画'; k = 'run'; }
+    if (s !== lastStatus) { lastStatus = s; const chip = $('chip'); chip.textContent = s; chip.dataset.s = k; }
+  }
+  function frame(now) {
+    const dt = Math.min(0.05, (now - (frame.last || now)) / 1000);
+    frame.last = now;
+    state.hurry = state.sideBusy || state.sideQueue.length > 0;
+    let penNow = null, penActive = false;
+    for (const tw of Array.from(tweens)) {
+      // 被打断的旧一笔直接停在这里：不再画下去，也不唤醒等待它的旧流程。
+      if (tw.token && tw.token !== state.token && tw.token !== state.sideToken) { tweens.delete(tw); continue; }
+      const blocked = state.userDrawing || (!tw.side && state.paused);
+      if (!blocked) tw.el += dt * state.speed * (tw.side ? 1 : state.hurry ? 6 : 1);
+      const p = Math.min(1, tw.el / tw.dur), q = tw.ease(p);
+      tw.fn(q);
+      if (tw.pen && p < 1) { penNow = tw.pen(q); penActive = true; }
+      if (p >= 1) { tweens.delete(tw); tw.resolve(); }
+    }
+    if (penNow) { state.penPos = penNow; state.penSeen = now; }
+    const show = !reduced && state.penPos && (penActive || now - state.penSeen < 280);
+    penEl.style.opacity = show ? '1' : '0';
+    if (state.penPos) penEl.style.transform = 'translate(' + r1(state.penPos[0] - 2) + 'px,' + r1(state.penPos[1] - 2) + 'px)';
+    syncStatus();
+    requestAnimationFrame(frame);
+  }
+  function pointAt(path, len, p) { const q = path.getPointAtLength(len * clamp(p, 0, 1)); return [q.x, q.y]; }
+  async function movePen(pt, run) {
+    const from = state.penPos || pt, d = Math.hypot(pt[0] - from[0], pt[1] - from[1]);
+    if (d < 8) { state.penPos = pt; return; }
+    await tween(clamp(d / 1700, 0.07, 0.26), (p) => { state.penPos = [from[0] + (pt[0] - from[0]) * p, from[1] + (pt[1] - from[1]) * p]; }, { run, ease: ease.io, pen: () => state.penPos });
+  }
+  async function reveal(paths, run, o) {
+    o = o || {};
+    paths.forEach((p) => { p._len = p.getTotalLength(); p.style.strokeDasharray = p._len + ' ' + p._len; p.style.strokeDashoffset = p._len; });
+    const L = paths[0]._len;
+    await movePen(pointAt(paths[0], L, 0), run);
+    await tween(clamp(L / (o.speed || 640), 0.2, o.max || 1.7), (p) => { for (const e of paths) e.style.strokeDashoffset = (e._len * (1 - p)).toFixed(1); }, { run, pen: (p) => pointAt(paths[0], L, p) });
+  }
+  async function inkGlyph(t, box, run, dur) {
+    const x0 = box[0], y = box[1], w = box[2], size = box[3];
+    await movePen([x0, y - size * 0.34], run);
+    await tween(dur, (p) => {
+      t.style.clipPath = 'inset(-25% ' + (100 * (1 - p)).toFixed(1) + '% -25% -8%)';
+      t.style.opacity = p > 0 ? '1' : '0';
+    }, { run, ease: ease.lin, pen: (p) => [x0 + w * p, y - size * 0.3 + Math.sin(p * 8.5) * size * 0.17] });
+  }
+  async function inkFrac(s, x, w, y, size, color, g, run) {
+    const fs = size * 0.7, cy = y - size * 0.42, by = cy + size * 0.18;
+    const num = glyph(s.num, x + w / 2, cy - size * 0.02, fs, color, 'middle', g);
+    const den = glyph(s.den, x + w / 2, cy + size * 0.844, fs, color, 'middle', g);
+    const nw = mw(s.num) * fs, dw = mw(s.den) * fs;
+    await inkGlyph(num, [x + w / 2 - nw / 2, cy - size * 0.02, nw, fs], run, 0.11);
+    await reveal(strokePaths([[x + 3, by], [x + w - 3, by]], { w: Math.max(1.8, size / 16), color, passes: 1, amp: 0.6, seed: ++seed }, g), run, { speed: 500 });
+    await inkGlyph(den, [x + w / 2 - dw / 2, cy + size * 0.844, dw, fs], run, 0.11);
+  }
+  function say(text) {
+    cap.textContent = text || '';
+    if (text && !reduced) cap.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' });
+  }
+
+  /* ---------- 指令执行：每个 t 对应白板上的一种动作 ---------- */
+  const OFF = (run) => run.off || [0, 0];
+  const P = (x, y, run) => [x + OFF(run)[0], y + OFF(run)[1]];
+  const PP = (pts, run) => { const o = OFF(run); return pts.map(([x, y]) => [x + o[0], y + o[1]]); };
+  const rectPts = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const HANDLERS = {
+    scene: async (op) => { ttl.textContent = op.text || ''; },
+    say: async (op, run) => { say(op.text); await tween(clamp(op.text.length * 0.035, 0.4, 1.3), () => {}, { run }); },
+    wait: async (op, run) => { await tween(op.ms / 1000, () => {}, { run }); },
+    step: async (op) => {
+      state.stepIndex++;
+      ttl.textContent = op.label || '';
+      if (state.skipTo != null && state.stepIndex >= state.skipTo) { state.skipTo = null; if (state.stepMode) state.paused = true; }
+      syncUI();
+    },
+    write: async (op, run) => {
+      const size = op.size || 26, color = col(op.color), segs = parseText(op.text);
+      const total = segs.reduce((a, s) => a + s.w * size, 0);
+      const [px, py] = P(op.x, op.y, run), anchor = op.anchor || 'start';
+      const x0 = anchor === 'middle' ? px - total / 2 : anchor === 'end' ? px - total : px;
+      const g = el('g', {}, run.layer || aiLayer);
+      const plain = op.text.replace(/\{([^{}]*)\}/g, '$1');
+      addRec(run, { kind: 'text', name: op.name || plain, text: plain, bbox: [x0 - 6, py - size * 1.2, total + 12, size * 1.9], nodes: [g], about: op.about, opId: op.id });
+      const r = rng(++seed);
+      let x = x0;
+      for (const s of segs) {
+        const w = s.w * size;
+        if (s.type === 'ch') {
+          if (s.ch !== ' ') {
+            const dy = (r() - 0.5) * size * 0.07, rot = (r() - 0.5) * 3.2;
+            const t = glyph(s.ch, x, py + dy, size, color, 'start', g);
+            if (Math.abs(rot) > 0.4) t.setAttribute('transform', 'rotate(' + r1(rot) + ' ' + r1(x + w / 2) + ' ' + r1(py - size * 0.3) + ')');
+            await inkGlyph(t, [x, py + dy, w, size], run, clamp(size / 230, 0.07, 0.2) * (PUNCT.test(s.ch) ? 0.55 : 1));
+            if (PUNCT.test(s.ch)) await tween(0.1, () => {}, { run });
+          }
+        } else await inkFrac(s, x, w, py, size, color, g, run);
+        x += w;
+      }
+    },
+    line: async (op, run) => {
+      const pts = PP(op.pts, run);
+      const paths = strokePaths(pts, { w: op.w || 2.8, color: col(op.color), corners: !!op.corners, passes: op.passes || 2, seed: ++seed });
+      addRec(run, { kind: 'line', name: op.name || '一条线', bbox: bboxOf(pts, 10), nodes: paths, about: op.about, opId: op.id });
+      await reveal(paths, run, { speed: op.speed });
+    },
+    rect: async (op, run) => {
+      const [x, y] = P(op.x, op.y, run);
+      const paths = strokePaths(rectPts(x, y, op.w, op.h), { corners: true, closed: true, color: col(op.color), w: op.w2 || 2.8, seed: ++seed });
+      addRec(run, { kind: 'rect', name: op.name || '方框', bbox: [x, y, op.w, op.h], nodes: paths, about: op.about, opId: op.id });
+      await reveal(paths, run);
+    },
+    arrow: async (op, run) => {
+      const pts = PP(op.pts, run), n = pts.length, a = pts[n - 2], b = pts[n - 1];
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), hd = op.head || 14, o = { w: op.w || 2.8, color: col(op.color) };
+      const body = strokePaths(pts, Object.assign({ seed: ++seed }, o));
+      const head = strokePaths([[b[0] - hd * Math.cos(ang - 0.45), b[1] - hd * Math.sin(ang - 0.45)], b, [b[0] - hd * Math.cos(ang + 0.45), b[1] - hd * Math.sin(ang + 0.45)]], Object.assign({ corners: true, passes: 1, amp: 0.5, bow: 1, seed: ++seed }, o));
+      addRec(run, { kind: 'arrow', name: op.name || '箭头', bbox: bboxOf(pts, 10), nodes: body.concat(head), about: op.about, opId: op.id });
+      await reveal(body, run);
+      await reveal(head, run, { speed: 400 });
+    },
+    fill: async (op, run) => {
+      const [x, y] = P(op.x, op.y, run), pts = rectPts(x, y, op.w, op.h);
+      const f = fillPath(pts, fillCol(op.color), { seed: ++seed });
+      const h = hatchPath(pts, col(op.color), { seed: ++seed });
+      addRec(run, { kind: 'fill', name: op.name || '涂色', bbox: [x, y, op.w, op.h], nodes: [f, h], about: op.about, opId: op.id });
+      await movePen([x + op.w * 0.2, y + op.h * 0.3], run);
+      await tween(0.28, (p) => { f.style.opacity = p.toFixed(2); }, { run, pen: (p) => [x + op.w * (0.2 + 0.6 * p), y + op.h * (0.3 + 0.4 * Math.sin(p * 6))] });
+      await reveal([h], run, { speed: 900, max: 1.5 });
+    },
+    mark: async (op, run) => {
+      const [x, y] = P(op.x, op.y, run), color = col(op.color || 'red'), s = op.size || 24;
+      let pts, o = { color, w: op.w || 3.4, passes: 1, seed: ++seed };
+      if (op.kind === 'check') { pts = [[x - s * 0.5, y], [x - s * 0.12, y + s * 0.42], [x + s * 0.55, y - s * 0.5]]; o.corners = true; o.bow = 1; o.amp = 0.6; }
+      else if (op.kind === 'cross') { pts = [[x - s * 0.45, y - s * 0.45], [x + s * 0.45, y + s * 0.45], [x, y], [x + s * 0.45, y - s * 0.45], [x - s * 0.45, y + s * 0.45]]; o.corners = true; o.bow = 0.6; o.amp = 0.6; }
+      else if (op.kind === 'underline') pts = [[x - (op.w2 || s * 2) / 2, y], [x + (op.w2 || s * 2) / 2, y]];
+      else { pts = ringPts(x, y, op.w || s, op.h || s); o.w = op.w3 || 2.8; }
+      const paths = strokePaths(pts, o);
+      addRec(run, { kind: 'mark', name: op.name || '记号', bbox: bboxOf(pts, 8), nodes: paths, about: op.about, opId: op.id });
+      await reveal(paths, run, { speed: 520 });
+    },
+    stamp: async (op, run) => {
+      const [x, y] = P(op.x, op.y, run), size = op.size || 30, color = col(op.color || 'red');
+      const outer = el('g', { transform: 'rotate(-7 ' + r1(x) + ' ' + r1(y) + ')' }, run.layer || aiLayer);
+      const g = el('g', {}, outer), w = mw(op.text) * size + size * 0.9, h = size * 1.5;
+      strokePaths(rectPts(x - w / 2, y - h / 2, w, h), { corners: true, closed: true, w: 3.2, color, passes: 1, bow: 1.4, amp: 0.8, seed: ++seed }, g);
+      const t = glyph(op.text, x, y + size * 0.36, size, color, 'middle', g);
+      t.style.opacity = '1';
+      g.style.transformBox = 'fill-box';
+      g.style.transformOrigin = 'center';
+      g.style.opacity = '0';
+      addRec(run, { kind: 'stamp', name: op.text, bbox: [x - w / 2, y - h / 2, w, h], nodes: [outer], about: op.about, opId: op.id });
+      await tween(0.22, (p) => { g.style.opacity = Math.min(1, p * 1.5).toFixed(2); g.style.transform = 'scale(' + (1.6 - 0.6 * p).toFixed(3) + ')'; }, { run, ease: ease.out });
+    },
+    guide: async (op, run) => {
+      const p = dashPath(PP(op.pts, run), { color: col('red'), w: 2.6 });
+      p.style.opacity = '0';
+      await tween(0.3, (q) => { p.style.opacity = q.toFixed(2); }, { run });
+    },
+    erase: async (op, run) => {
+      const rec = registry.find((r) => r.opId === op.id);
+      if (!rec) return;
+      const b = rec.bbox;
+      await movePen([b[0] + b[2] / 2, b[1] + b[3] / 2], run);
+      await tween(0.3, (p) => { rec.nodes.forEach((n) => { n.style.opacity = (1 - p).toFixed(2); }); }, { run, pen: (p) => [b[0] + b[2] * (0.2 + 0.6 * p), b[1] + b[3] * 0.5] });
+      dropRec(rec);
+    },
+    wipe: async (op, run) => {
+      const r = op.region, hit = userStrokes.filter((s) => { const b = s.bbox; return b[0] + b[2] / 2 >= r[0] && b[0] + b[2] / 2 <= r[0] + r[2] && b[1] + b[3] / 2 >= r[1] && b[1] + b[3] / 2 <= r[1] + r[3]; });
+      if (!hit.length) return;
+      await tween(0.3, (p) => { hit.forEach((s) => { s.path.style.opacity = (1 - p).toFixed(2); }); }, { run });
+      hit.forEach((s) => { s.path.remove(); userStrokes.splice(userStrokes.indexOf(s), 1); });
+    },
+    note: async (op, run) => {
+      const lineH = 34, drawH = op.ops ? 74 : 0, h = 34 + drawH + op.lines.length * lineH + 14;
+      if (state.noteY + h > 652) await clearNotes(run);
+      const x = 972, y = state.noteY;
+      const g = el('g', {}, aiLayer);
+      addRec(run, { kind: 'note', name: '板书', bbox: [x - 12, y - 4, 292, h], nodes: [g], note: true });
+      const sub = { id: run.id, side: run.side, token: run.token, instant: run.instant, layer: g, sub: true };
+      const tg = glyph(op.tag, x + 14, y + 27, 26, col('red'), 'middle', g);
+      await inkGlyph(tg, [x + 1, y + 27, 26, 26], run, 0.1);
+      await reveal(strokePaths(ringPts(x - 2, y + 2, 32, 30), { w: 2.2, color: col('red'), passes: 1, seed: ++seed }, g), run, { speed: 500 });
+      if (op.ops) for (const o of op.ops) await exec(o, Object.assign({}, sub, { off: [x + 6, y + 6] }));
+      let yy = y + 30 + drawH;
+      for (const line of op.lines) { await exec({ t: 'write', x: 0, y: 0, size: 23, text: line, color: op.color }, Object.assign({}, sub, { off: [x + 34, yy] })); yy += lineH; }
+      await reveal(strokePaths([[x - 4, y + 6], [x - 4, yy - 20]], { w: 2, color: col('gray'), passes: 1, seed: ++seed }, g), run, { speed: 600 });
+      state.noteY = yy + 4;
+    },
+    ask: async (op, run) => {
+      const ask = { op, tries: 0 };
+      ask.promise = new Promise((res) => { ask.resolve = res; });
+      state.pendingAsk = ask;
+      showAsk(op);
+      setOpState(run.id, 'waiting');
+      const ans = await ask.promise;
+      if (state.pendingAsk === ask) state.pendingAsk = null;
+      hideAsk();
+      setOpState(run.id, 'drawing');
+      for (const o of ans && ans.ok ? op.ok || [] : op.giveup || []) await exec(o, run);
+      setOpState(run.id, 'done');
+    }
+  };
+  async function exec(op, run) {
+    const h = HANDLERS[op.t];
+    if (h) await h(op, run);
+    else console.warn('未知指令', op);
+  }
+  async function clearNotes(run) {
+    const notes = registry.filter((r) => r.note);
+    if (notes.length) await tween(0.3, (p) => notes.forEach((n) => n.nodes.forEach((e) => { e.style.opacity = (1 - p).toFixed(2); })), { run });
+    notes.forEach(dropRec);
+    state.noteY = 96;
+  }
+  function showAsk(op) {
+    $('askText').textContent = op.text;
+    const b = op.bubble || [110, 508, 360], el2 = $('ask');
+    el2.style.left = b[0] + 'px';
+    el2.style.top = b[1] + 'px';
+    el2.style.width = b[2] + 'px';
+    el2.hidden = false;
+    hintLayer.textContent = '';
+    (op.targets || [op]).forEach((t) => { const r = t.region; dashPath(rectPts(r[0], r[1], r[2], r[3]).concat([[r[0], r[1]]]), { color: col('gray'), w: 2 }); });
+  }
+  function hideAsk() { $('ask').hidden = true; hintLayer.textContent = ''; }
+  function answerAsk(ans) { const a = state.pendingAsk; if (a) a.resolve(ans); }
+  function clearAsk() { state.pendingAsk = null; hideAsk(); }
+
+  /* ---------- 课程脚本：一行一个指令，模型边写界面边画 ---------- */
+  const CUT3_TAIL = [
+    { t: 'fill', x: 290, y: 310, w: 90, h: 180, color: 'orange', name: '吃掉的 1/8', about: ['涂橙的这块是 1/8', '是右下角那块的一半'] },
+    { t: 'write', x: 335, y: 410, size: 36, anchor: 'middle', text: '{1/8}', name: '1/8', about: ['这一块占整块的 1/8'] },
+    { t: 'fill', x: 825, y: 214, w: 42.5, h: 36, color: 'orange', name: '累计条上的 1/8' },
+    { t: 'write', x: 570, y: 390, size: 28, text: '{1/2} + {1/4} + {1/8} = 0.875', about: ['到目前为止吃掉的总量'] },
+    { t: 'wait', ms: 400 }
+  ];
+  const LESSON = [
+    { t: 'step', label: '题目' },
+    { t: 'say', text: '今天讲一件看起来矛盾的事。' },
+    { t: 'write', x: 110, y: 116, size: 24, color: 'dim', text: '整块 = 1' },
+    { t: 'rect', x: 110, y: 130, w: 360, h: 360, name: '整块蛋糕', about: ['整块蛋糕记作 1', '每一刀都从它上面切'] },
+    { t: 'write', x: 570, y: 112, size: 30, text: '一块正方形蛋糕，' },
+    { t: 'write', x: 570, y: 152, size: 30, text: '每次吃掉剩下的一半。' },
+    { t: 'say', text: '一块正方形蛋糕，每次吃掉剩下的一半。' },
+    { t: 'wait', ms: 500 },
+
+    { t: 'step', label: '第一刀：1/2' },
+    { t: 'say', text: '第一刀，从中间竖着切开。' },
+    { t: 'line', pts: [[290, 126], [290, 494]], name: '第一刀', about: ['第一刀竖着切一半', '左半边就是 1/2'] },
+    { t: 'fill', x: 110, y: 130, w: 180, h: 360, color: 'red', name: '吃掉的 1/2', about: ['涂红的这块是吃掉的', '它占整块的 1/2'] },
+    { t: 'write', x: 200, y: 327, size: 64, anchor: 'middle', text: '{1/2}', name: '1/2', about: ['这一块占整块的 1/2'] },
+    { t: 'say', text: '吃掉左半边，也就是 1/2。' },
+    { t: 'write', x: 570, y: 200, size: 22, color: 'dim', text: '累计吃掉' },
+    { t: 'rect', x: 570, y: 214, w: 340, h: 36, name: '累计条', about: ['这条长条代表整块 1', '涂色的是已经吃掉的'] },
+    { t: 'fill', x: 570, y: 214, w: 170, h: 36, color: 'red', name: '累计条上的 1/2' },
+    { t: 'write', x: 570, y: 298, size: 28, text: '{1/2} = 0.5', about: ['到目前为止吃掉的总量'] },
+    { t: 'wait', ms: 400 },
+
+    { t: 'step', label: '第二刀：1/4' },
+    { t: 'say', text: '剩下右半边，再从中间横着切一刀。' },
+    { t: 'line', pts: [[286, 310], [474, 310]], name: '第二刀', about: ['第二刀横着切右半边', '上面那块是 1/4'] },
+    { t: 'fill', x: 290, y: 130, w: 180, h: 180, color: 'blue', name: '吃掉的 1/4', about: ['涂蓝的这块是 1/4', '是右半边的一半'] },
+    { t: 'write', x: 380, y: 235, size: 54, anchor: 'middle', text: '{1/4}', name: '1/4', about: ['这一块占整块的 1/4'] },
+    { t: 'say', text: '这次吃掉的是 1/4。' },
+    { t: 'fill', x: 740, y: 214, w: 85, h: 36, color: 'blue', name: '累计条上的 1/4' },
+    { t: 'write', x: 570, y: 344, size: 28, text: '{1/2} + {1/4} = 0.75' },
+    { t: 'wait', ms: 400 },
+
+    { t: 'step', label: '第三刀：你来画' },
+    { t: 'say', text: '右下角这一块，还要再吃一半。' },
+    { t: 'say', text: '这一刀往哪儿切？你来画。' },
+    { t: 'ask', id: 'cut3', kind: 'cut', region: [290, 310, 180, 180], bubble: [110, 508, 360],
+      text: '用笔在右下角那一块里画一条竖线，把它切成两半', hint: '从上边中间画到下边中间', guide: [[380, 310], [380, 490]], tries: 2,
+      ok: [{ t: 'stamp', x: 526, y: 326, text: '对', size: 28, color: 'green' }, { t: 'say', text: '对了！竖着切，左边那块是 1/8。' },
+        { t: 'line', pts: [[380, 306], [380, 494]], name: '第三刀', about: ['第三刀竖着切一半', '左边那块是 1/8'] }, { t: 'wipe', region: [280, 300, 200, 200] }].concat(CUT3_TAIL),
+      fail: [{ t: 'say', text: '还差一点：要竖着切，从上边画到下边。' }, { t: 'guide', pts: [[380, 310], [380, 490]] }],
+      giveup: [{ t: 'say', text: '没关系，我画给你看。' }, { t: 'wipe', region: [280, 300, 200, 200] },
+        { t: 'line', pts: [[380, 306], [380, 494]], name: '第三刀', about: ['第三刀竖着切一半', '左边那块是 1/8'] }].concat(CUT3_TAIL)
+    },
+
+    { t: 'step', label: '第四刀：1/16' },
+    { t: 'say', text: '还剩一小块，再横着切一半。' },
+    { t: 'line', pts: [[376, 400], [474, 400]], name: '第四刀', about: ['第四刀横着切一半', '上面那块是 1/16'] },
+    { t: 'fill', x: 380, y: 310, w: 90, h: 90, color: 'green', name: '吃掉的 1/16', about: ['涂绿的这块是 1/16', '是上一块剩下的一半'] },
+    { t: 'write', x: 425, y: 362, size: 24, anchor: 'middle', text: '{1/16}', name: '1/16', about: ['这一块占整块的 1/16'] },
+    { t: 'say', text: '这次吃掉的是 1/16。' },
+    { t: 'fill', x: 867.5, y: 214, w: 21.25, h: 36, color: 'green', name: '累计条上的 1/16' },
+    { t: 'write', x: 570, y: 436, size: 28, text: '… + {1/16} = 0.9375' },
+    { t: 'wait', ms: 400 },
+
+    { t: 'step', label: '小测验：还剩多少' },
+    { t: 'say', text: '现在只剩右下角一小块没吃。' },
+    { t: 'mark', kind: 'ring', x: 380, y: 400, w: 90, h: 90, color: 'red', name: '剩下的一块', about: ['红圈里是还没吃的那块', '它正好等于上次吃掉的 1/16'] },
+    { t: 'say', text: '这一块占多少？圈出你的答案。' },
+    { t: 'write', id: 'opt1', x: 610, y: 566, size: 34, anchor: 'middle', text: '{1/8}' },
+    { t: 'write', id: 'opt2', x: 730, y: 566, size: 34, anchor: 'middle', text: '{1/16}' },
+    { t: 'write', id: 'opt3', x: 850, y: 566, size: 34, anchor: 'middle', text: '{1/32}' },
+    { t: 'ask', id: 'quiz', kind: 'circle', bubble: [110, 508, 360], text: '用笔在正确的数字上画一个圈', hint: '剩下的那块，和上次吃掉的一样大', tries: 2,
+      targets: [{ region: [566, 526, 88, 62], ok: false }, { region: [686, 526, 88, 62], ok: true }, { region: [806, 526, 88, 62], ok: false }],
+      ok: [{ t: 'mark', id: 'okring', kind: 'ring', x: 686, y: 526, w: 88, h: 62, color: 'green' }, { t: 'wipe', region: [540, 500, 380, 110] }, { t: 'say', text: '答对了！剩下的正好是 1/16。' }],
+      fail: [{ t: 'say', text: '再想想：剩下的那块，和上次吃掉的一样大。' }],
+      giveup: [{ t: 'say', text: '答案是 1/16：剩下的和上次吃掉的一样大。' }, { t: 'mark', id: 'okring', kind: 'ring', x: 686, y: 526, w: 88, h: 62, color: 'green' }, { t: 'wipe', region: [540, 500, 380, 110] }]
+    },
+
+    { t: 'step', label: '规律：永远差一点' },
+    { t: 'erase', id: 'opt1' },
+    { t: 'erase', id: 'opt2' },
+    { t: 'erase', id: 'opt3' },
+    { t: 'erase', id: 'okring' },
+    { t: 'say', text: '每吃一次，剩下的那块，正好等于上一次吃掉的。' },
+    { t: 'write', x: 110, y: 560, size: 30, text: '每次剩下的那块，正好等于上一次吃掉的那块', about: ['每次剩下的那块', '正好等于上一次吃掉的'] },
+    { t: 'write', x: 110, y: 612, size: 30, color: 'red', text: '所以总和永远小于 1，却能无限接近 1' },
+    { t: 'rect', x: 92, y: 520, w: 640, h: 112, color: 'red', name: '结论', about: ['每次剩下的等于上次吃掉的', '所以总和永远小于 1'] },
+    { t: 'say', text: '所以总和永远小于 1，却能无限接近 1。' },
+    { t: 'line', pts: [[425, 396], [425, 494]], name: '第五刀', about: ['第五刀再切一半', '左边那块是 1/32'] },
+    { t: 'fill', x: 380, y: 400, w: 45, h: 90, color: 'gray', name: '吃掉的 1/32', about: ['涂灰的这块是 1/32'] },
+    { t: 'arrow', pts: [[452, 452], [512, 462]], color: 'gray', w: 2.2, head: 10 },
+    { t: 'write', x: 518, y: 470, size: 24, color: 'dim', text: '{1/32}' },
+    { t: 'fill', x: 888.75, y: 214, w: 10.6, h: 36, color: 'gray', name: '累计条上的 1/32' },
+    { t: 'write', x: 570, y: 482, size: 28, text: '… + {1/32} = 0.96875' },
+    { t: 'write', x: 910, y: 204, size: 26, color: 'red', anchor: 'end', text: '→ 1' },
+    { t: 'wait', ms: 500 },
+    { t: 'say', text: '讲完了。你可以继续问我，或者点「重来」再听一遍。' }
+  ];
+  const STEP_STARTS = [];
+  LESSON.forEach((op, i) => { if (op.t === 'step') STEP_STARTS.push(i); });
+  const STEP_COUNT = STEP_STARTS.length;
+  let tokenSeq = 1;
+  const nextToken = () => ++tokenSeq;
+
+  /* ---------- 调度：主线讲解和插话共用一支笔，插话优先 ---------- */
+  function sideIdle() { return state.sideBusy ? new Promise((r) => state.sideWaiters.push(r)) : Promise.resolve(); }
+  function notPaused() { return state.paused ? new Promise((r) => state.pauseWaiters.push(r)) : Promise.resolve(); }
+  function setPaused(v) { state.paused = v; if (!v) state.pauseWaiters.splice(0).forEach((r) => r()); syncUI(); syncOps(); }
+  async function runMain(token) {
+    state.finished = false;
+    while (token === state.token && state.mainIndex < LESSON.length) {
+      await sideIdle();
+      await notPaused();
+      if (token !== state.token) return;
+      const idx = state.mainIndex++, op = LESSON[idx];
+      const inst = state.skipTo != null && state.stepIndex < state.skipTo && op.t !== 'ask';
+      setOpState('m' + idx, 'drawing');
+      await exec(op, { id: 'm' + idx, side: false, token, instant: inst });
+      if (token !== state.token) return;
+      if (op.t !== 'ask') setOpState('m' + idx, 'done');
+    }
+    if (token === state.token && !state.finished) { state.finished = true; syncUI(); syncOps(); }
+  }
+  function pushSide(op, label) {
+    const id = 's' + (++state.sideSeq);
+    state.sideQueue.push({ id, op });
+    makeRow(id, op, label);
+    setOpState(id, 'queued');
+    pumpSide();
+  }
+  async function pumpSide() {
+    if (state.sideBusy) return;
+    state.sideBusy = true;
+    const token = state.sideToken = nextToken();
+    while (state.sideQueue.length && token === state.sideToken) {
+      const item = state.sideQueue.shift();
+      setOpState(item.id, 'drawing');
+      await exec(item.op, { id: item.id, side: true, token });
+      if (token !== state.sideToken) return;
+      setOpState(item.id, 'done');
+    }
+    if (token !== state.sideToken) return;
+    state.sideBusy = false;
+    state.sideWaiters.splice(0).forEach((r) => r());
+  }
+  // 重讲时，把这一步提问区域里你的旧笔迹一起擦掉。
+  function wipeAskRegions(from) {
+    for (let i = from; i < LESSON.length; i++) {
+      const op = LESSON[i];
+      if (op.t !== 'ask') continue;
+      (op.targets || [op]).forEach((t) => {
+        userStrokes.slice().forEach((s) => {
+          if (inside([s.bbox[0] + s.bbox[2] / 2, s.bbox[1] + s.bbox[3] / 2], t.region, 10)) { s.path.remove(); userStrokes.splice(userStrokes.indexOf(s), 1); }
+        });
+      });
+    }
+  }
+  function gotoStep(target) {
+    target = clamp(target, 0, STEP_COUNT - 1);
+    state.token = nextToken();
+    state.pauseWaiters.length = 0;
+    clearAsk();
+    wipeAskRegions(STEP_STARTS[target]);
+    for (let i = STEP_STARTS[target]; i < LESSON.length; i++) { removeRun('m' + i); setOpState('m' + i, 'queued'); }
+    state.mainIndex = STEP_STARTS[target];
+    state.stepIndex = target - 1;
+    state.skipTo = null;
+    state.finished = false;
+    setPaused(false);
+    runMain(state.token);
+  }
+  function restart() {
+    state.token = nextToken();
+    state.sideToken = nextToken();
+    state.sideQueue.length = 0;
+    state.sideBusy = false;
+    state.sideWaiters.splice(0).forEach((r) => r());
+    state.pauseWaiters.length = 0;
+    clearAsk();
+    aiLayer.textContent = '';
+    userLayer.textContent = '';
+    hintLayer.textContent = '';
+    registry.length = 0;
+    byRun.clear();
+    userStrokes.length = 0;
+    state.noteY = 96;
+    state.penPos = null;
+    state.lastAbout = null;
+    Array.from(rows.keys()).forEach((id) => { if (id[0] === 's') { rows.get(id).remove(); rows.delete(id); opState.delete(id); } });
+    LESSON.forEach((_, i) => setOpState('m' + i, 'queued'));
+    state.mainIndex = 0;
+    state.stepIndex = -1;
+    state.skipTo = null;
+    state.stepMode = false;
+    state.finished = false;
+    say('');
+    ttl.textContent = '';
+    setPaused(false);
+    runMain(state.token);
+  }
+  function nextStep() {
+    if (state.finished) return;
+    if (state.pendingAsk) answerAsk({ ok: false });
+    state.stepMode = true;
+    state.skipTo = state.stepIndex + 1;
+    setPaused(false);
+  }
+  function prevStep() { gotoStep(Math.max(0, state.stepIndex - 1)); }
+  function togglePlay() {
+    if (state.finished) { restart(); return; }
+    if (state.paused) state.stepMode = false;
+    setPaused(!state.paused);
+  }
+  function setSpeed(v) { state.speed = v; $('spd').value = String(v); }
+
+  /* ---------- 指令流面板 ---------- */
+  const AHEAD = 2;
+  const STATE_TEXT = { queued: '排队', drawing: '画中', done: '已画', waiting: '等你' };
+  const opsEl = $('ops'), rows = new Map(), opState = new Map(), mainRows = [];
+  function makeRow(id, op, label) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'row';
+    b.title = '点一下：在白板上闪一下这一行画的东西';
+    const n = document.createElement('span'), code = document.createElement('code'), st = document.createElement('span');
+    n.className = 'n';
+    st.className = 'st';
+    n.textContent = label;
+    code.textContent = JSON.stringify(op);
+    b.append(n, code, st);
+    b.addEventListener('click', () => flashRun(id));
+    li.appendChild(b);
+    opsEl.appendChild(li);
+    rows.set(id, li);
+    return li;
+  }
+  function syncOps() {
+    const lim = state.mainIndex + AHEAD;
+    mainRows.forEach((li, i) => { li.hidden = i >= lim; });
+    $('gen').hidden = !(lim < LESSON.length && !state.finished && !state.paused && !state.pendingAsk);
+  }
+  function setOpState(id, s) {
+    opState.set(id, s);
+    const li = rows.get(id);
+    if (!li) return;
+    syncOps();
+    const b = li.firstChild;
+    b.dataset.state = s;
+    b.lastChild.textContent = STATE_TEXT[s];
+    if ((s === 'drawing' || s === 'waiting') && !state.opsHover) opsEl.scrollTop = Math.max(0, li.offsetTop - opsEl.clientHeight + li.offsetHeight + 12);
+  }
+  function flashRun(id) {
+    const recs = (byRun.get(id) || []).slice();
+    recs.forEach((r) => r.nodes.forEach((n) => n.classList.add('flash')));
+    setTimeout(() => recs.forEach((r) => r.nodes.forEach((n) => n.classList.remove('flash'))), 900);
+  }
+
+  /* ---------- 你的笔：画、擦、点、圈 ---------- */
+  let drawing = null;
+  function toBoard(e) { const r = stage.getBoundingClientRect(), k = r.width / 1280; return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; }
+  function polyLen(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
+  function inside(q, b, pad) { return q[0] >= b[0] - pad && q[0] <= b[0] + b[2] + pad && q[1] >= b[1] - pad && q[1] <= b[1] + b[3] + pad; }
+  function eraseNear(p) {
+    userStrokes.slice().forEach((s) => {
+      if (s.pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 18)) { s.path.remove(); userStrokes.splice(userStrokes.indexOf(s), 1); }
+    });
+  }
+  function releaseHold() {
+    if (!state.userDrawing) return;
+    clearTimeout(state.holdTimer);
+    state.holdTimer = setTimeout(() => { state.userDrawing = false; }, 650);
+  }
+  board.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const p = toBoard(e);
+    try { board.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有可捕获的指针 */ }
+    if (state.tool === 'eraser') { drawing = { erase: true }; eraseNear(p); return; }
+    const path = el('path', { fill: 'none', stroke: col('blue'), 'stroke-width': 3.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-opacity': 0.92 }, userLayer);
+    drawing = { path, pts: [p], start: p, moved: false };
+    if (state.hold) { clearTimeout(state.holdTimer); state.userDrawing = true; }
+  });
+  board.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const p = toBoard(e);
+    if (drawing.erase) { eraseNear(p); return; }
+    const last = drawing.pts[drawing.pts.length - 1];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 2.5) return;
+    drawing.pts.push(p);
+    if (Math.hypot(p[0] - drawing.start[0], p[1] - drawing.start[1]) > 5) drawing.moved = true;
+    drawing.path.setAttribute('d', smooth(drawing.pts, false));
+  });
+  function finishStroke() {
+    if (!drawing) return;
+    const d = drawing;
+    drawing = null;
+    releaseHold();
+    if (d.erase) return;
+    if (!d.moved) { d.path.remove(); if (!state.pendingAsk) explainAt(d.start, 'click'); return; }
+    const stroke = { path: d.path, pts: d.pts, len: polyLen(d.pts), bbox: bboxOf(d.pts, 0) };
+    userStrokes.push(stroke);
+    if (state.pendingAsk) tryAnswer(stroke);
+    else circleAsk(stroke);
+  }
+  board.addEventListener('pointerup', finishStroke);
+  board.addEventListener('pointercancel', finishStroke);
+
+  /* ---------- 老师等你动手：判断你的笔迹 ---------- */
+  function tryAnswer(stroke) {
+    const ask = state.pendingAsk, op = ask.op, b = stroke.bbox;
+    const cx = b[0] + b[2] / 2, cy = b[1] + b[3] / 2;
+    const targets = op.targets || [{ region: op.region, ok: true }];
+    let hit = null;
+    targets.forEach((t, i) => { if (inside([cx, cy], t.region, 10)) hit = i; });
+    if (hit == null) return;
+    let ok = targets[hit].ok;
+    if (op.kind === 'cut') ok = ok && b[3] >= op.region[3] * 0.5 && b[2] <= b[3] * 0.7;
+    if (op.kind === 'circle' && stroke.len < 110) return;
+    if (ok) { answerAsk({ ok: true, target: hit }); return; }
+    ask.tries++;
+    if (ask.tries >= (op.tries || 2)) { answerAsk({ ok: false }); return; }
+    (op.fail || []).forEach((o) => pushSide(o, '提示'));
+  }
+  function explainAt(p, how) {
+    for (let i = registry.length - 1; i >= 0; i--) {
+      const r = registry[i];
+      if (r.sub || r.note) continue;
+      if (inside(p, r.bbox, 0)) { explain(r, how); return; }
+    }
+  }
+  function circleAsk(stroke) {
+    if (stroke.len < 120) return;
+    const need = stroke.pts.length * 0.4;
+    let best = null, bestArea = Infinity;
+    registry.forEach((r) => {
+      if (r.sub || r.note) return;
+      if (stroke.pts.filter((q) => inside(q, r.bbox, 14)).length < need) return;
+      const area = r.bbox[2] * r.bbox[3];
+      if (area <= bestArea) { bestArea = area; best = r; }
+    });
+    if (best) explain(best, 'circle');
+  }
+  function explain(rec, how) {
+    const lines = rec.about || (rec.kind === 'text' ? ['这是「' + rec.name + '」'] : null);
+    if (!lines) return;
+    const verb = how === 'circle' ? '圈' : '点';
+    pushSide({ t: 'note', tag: verb, lines }, '反应');
+    pushSide({ t: 'say', text: '你' + verb + '的是「' + rec.name + '」，说明写在右边。' }, '反应');
+    chatAdd('ai', '你' + verb + '了「' + rec.name + '」，我在白板右侧写了说明。');
+  }
+
+  /* ---------- 插话：演示里按关键词接话 ---------- */
+  const ROPE = [
+    { t: 'line', pts: [[0, 38], [252, 38]], w: 2.6 },
+    { t: 'line', pts: [[126, 30], [126, 46]], w: 2.2 },
+    { t: 'line', pts: [[189, 30], [189, 46]], w: 2.2 },
+    { t: 'line', pts: [[220.5, 30], [220.5, 46]], w: 2.2 },
+    { t: 'write', x: 126, y: 24, size: 18, anchor: 'middle', text: '1/2' },
+    { t: 'write', x: 189, y: 24, size: 18, anchor: 'middle', text: '3/4' },
+    { t: 'write', x: 226, y: 24, size: 18, anchor: 'middle', text: '7/8' },
+    { t: 'write', x: 0, y: 66, size: 18, text: '0' },
+    { t: 'write', x: 252, y: 66, size: 18, anchor: 'end', text: '1 米' }
+  ];
+  const QA = [
+    { k: ['为什么', '凭什么', '怎么会'], reply: '我在白板右侧写下了原因。', ops: [
+      { t: 'note', tag: '答', lines: ['因为每次剩下的那块', '正好等于上一次吃掉的', '所以总和永远小于 1'] },
+      { t: 'say', text: '因为每次剩下的，正好等于上一次吃掉的。' }] },
+    { k: ['例子', '举例', '别的', '换个'], reply: '我在白板右侧画了一个绳子的例子。', ops: [
+      { t: 'note', tag: '例', ops: ROPE, lines: ['一条 1 米长的绳子，', '每次剪掉剩下的一半：', '剪掉 1/2 米，剩 1/2 米', '剪掉 1/4 米，剩 1/4 米', '……永远剪不完 1 米'] },
+      { t: 'say', text: '换成绳子也一样：每次剪掉剩下的一半，永远剪不完 1 米。' }] },
+    { k: ['慢', '太快', '跟不上'], reply: '好，放慢到 0.75×。', act: () => { setSpeed(0.75); pushSide({ t: 'say', text: '好，我慢一点。' }, '追问'); } },
+    { k: ['快', '太慢'], reply: '好，加快到 1.5×。', act: () => { setSpeed(1.5); pushSide({ t: 'say', text: '好，我快一点。' }, '追问'); } },
+    { k: ['没懂', '不懂', '没明白', '再讲', '重来', '再说'], reply: '好，这一幕我重新讲一遍。', act: () => gotoStep(Math.max(0, state.stepIndex)) },
+    { k: ['这一步', '现在', '讲到哪', '在讲'], reply: '我在白板右侧写了这一步的说明。', act: () => {
+      const a = state.lastAbout;
+      if (!a) { chatAdd('ai', '现在还在开头，马上开始画。'); return; }
+      pushSide({ t: 'note', tag: '注', lines: a.lines }, '追问');
+      pushSide({ t: 'say', text: a.name + '：' + a.lines[0] + '。' }, '追问');
+    } }
+  ];
+  const chatLog = $('chatLog');
+  chatLog.addEventListener('scroll', () => chatLog.classList.toggle('scrolled', chatLog.scrollTop > 2));
+  function chatAdd(who, text) {
+    const d = document.createElement('div');
+    d.className = 'msg ' + who;
+    d.textContent = text;
+    chatLog.appendChild(d);
+    chatLog.scrollTop = chatLog.scrollHeight;
+    chatLog.classList.toggle('scrolled', chatLog.scrollTop > 2);
+  }
+  function askQuestion(q) {
+    q = (q || '').trim();
+    if (!q) return;
+    chatAdd('me', q);
+    const hit = QA.find((x) => x.k.some((k) => q.includes(k)));
+    if (!hit) { chatAdd('ai', '演示脚本里没有这条回答。真实运行时，模型会在这里现场生成新的指令行，写在白板右侧，再接着讲。'); return; }
+    chatAdd('ai', hit.reply);
+    if (hit.act) hit.act();
+    else (hit.ops || []).forEach((o) => pushSide(o, '追问'));
+  }
+
+  /* ---------- 控件 ---------- */
+  function syncUI() {
+    const idle = state.paused || state.finished;
+    $('playText').textContent = idle ? '播放' : '暂停';
+    $('playIcon').setAttribute('d', idle ? 'M4.5 2.8v10.4l8.2-5.2z' : 'M5 2.8v10.4M11 2.8v10.4');
+    $('bPlay').setAttribute('aria-label', idle ? '播放' : '暂停');
+    $('bNext').disabled = state.finished;
+    $('bPrev').disabled = state.stepIndex <= 0;
+    $('bReplay').disabled = state.stepIndex < 0;
+    const k = clamp(state.stepIndex, 0, STEP_COUNT - 1);
+    $('stMain').textContent = state.stepIndex < 0 ? '准备中…' : '第 ' + (k + 1) + '/' + STEP_COUNT + ' 步 · ' + LESSON[STEP_STARTS[k]].label;
+  }
+  function setTool(t) {
+    state.tool = t;
+    board.dataset.tool = t;
+    $('bPen').setAttribute('aria-pressed', t === 'pen' ? 'true' : 'false');
+    $('bEraser').setAttribute('aria-pressed', t === 'eraser' ? 'true' : 'false');
+  }
+  // 深色 / 浅色：按钮文字写的是「下一步会变成什么」
+  const MOON = 'M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7z';
+  const SUN = 'M8 4.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM8 1.4v1.5M8 13.1v1.5M1.4 8h1.5M13.1 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1';
+  function setTheme(t, keep) {
+    document.documentElement.dataset.theme = t;
+    const dark = t === 'dark';
+    $('themeText').textContent = dark ? '浅色' : '暗色';
+    $('themeIcon').innerHTML = '<path d="' + (dark ? SUN : MOON) + '"/>';
+    $('bTheme').setAttribute('aria-label', dark ? '切换到浅色' : '切换到暗色');
+    if (!keep) { try { localStorage.setItem('ai-tutor-theme', t); } catch (err) { /* 本地文件可能不允许存储 */ } }
+  }
+  $('bTheme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  $('bPen').addEventListener('click', () => setTool('pen'));
+  $('bEraser').addEventListener('click', () => setTool('eraser'));
+  $('bClear').addEventListener('click', () => {
+    userStrokes.forEach((s) => s.path.remove());
+    userStrokes.length = 0;
+  });
+  $('bHold').addEventListener('click', () => {
+    state.hold = !state.hold;
+    $('bHold').setAttribute('aria-pressed', state.hold ? 'true' : 'false');
+    if (!state.hold) state.userDrawing = false;
+  });
+  $('bPrev').addEventListener('click', prevStep);
+  $('bPlay').addEventListener('click', togglePlay);
+  $('bNext').addEventListener('click', nextStep);
+  $('bReplay').addEventListener('click', () => gotoStep(Math.max(0, state.stepIndex)));
+  $('bRestart').addEventListener('click', restart);
+  $('spd').addEventListener('change', (e) => { state.speed = +e.target.value; });
+  $('askHint').addEventListener('click', () => {
+    const a = state.pendingAsk;
+    if (!a) return;
+    if (a.op.guide) pushSide({ t: 'guide', pts: a.op.guide }, '提示');
+    pushSide({ t: 'say', text: '提示：' + (a.op.hint || '再试一次。') }, '提示');
+  });
+  $('askSkip').addEventListener('click', () => answerAsk({ ok: false }));
+  $('askForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('askInput');
+    askQuestion(input.value);
+    input.value = '';
+  });
+  $('chips').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-q]');
+    if (b) askQuestion(b.dataset.q);
+  });
+  opsEl.addEventListener('pointerenter', () => { state.opsHover = true; });
+  opsEl.addEventListener('pointerleave', () => { state.opsHover = false; });
+  addEventListener('keydown', (e) => {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
+    if (tag === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.code === 'ArrowRight') nextStep();
+    else if (e.code === 'ArrowLeft') prevStep();
+    else if (e.code === 'Home') restart();
+    else if (e.key === 'p' || e.key === 'P') setTool('pen');
+    else if (e.key === 'e' || e.key === 'E') setTool('eraser');
+  });
+
+  /* ---------- 启动 ---------- */
+  function fitTo() {
+    const s = Math.min(innerWidth / 1640, innerHeight / 794) * 0.985;
+    $('fit').style.transform = 'translate(-50%,-50%) scale(' + s.toFixed(4) + ')';
+  }
+  addEventListener('resize', fitTo);
+  fitTo();
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', true);
+  LESSON.forEach((op, i) => { mainRows.push(makeRow('m' + i, op, String(i + 1))); opState.set('m' + i, 'queued'); });
+  syncUI();
+  syncOps();
+  requestAnimationFrame(frame);
+  runMain(state.token);
+  window.__tutor = { state, LESSON, STEP_STARTS, registry, userStrokes, byRun, askQuestion, gotoStep, restart, nextStep, prevStep, togglePlay, answerAsk, toBoard, setTheme };
+})();
+</script>
+</body>

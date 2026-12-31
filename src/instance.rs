@@ -11,7 +11,18 @@ use windows_sys::Win32::{
     System::Threading::{CreateEventW, SetEvent, WaitForSingleObject},
 };
 
-const REQUESTS: &[&str] = &["--cast", ""];
+const REQUESTS: &[&str] = &["--cast", "--logic-canvas", "--voice-studio", ""];
+
+// 只有调试构建允许换一个实例名，用来和正在运行的正式窗口并排验证界面。
+#[cfg(all(debug_assertions, feature = "dev-tools"))]
+fn namespace() -> String {
+    std::env::var("QINGYE_INSTANCE").unwrap_or_default()
+}
+
+#[cfg(not(all(debug_assertions, feature = "dev-tools")))]
+fn namespace() -> String {
+    String::new()
+}
 
 pub struct Instance(Vec<OwnedHandle>);
 
@@ -21,7 +32,7 @@ impl Instance {
         let mut running = false;
         // 最后一个事件是实例标记。先建立所有入口，保证主窗口还在初始化时也能收到第二次启动请求。
         for command in REQUESTS {
-            let name: Vec<u16> = format!("Local\\QingyeBoard.Desktop{command}")
+            let name: Vec<u16> = format!("Local\\QingyeBoard.Desktop{command}{}", namespace())
                 .encode_utf16()
                 .chain([0])
                 .collect();
@@ -95,6 +106,8 @@ fn argument() -> String {
 fn open(command: &str, app: &mut GxboardApp, cx: &mut gpui::Context<GxboardApp>) {
     match command {
         "--cast" => app.open_cast(cx),
+        "--logic-canvas" => app.open_logic_canvas(cx),
+        "--voice-studio" => app.open_voice_studio(cx),
         _ => {}
     }
 }

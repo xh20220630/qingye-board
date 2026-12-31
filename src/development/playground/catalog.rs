@@ -193,7 +193,7 @@ impl Playground {
                     .gap_3()
                     .flex_wrap()
                     .child(
-                        ui::action_button("save-demo", "save", "保存用例", true)
+                        ui::action_button("add-server-demo", "plus", "新建服务器连接", true)
                             .on_click(|_, w, cx| show_dialog(w, cx)),
                     )
                     .child(
@@ -237,6 +237,17 @@ impl Playground {
                     ),
             ))
             .child(group(
+                "加载反馈",
+                stack()
+                    .gap(px(14.))
+                    .child(ui::Loading::panel("正在获取推荐视频", &ui::art::PLAYER))
+                    .child(ui::Loading::banner(
+                        "正在搜索视频 · 2 / 4",
+                        &ui::art::FLIGHT,
+                    ))
+                    .child(ui::Loading::inline("正在加载更多视频")),
+            ))
+            .child(group(
                 "浮层反馈",
                 line()
                     .gap_3()
@@ -269,14 +280,14 @@ impl Playground {
                 tabs(
                     "example-underline",
                     0,
-                    &["抓包调试", "API 请求", "接口压测", "测试用例"],
+                    &["终端", "远程文件", "系统监控", "Docker"],
                 ),
             ))
             .child(group(
                 "分段选择",
                 div().w(px(266.)).child(
                     // 与工作区一样使用整行等宽的切换目标。
-                    ui::segments("example-segment", self.tab[1], ["接口集合", "请求历史"])
+                    ui::segments("example-segment", self.tab[1], ["最近使用", "我的收藏"])
                         .on_click(cx.listener(|this, i: &usize, _, cx| {
                             this.tab[1] = *i;
                             cx.notify()
@@ -291,9 +302,13 @@ impl Playground {
                     .pt(px(6.))
                     .px(px(8.))
                     .child(
-                        tabs("example-folders", 2, &["用户详情", "订单列表", "服务状态"])
-                            .folder()
-                            .gap_0(),
+                        tabs(
+                            "example-folders",
+                            2,
+                            &["青野工作室", "预发布环境", "备份节点"],
+                        )
+                        .folder()
+                        .gap_0(),
                     ),
             ))
     }
@@ -391,10 +406,6 @@ impl Playground {
                     .child(label)
             }),
         );
-        let methods = line().flex_wrap().gap(px(10.)).children(
-            ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
-                .map(ui::request::method_badge),
-        );
         let type_scale = stack()
             .gap(px(9.))
             // 字体名取自当前主题，便于在不同电脑上核对实际选中的界面字体。
@@ -408,7 +419,7 @@ impl Playground {
                 div()
                     .text_size(px(30.))
                     .font_weight(WEIGHT_BOLD)
-                    .child("下午好，青也"),
+                    .child("下午好，青野"),
             )
             .child(
                 div()
@@ -419,14 +430,14 @@ impl Playground {
             .child(
                 div()
                     .text_size(px(typography().body))
-                    .child("最近使用的连接、请求与笔记"),
+                    .child("最近使用的连接、应用与笔记"),
             )
             .child(
                 div()
                     .font_family(MONO)
                     .text_size(px(typography().mono))
                     .text_color(fg_secondary())
-                    .child("GET  /users?id=42"),
+                    .child("ssh studio.local"),
             );
         let sizes = spacing();
         let metrics = line()
@@ -460,10 +471,7 @@ impl Playground {
                     .child("主题与排版"),
             )
             .child(group("强调色", palette))
-            .child(group(
-                "状态与请求方法",
-                stack().gap(px(15.)).child(states).child(methods),
-            ))
+            .child(group("状态与图标", states))
             .child(group("界面颜色", colors))
             .child(group("文字层级", type_scale))
             .child(group("尺寸与间距", metrics))

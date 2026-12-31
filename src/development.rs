@@ -18,8 +18,8 @@ pub fn preview_root(window: &mut Window, cx: &mut App) -> Entity<Root> {
 
 pub fn last_page() -> Option<usize> {
     // 索引与 studio::page_index 对应，损坏或不认识的值回到工作台。
-    let raw = fs::read_to_string(PersistentState::store_dir().join("dev-page")).ok()?;
-    raw.trim().parse().ok().filter(|&page| page <= 7)
+    let raw = fs::read_to_string(PersistentState::store_dir().join("dev-desktop-page")).ok()?;
+    raw.trim().parse().ok().filter(|&page| page <= 11)
 }
 
 pub fn remember_page(page: usize) {
@@ -28,8 +28,8 @@ pub fn remember_page(page: usize) {
     static LAST: AtomicUsize = AtomicUsize::new(usize::MAX);
     if LAST.swap(page, Ordering::Relaxed) != page {
         let dir = PersistentState::store_dir();
-        if let Err(error) =
-            fs::create_dir_all(&dir).and_then(|_| fs::write(dir.join("dev-page"), page.to_string()))
+        if let Err(error) = fs::create_dir_all(&dir)
+            .and_then(|_| fs::write(dir.join("dev-desktop-page"), page.to_string()))
         {
             eprintln!("[dev] 页面位置未保存：{error}");
         }

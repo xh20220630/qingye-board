@@ -3,6 +3,7 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/studio/glyph.svg");
+    println!("cargo:rerun-if-changed=assets/studio/glyph-activity.svg");
     // dx 会给热补丁程序自动链接一套 Windows 图标，再嵌入同编号资源会导致
     // rust-lld 拒绝链接。普通开发窗口和发行版仍使用 GXboard 自己的图标。
     println!("cargo:rerun-if-env-changed=GXBOARD_DX_WRAPPER");
@@ -17,12 +18,16 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    embed_icon("gxboard-studio", include_bytes!("assets/studio/glyph.svg"));
+    embed_icon(
+        "qingye-activity",
+        include_bytes!("assets/studio/glyph-activity.svg"),
+    );
+}
+
+fn embed_icon(binary: &str, source: &[u8]) {
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let tree = usvg::Tree::from_data(
-        include_bytes!("assets/studio/glyph.svg"),
-        &usvg::Options::default(),
-    )
-    .unwrap();
+    let tree = usvg::Tree::from_data(source, &usvg::Options::default()).unwrap();
     let sizes = [16_u32, 24, 32, 48, 64, 128, 256];
     let mut ico = vec![0, 0, 1, 0, sizes.len() as u8, 0];
     let mut pixels = Vec::new();
@@ -41,9 +46,9 @@ fn main() {
         pixels.extend(png);
     }
     ico.extend(pixels);
-    let icon = output.join("gxboard.ico");
+    let icon = output.join(format!("{binary}.ico"));
     fs::write(&icon, ico).unwrap();
-    let rc = output.join("gxboard.rc");
+    let rc = output.join(format!("{binary}.rc"));
     fs::write(
         &rc,
         format!(
@@ -52,7 +57,7 @@ fn main() {
         ),
     )
     .unwrap();
-    embed_resource::compile(&rc, embed_resource::NONE)
+    embed_resource::compile_for(&rc, [binary], embed_resource::NONE)
         .manifest_optional()
         .unwrap();
 }

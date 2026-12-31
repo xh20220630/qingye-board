@@ -13,13 +13,15 @@ impl GxboardApp {
                 return;
             };
             let result = cx
-                .background_spawn(async move {
-                    fs::write(&path, bytes)
-                        .map(|_| format!("已导出到 {}", path.display()))
-                        .unwrap_or_else(|e| e.to_string())
-                })
+                .background_spawn(async move { fs::write(&path, bytes).map(|_| path) })
                 .await;
-            let _ = this.update(cx, |app, cx| app.set_toast(result, cx));
+            let _ = this.update(cx, |app, cx| {
+                let message = match result {
+                    Ok(path) => format!("已导出到 {}", path.display()),
+                    Err(e) => e.to_string(),
+                };
+                app.set_toast(message, cx);
+            });
         })
         .detach();
     }

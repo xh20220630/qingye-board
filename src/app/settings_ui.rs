@@ -7,8 +7,8 @@ use gpui_component::dialog::{Dialog, DialogFooter};
 use gpui_component::{Disableable, ElementExt};
 
 mod providers;
-pub(super) use providers::init_providers;
-const SECTIONS: [(&str, &str, &str); 6] = [
+pub(super) use providers::{ProviderDirectory, init_providers};
+const SECTIONS: [(&str, &str, &str); 7] = [
     (
         "外观",
         "palette",
@@ -19,11 +19,7 @@ const SECTIONS: [(&str, &str, &str); 6] = [
         "monitor",
         "系统托盘 关闭时最小化 开机自启动 新手引导",
     ),
-    (
-        "数据库",
-        "database",
-        "表注释 显示字段类型 SQL 确认 查询 新增 修改 删除 Redis 自动执行",
-    ),
+    ("快捷访问", "star", "快捷键 常用应用 桌面 自定义"),
     (
         "AI 助手",
         "sparkles",
@@ -31,6 +27,7 @@ const SECTIONS: [(&str, &str, &str); 6] = [
     ),
     ("更新管理", "cloud-download", "软件版本 检查更新"),
     ("关于我们", "info", "qingye_board 版本"),
+    ("多账号管理", "users", "抖音 绑定 扫码 登录 账号 douyin"),
 ];
 
 const OPTIONS: &[(usize, &str, &str, &str)] = &[
@@ -41,19 +38,13 @@ const OPTIONS: &[(usize, &str, &str, &str)] = &[
     (1, "tray", "启用系统托盘", "后台运行"),
     (1, "close-tray", "关闭时最小化到托盘", "隐藏窗口"),
     (1, "startup", "开机自启动", "登录系统启动"),
-    (1, "guide", "新手引导", "示例 SQL 练习场"),
-    (2, "comments", "显示表注释", "按注释搜索"),
-    (2, "column-types", "显示字段类型", "查询结果 列名"),
-    (2, "confirm-query", "查询前确认", "AI SQL SELECT SHOW DESC"),
-    (2, "confirm-insert", "新增前确认", "AI SQL INSERT"),
-    (2, "confirm-update", "修改前确认", "AI SQL UPDATE"),
-    (2, "confirm-delete", "删除前确认", "AI SQL DELETE"),
-    (2, "auto-redis", "Redis 只读命令", "自动执行 GET TTL"),
+    (1, "guide", "新手引导", "桌面 窗口"),
+    (2, "quick-access", "自定义快捷访问", "固定 常用应用"),
     (
         3,
         "provider",
         "服务商",
-        "OpenAI DeepSeek 深度求索 Ollama 自定义 供应商 Claude Codex ACP OpenCode Gemini CLI",
+        "OpenAI DeepSeek 深度求索 Ollama 自定义 供应商 Claude Codex ACP OpenCode Gemini CLI Models.dev",
     ),
     (3, "API Base URL", "API Base URL", "接口 服务地址"),
     (3, "模型", "模型", "模型名称"),
@@ -66,6 +57,7 @@ const OPTIONS: &[(usize, &str, &str, &str)] = &[
     ),
     (4, "update", "检查更新", "软件版本 发布"),
     (5, "about", "关于 qingye_board", "版本 技术方向"),
+    (6, "douyin", "抖音账号", "娱乐 绑定 扫码 登录 douyin"),
 ];
 
 fn caption(text: &'static str) -> Div {
@@ -139,7 +131,8 @@ impl GxboardApp {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .children(SECTIONS.iter().enumerate().map(|(i, &(label, icon, _))| {
+                    .children([0, 1, 6, 2, 3, 4, 5].into_iter().map(|i| {
+                        let (label, icon, _) = SECTIONS[i];
                         let active = section == i && needle.is_empty();
                         let fg = if active { accent_ink() } else { fg_secondary() };
                         ws::item(format!("settings-nav-{i}"), active)
@@ -193,9 +186,12 @@ impl GxboardApp {
             let page = match section {
                 0 => self.render_settings_appearance(cx),
                 1 => self.render_settings_general(cx),
-                2 => self.render_settings_database(cx),
-                3 => self.render_settings_ai(cx),
+                2 => self.render_settings_shortcuts(cx),
+                3 => self.render_settings_ai(window, cx),
                 4 => self.render_settings_update(cx),
+                6 => self
+                    .setting_anchor("douyin", self.douyin_accounts(cx))
+                    .into_any_element(),
                 _ => self.render_settings_about(),
             };
             // 只在切换栏目时入场，修改开关或输入地址不会重启动画。
@@ -253,7 +249,7 @@ impl GxboardApp {
                             a.settings_open_section(i, cx);
                             if i == 3 && matches!(id, "模型" | "API Base URL" | "API Key（选填）")
                             {
-                                a.features.settings.acp_tab = false;
+                                a.open_api_tab(cx);
                             }
                             a.features.settings.locate = id;
                             a.features.settings.scroll_pending.set(true);
@@ -649,11 +645,7 @@ impl GxboardApp {
                             crate::tray::set_launch_at_startup(settings.launch_at_startup)
                         }
                         if matches!(id, "tray" | "close-tray") {
-                            crate::tray::configure(
-                                settings.tray_enabled,
-                                settings.close_to_tray,
-                                settings.minimize_to_tray,
-                            );
+                            crate::tray::configure(settings.tray_enabled, settings.close_to_tray);
                         }
                         app.persist();
                         cx.notify()
@@ -675,7 +667,7 @@ impl GxboardApp {
                     .child(self.setting_toggle(
                         "tray",
                         "启用系统托盘",
-                        "在任务栏显示图标，可从托盘恢复窗口。",
+                        "在通知区域显示图标，单击可恢复窗口。",
                         |s| &mut s.tray_enabled,
                         cx,
                     ))
@@ -683,7 +675,7 @@ impl GxboardApp {
                     .child(self.setting_toggle(
                         "close-tray",
                         "关闭时最小化到托盘",
-                        "关闭窗口后继续在后台运行。",
+                        "启用托盘后，点关闭会隐藏窗口并继续运行。最小化仍保留任务栏图标。",
                         |s| &mut s.close_to_tray,
                         cx,
                     ))
@@ -717,7 +709,7 @@ impl GxboardApp {
                         cx,
                         |app, cx| {
                             app.go(Route::Home, cx);
-                            app.features.home.panel = false;
+                            app.dismiss_assistant();
                             app.features.settings.guide = Some(0)
                         },
                     )),
@@ -736,23 +728,23 @@ impl GxboardApp {
     pub(in crate::app) fn guide(&self, dialog: Dialog, i: usize, cx: &mut Context<Self>) -> Dialog {
         let (title, hint, action) = [
             (
-                "连接到你的数据",
-                "工作台上方的「新建」可以创建数据库或服务器连接。准备好主机、端口和登录方式，建议先测试再保存。",
-                "新建连接",
+                "从桌面打开应用",
+                "单击图标即可打开应用。点窗口左上角的黄色按钮收起，点 Dock 里的图标继续使用。",
+                "打开笔记",
             ),
             (
-                "运行第一条查询",
-                "点击高亮的「SQL 练习场」打开本地示例库。按 F5 运行，再切换到图表核对服务延迟，无需服务器。",
-                "打开练习场",
+                "定制快捷访问",
+                "在顶部星标菜单里固定常用工具。按 Ctrl+K 也能直接看到它们。",
+                "选择工具",
             ),
             (
                 "快速查找",
-                "点击顶部的放大镜或按 Ctrl+K 可以查找命令、连接、文档及草稿。试试输入“SQL”。",
+                "点击顶部的放大镜或按 Ctrl+K 可以查找命令、连接、文档及草稿。试试输入“画布”。",
                 "打开搜索",
             ),
             (
                 "从当前页面提问",
-                "点击顶部的星光图标打开 AI 助手，查看当前上下文。用 @ 引用资源，用 / 打开命令。",
+                "按 Ctrl+J 唤起青野 AI，试试“打开逻辑画布”。用 @ 引用资源，用 / 查找命令。",
                 "打开助手",
             ),
         ][i.min(3)];
@@ -784,8 +776,8 @@ impl GxboardApp {
                         self.dialog_action("guide-act", action, false, cx, move |a, cx| {
                             a.features.settings.guide = None;
                             match i {
-                                0 => a.db_new_draft(cx),
-                                1 => a.sql_lab(cx),
+                                0 => a.open_notebook_window(cx),
+                                1 => a.edit_links(cx),
                                 2 => a.open_palette(cx),
                                 _ => a.toggle_assistant(cx),
                             }
@@ -804,87 +796,39 @@ impl GxboardApp {
             )
     }
 
-    fn render_settings_database(&self, cx: &mut Context<Self>) -> AnyElement {
-        // 将数据库权限说明与开关分开排版，窄窗口中保留完整的确认条件。
-        let confirm_note =
-            "查询与写入设置适用于 AI 生成的 SQL 草稿。结构变更、多条语句和无法识别的操作仍需确认。";
-        let redis_note = "允许助手读取 GET、TTL 等命令结果。当前版本仅提供手动读取。";
-        let panel = || ws::panel().flex_none();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .child(caption("表与查询结果"))
-            .child(
-                panel()
-                    .child(self.setting_toggle(
-                        "comments",
-                        "显示表注释",
-                        "在左侧表名旁显示注释，支持按注释搜索。",
-                        |s| &mut s.show_table_comments,
-                        cx,
-                    ))
-                    .child(rule())
-                    .child(self.setting_toggle(
-                        "column-types",
-                        "显示字段类型",
-                        "在结果表头显示字段类型。",
-                        |s| &mut s.show_field_types,
-                        cx,
-                    )),
-            )
-            .child(
-                div()
-                    .mt(px(8.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(caption("AI SQL 二次确认"))
-                    .child(muted("开启后，执行前弹窗确认")),
-            )
-            .child(
-                panel()
-                    .child(self.setting_toggle(
-                        "confirm-query",
-                        "查询",
-                        "SELECT、SHOW、DESC 等只读语句",
-                        |s| &mut s.ai_confirm_query,
-                        cx,
-                    ))
-                    .child(rule())
-                    .child(self.setting_toggle(
-                        "confirm-insert",
-                        "新增",
-                        "INSERT INTO 插入新记录",
-                        |s| &mut s.ai_confirm_insert,
-                        cx,
-                    ))
-                    .child(rule())
-                    .child(self.setting_toggle(
-                        "confirm-update",
-                        "修改",
-                        "UPDATE 更新已有记录",
-                        |s| &mut s.ai_confirm_update,
-                        cx,
-                    ))
-                    .child(rule())
-                    .child(self.setting_toggle(
-                        "confirm-delete",
-                        "删除",
-                        "DELETE FROM 删除记录",
-                        |s| &mut s.ai_confirm_delete,
-                        cx,
-                    )),
-            )
-            .child(muted(confirm_note))
-            .child(caption("Redis 自动执行").mt(px(8.)))
-            .child(panel().child(self.setting_toggle(
-                "auto-redis",
-                "Redis 只读命令",
-                redis_note,
-                |s| &mut s.ai_auto_redis,
+    fn render_settings_shortcuts(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut panel = ws::panel()
+            .p(px(18.))
+            .gap(px(12.))
+            .child(self.setting_anchor("quick-access", caption("快捷访问")))
+            .child(muted("常用工具会按选择顺序显示在星标菜单和命令面板顶部。"))
+            .child(div().child(self.icon_action(
+                "choose-tools",
+                "star",
+                "自定义快捷访问",
+                false,
                 cx,
+                Self::edit_links,
             )))
+            .child(rule())
+            .child(caption("桌面快捷键"));
+        for (label, shortcut) in [
+            ("搜索应用和资源", "Ctrl + K"),
+            ("显示桌面", "Ctrl + 1"),
+            ("收起当前窗口", "Ctrl + M"),
+            ("查找最近使用和收藏", "桌面上按 Ctrl + F"),
+            ("打开设置", "Ctrl + ,"),
+        ] {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(label)
+                    .child(muted(shortcut)),
+            );
+        }
+        panel
+            .child(muted("在笔记中，Ctrl + 1 至 3 用于切换笔记页面。"))
             .into_any_element()
     }
 
@@ -1015,9 +959,7 @@ impl GxboardApp {
             )
             .child(rule())
             .child(caption("本地工作区"))
-            .child(muted(
-                "Rust · GPUI Kit · 本地开发环境、数据库、运维与接口测试",
-            ))
+            .child(muted("Rust · GPUI Kit · 创作、娱乐与开发工具"))
             .child(muted(
                 crate::store::PersistentState::store_path()
                     .display()
@@ -1040,6 +982,11 @@ impl GxboardApp {
     }
 
     pub(super) fn settings_open_section(&mut self, section: usize, cx: &mut Context<Self>) {
+        if section == 6 {
+            self.load_douyin();
+        } else {
+            self.cancel_pairing();
+        }
         self.features.settings.locate = "";
         self.features.settings.scroll.set_offset(Default::default());
         self.features.forms.settings_search.clear();
@@ -1049,6 +996,8 @@ impl GxboardApp {
             self.features.settings.message.clear();
             if self.features.settings.acp_tab {
                 self.scan_agents(cx);
+            } else {
+                self.open_api_tab(cx);
             }
         }
         cx.notify()

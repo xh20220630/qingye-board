@@ -1,4 +1,5 @@
 //! 远端 Shell。每台主机一组 PTY，后台只负责解析输出，绘制与输入绑定当前组。
+mod exports;
 use super::*;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use std::{
@@ -27,6 +28,7 @@ pub(super) struct Sessions {
     zoom: i8,
     light: bool,
     searching: bool,
+    exports_open: bool,
     composing: String,
     last_search: String,
     match_index: usize,
@@ -37,6 +39,9 @@ impl Sessions {
         self.peer.filter(|_| self.right).unwrap_or(self.index)
     }
     fn select(&mut self, i: usize) {
+        if self.active() != i {
+            self.hide_exports();
+        }
         self.pending_paste = None;
         self.right = self.peer == Some(i);
         if !self.right {
@@ -139,12 +144,13 @@ impl vt100::Callbacks for TerminalReplies {
 
 struct Session {
     name: String,
-
+    initial_directory: Option<String>,
     origin: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
     selection: Selection,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     parser: Arc<Mutex<vt100::Parser<TerminalReplies>>>,
+    exports: Arc<Mutex<exports::Sample>>,
     write: mpsc::SyncSender<Vec<u8>>,
     dirty: Arc<AtomicBool>,
     done: bool,
@@ -256,6 +262,8 @@ impl Session {
             TerminalReplies(write.clone()),
         )));
         let dirty = Arc::new(AtomicBool::new(true));
+        let exports = Arc::new(Mutex::new(exports::Sample::default()));
+        let sampling = exports.clone();
         let output = parser.clone();
         let pending = dirty.clone();
         thread::spawn(move || {
@@ -263,6 +271,9 @@ impl Session {
             while let Ok(n) = reader.read(&mut buf) {
                 if n == 0 {
                     break;
+                }
+                if let Ok(mut sample) = sampling.lock() {
+                    sample.observe(&buf[..n]);
                 }
                 if let Ok(mut parser) = output.lock() {
                     parser.process(&buf[..n]);
@@ -285,12 +296,13 @@ impl Session {
         });
         Ok(Self {
             name,
-
+            initial_directory: None,
             origin: Default::default(),
             selection: Selection::default(),
             master: pair.master,
             child,
             parser,
+            exports,
             write,
             dirty,
             done: false,
@@ -299,9 +311,13 @@ impl Session {
     fn tick(&mut self) -> bool {
         if !self.done && matches!(self.child.try_wait(), Ok(Some(_))) {
             self.done = true;
+            if let Ok(mut sample) = self.exports.lock() {
+                sample.cancel();
+            }
             return true;
         }
-        self.dirty.swap(false, Ordering::Acquire)
+        let expired = self.exports.lock().is_ok_and(|mut sample| sample.expire());
+        self.dirty.swap(false, Ordering::Acquire) || expired
     }
     fn scroll(&self, delta: i32) {
         if let Ok(mut lock) = self.parser.lock() {
@@ -582,6 +598,7 @@ impl GxboardApp {
     pub(super) fn switch_shells(&mut self, next: &str) {
         let studio = &mut self.features.studio;
         studio.terminal.pending_paste = None;
+        studio.terminal.hide_exports();
         let previous = std::mem::take(&mut studio.terminal);
         if let Some(id) = self.features.ops.selected_ssh.as_ref()
             && !previous.items.is_empty()
@@ -591,6 +608,11 @@ impl GxboardApp {
         studio.terminal = studio.parked.remove(next).unwrap_or_default();
         studio.terminal.searching = false;
         self.features.forms.terminal_search.clear();
+        self.features.forms.terminal_exports_search.clear();
+    }
+
+    pub(super) fn has_terminal_tab(&self) -> bool {
+        !self.features.studio.terminal.items.is_empty()
     }
 
     pub(super) fn terminal_visible(&self) -> bool {
@@ -615,26 +637,55 @@ impl GxboardApp {
     }
 
     fn new_shell(&mut self, cx: &mut Context<Self>) {
+        if self.terminal_visible() {
+            if let Err(error) = self.start_shell(None, cx) {
+                self.features.studio.terminal.failure = error;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn open_folder_shell(&mut self, host: &str, path: &str, cx: &mut Context<Self>) {
+        let ops = &self.features.ops;
+        if self.route != Route::Ops
+            || ops.tab != 0
+            || ops.selected_ssh.as_deref() != Some(host)
+            || !ops.detail.files
+            || !ops.detail.sessions.iter().any(|id| id == host)
+        {
+            self.set_toast("主机已切换或断开，请重新选择目录", cx);
+            return;
+        }
+        match self.start_shell(Some(path), cx) {
+            Ok(()) => self.select_ops_app(ops_ui::SHELL, cx),
+            Err(error) => self.set_toast(error, cx),
+        }
+    }
+
+    fn start_shell(
+        &mut self,
+        directory: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.features.studio.terminal.items.len() >= 8 {
+            return Err("已打开 8 个终端，请先关闭一个会话".into());
+        }
         let Some(profile) = self
             .state
             .ssh_profiles
             .iter()
             .find(|p| Some(&p.id) == self.features.ops.selected_ssh.as_ref())
         else {
-            return;
+            return Err("请重新选择服务器".into());
         };
-        if !self.terminal_visible()
+        if !self.features.ops.detail.sessions.contains(&profile.id)
             || !(profile.is_local_config() || matches!(profile.kind.as_str(), "" | "ssh"))
         {
-            return;
+            return Err("请先连接 SSH 主机".into());
         }
-        let command = match crate::remote::console(profile, false) {
-            Ok(cmd) => cmd,
-            Err(e) => {
-                self.features.studio.terminal.failure = e;
-                cx.notify();
-                return;
-            }
+        let command = match directory {
+            Some(path) => crate::remote::folder_console(profile, path)?,
+            None => crate::remote::console(profile, false)?,
         };
         // 原样转交 OpenSSH 的参数和 askpass 环境，不经过本地 shell 二次解释。
         let mut cmd = CommandBuilder::new(command.get_program());
@@ -644,9 +695,7 @@ impl GxboardApp {
                 cmd.env(k, v);
             }
         }
-        self.features.studio.refocus = true;
         let sessions = &mut self.features.studio.terminal;
-        sessions.merge();
         let name = format!(
             "Shell {}",
             (1..)
@@ -656,25 +705,19 @@ impl GxboardApp {
                     .any(|s| s.name == format!("Shell {n}")))
                 .unwrap()
         );
+        let mut session = Session::open(name, cmd)?;
+        session.initial_directory = directory.map(str::to_owned);
+        sessions.merge();
         sessions.closing = false;
-        if sessions.items.len() >= 8 {
-            self.set_toast("最多同时打开 8 个终端", cx);
-            return;
-        }
-        match Session::open(name, cmd) {
-            Ok(s) => {
-                sessions.failure.clear();
-                sessions.select(sessions.items.len());
-                sessions.items.push(s)
-            }
-            Err(e) => {
-                sessions.failure = e;
-                cx.notify();
-                return;
-            }
-        }
+        sessions.pending_paste = None;
+        sessions.searching = false;
+        sessions.failure.clear();
+        sessions.select(sessions.items.len());
+        sessions.items.push(session);
+        self.features.studio.refocus = true;
         self.watch_shells(cx);
-        cx.notify()
+        cx.notify();
+        Ok(())
     }
 
     fn watch_shells(&mut self, cx: &mut Context<Self>) {
@@ -713,6 +756,7 @@ impl GxboardApp {
     }
     pub(super) fn toggle_split(&mut self, cx: &mut Context<Self>) {
         let t = &mut self.features.studio.terminal;
+        t.hide_exports();
         if t.peer.is_some() {
             t.merge();
         } else if !t.items.is_empty() {
@@ -735,6 +779,7 @@ impl GxboardApp {
         if i >= t.items.len() {
             return;
         }
+        t.hide_exports();
         if (!t.closing || i != t.active()) && !t.items[i].done {
             t.select(i);
             t.closing = true;
@@ -765,6 +810,7 @@ impl GxboardApp {
     }
     fn find_bar(&mut self, cx: &mut Context<Self>) {
         let t = &mut self.features.studio.terminal;
+        t.hide_exports();
         t.searching = !t.searching;
         t.closing = false;
         if t.searching {
@@ -867,6 +913,13 @@ impl GxboardApp {
                 self.features.studio.terminal.pending_paste = None;
                 cx.notify();
             }
+            return true;
+        }
+        if self.features.studio.terminal.exports_open
+            && key == "escape"
+            && !self.focus_handle.is_focused(window)
+        {
+            self.close_exports(cx);
             return true;
         }
         if m.control && key == "f" {
@@ -1110,7 +1163,7 @@ impl GxboardApp {
     }
 
     pub(super) fn terminal_view(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        use gpui_component::{button::ButtonVariants, tab::Tab};
+        use gpui_component::{button::ButtonVariants, menu::DropdownMenu, tab::Tab};
         let t = &self.features.studio.terminal;
         let light = t.light;
         let active = t.active();
@@ -1124,9 +1177,9 @@ impl GxboardApp {
             .max(4.);
         let line = (font_size * 1.5).round();
         let w = (window.viewport_size().width.as_f32()
-            - self.rail_width(window)
-            - self.dock_width(window))
+            - self.rail_width(window))
             / if t.peer.is_some() { 2. } else { 1. };
+        let stack_exports = t.peer.is_some() || w < 850.;
         // 首帧以工作区估算，后续根据活动窗格实测边界同步 PTY 行列。
         let h = self.frame(window).height
             - 48.
@@ -1169,7 +1222,7 @@ impl GxboardApp {
                 .when(w >= 864. || id == "ps-add", |b| {
                     b.child(match id {
                         "ps-add" => "新建",
-
+                        "shell-env" => "环境变量",
                         "find-output" => "查找",
                         "split-terminal" => {
                             if t.peer.is_none() {
@@ -1189,7 +1242,16 @@ impl GxboardApp {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let label = s.name.clone();
+                let label = if let Some(path) = &s.initial_directory {
+                    let folder = path.rsplit('/').find(|s| !s.is_empty()).unwrap_or("/");
+                    format!(
+                        "{} · {}",
+                        s.name,
+                        folder.chars().take(20).collect::<String>()
+                    )
+                } else {
+                    s.name.clone()
+                };
                 Tab::new()
                     .label(label.clone())
                     .prefix(kit_icon(
@@ -1222,6 +1284,10 @@ impl GxboardApp {
                     },
                 ))
             });
+        let current = t.items.get(active);
+        let target = current.map(|s| s.exports.clone());
+        let host = self.features.ops.selected_ssh.clone();
+        let owner = cx.weak_entity();
         // 行列计算依赖工具栏的 48 px 高度，不能随按钮文字折行。
         let controls = ws::sessions()
             .h(px(48.))
@@ -1251,6 +1317,32 @@ impl GxboardApp {
                 .on_click(cx.listener(|a, _, _, cx| a.toggle_split(cx))),
             )
             .child(
+                control("shell-env", "variable", "环境变量 · 当前 Shell 或主机")
+                    .child(kit_icon("chevron-down", 13., fg_secondary()))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        menu = menu.min_w(px(254.)).accessibility_label("选择环境变量来源");
+                        if let Some(target) = target.clone() {
+                            menu = menu.item(menus::command(
+                                &owner,
+                                "terminal",
+                                "查看此会话的导出变量",
+                                move |a, cx| a.open_exports(&target, cx),
+                            ));
+                        }
+                        let host = host.clone();
+                        menu.item(menus::command(
+                            &owner,
+                            "server",
+                            "主机环境变量 · 新 SSH 会话",
+                            move |a, cx| {
+                                if a.terminal_visible() && a.features.ops.selected_ssh == host {
+                                    a.select_ops_app(ops_ui::ENV, cx);
+                                }
+                            },
+                        ))
+                    }),
+            )
+            .child(
                 control("copy-terminal", "copy", "复制选区或屏幕  Ctrl+Shift+C")
                     .on_click(cx.listener(|a, _, _, cx| a.copy_output(cx))),
             )
@@ -1269,8 +1361,7 @@ impl GxboardApp {
                     cx.notify()
                 })),
             );
-        let current = t.items.get(active);
-        let mut panes = div().flex().flex_1().min_h(px(0.)).w_full();
+        let mut panes = div().flex().flex_1().min_h_0().min_w_0();
         if current.is_some() {
             panes = panes.child(self.terminal_pane(t.index, g, cx));
             if let Some(peer) = t.peer {
@@ -1442,7 +1533,19 @@ impl GxboardApp {
                         ),
                 )
             })
-            .child(panes)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .w_full()
+                    .when(stack_exports, |s| s.flex_col())
+                    .child(panes)
+                    .when_some(current.filter(|_| t.exports_open), |s, session| {
+                        s.child(self.export_panel(session, stack_exports, cx))
+                    }),
+            )
             .child(
                 div()
                     .flex()

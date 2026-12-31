@@ -1,0 +1,171 @@
+.sampleTools {min-width:0; gap:6px}
+#editRef {font-size:13px; margin-right:-6px}
+#editVoice {margin-top:12px}
+#sampleEditor {
+  --label:158px; --board-gap:16px; --control-gap:12px;
+  width:min(892px,96vw)
+}
+#sampleEditor .dialogBody {
+  display:flex; flex-direction:column; max-height:calc(100dvh - 22px); overflow:hidden;
+  padding:calc(var(--dialog-pad) + 2px) clamp(16px,2.4vw,26px) var(--dialog-pad)
+}
+.editHeader,.editFooter,#editError {flex:none}
+#sampleEditor .editHeader h1 {white-space:nowrap; margin-top:0}
+#editName {
+  flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;
+  font-size:14px; font-weight:500; color:var(--sub); border-left:1px solid var(--field-line); margin-left:6px; padding-left:14px
+}
+#editClose {margin-right:-7px}
+#editLoading {
+  min-height:190px; display:flex; align-items:center; justify-content:center; gap:12px;
+  font-size:13px; color:var(--sub)
+}
+#editContent {overflow:auto; overscroll-behavior:contain; padding:4px 6px; margin:6px -6px 0; min-height:0}
+.editToolbar {padding-block:3px 14px; gap:6px}
+.editToolbar label {margin-left:10px; color:var(--sub); font-size:13px}
+.editToolbar .tools:last-child {gap:2px}
+#editCount {height:32px; width:130px; font-size:13px}
+#editDetect {min-width:126px}
+#editAnalysis,#editTextError,#editError {font-size:13px; line-height:1.5; overflow-wrap:anywhere; user-select:text}
+#editAnalysis {margin:-3px 0 11px; color:var(--sub)}
+#sampleEditor .problem {color:var(--danger)}
+#editError {margin-top:6px; text-align:right; max-height:12vh; overflow-y:auto; color:var(--sub)}
+#editLoadingText:not(.problem)::before,#editASR[aria-busy=true]::before,#editAnalysis[aria-busy=true]::before {
+  content:""; display:inline-block; vertical-align:-2px; width:10px; height:10px; margin-right:7px;
+  border:2px solid var(--blue); border-right-color:transparent; border-radius:50%; animation:transcribing .8s linear infinite
+}
+.editBoard {
+  position:relative; overflow:auto; max-height:clamp(258px,39vh,382px); padding:0 var(--board-gap) 8px 8px;
+  background:var(--rail); border-radius:calc(var(--radius) + 3px); border:1px solid var(--border);
+  scroll-padding-top:calc(clamp(96px,15vh,148px) + 43px)
+}
+.editGrid {display:grid; grid-template-columns:var(--label) minmax(0,1fr); gap:var(--board-gap); align-items:center}
+.editAxis,.editOriginal {position:sticky; z-index:2; top:0; background:var(--rail)}
+.editAxis {height:34px; padding-top:2px; color:var(--muted); font-size:12px}
+.editAxis>span {padding-left:11px}
+#editRuler {position:relative; height:16px; font:12px/16px Consolas,monospace}
+#editRuler span {position:absolute; transform:translateX(-50%)}
+#editRuler span:first-child {transform:none}
+#editRuler span:last-child {transform:translateX(-100%)}
+.editOriginal {top:34px; padding-bottom:4px; --tint:var(--blue)}
+.editLabel {
+  display:flex; align-items:center; justify-content:flex-start; gap:8px;
+  font-size:13px; color:var(--sub); border-radius:var(--radius)
+}
+.editLabel small {font:12px/1.4 Consolas,"Microsoft YaHei UI",monospace}
+.editLabel [data-i=check],.selectSpeaker i {margin-left:auto; color:var(--tint); visibility:hidden}
+.editLabel[aria-pressed=true] [data-i=check],.selectSpeaker[aria-pressed=true] i {visibility:visible}
+#editAll {height:56px; padding-inline:9px; text-align:left}
+#editAll [data-i=sound] {color:var(--blue)}
+#editAll [data-i=sound] svg {width:19px; height:19px}
+#editAll[aria-pressed=true],.selectSpeaker[aria-pressed=true] .editLabel {
+  color:var(--text); background:color-mix(in srgb,var(--tint) 11%,transparent)
+}
+#trimWave {
+  position:relative; height:clamp(96px,15vh,148px); isolation:isolate; cursor:crosshair;
+  background:var(--inset); border-radius:5px; touch-action:none
+}
+#trimCanvas,#trimArea,#trimCursor,#trimWave [data-edge] {position:absolute; top:0; height:100%}
+#trimCanvas {width:100%; border-radius:5px}
+#trimArea {
+  z-index:-1; pointer-events:none; border-block:2px solid var(--trim);
+  background:color-mix(in srgb,var(--trim) 10%,transparent)
+}
+#trimWave [data-edge] {
+  width:20px; cursor:ew-resize; display:grid; place-items:center; touch-action:none;
+  transform:translateX(-50%); border-radius:4px
+}
+#trimWave [data-edge]::before {
+  content:""; position:absolute; width:9px; height:100%; background:var(--trim); border-radius:3px;
+  transition:background-color var(--fast) var(--ease)
+}
+#trimWave [data-edge]::after {content:""; width:2px; height:18px; border-radius:1px; background:var(--rail); z-index:1}
+#trimWave #trimIn {transform:translateX(-70%)}
+#trimWave #trimOut {transform:translateX(-30%)}
+#trimWave [data-edge]:is(:hover,:focus-visible)::before {background:var(--focus)}
+#trimCursor {width:1px; background:var(--text); pointer-events:none; box-shadow:0 0 1px var(--inset)}
+#trimCursor::before {
+  content:""; position:absolute; left:-4px; top:0; width:9px; height:10px; background:var(--text);
+  clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)
+}
+#trimTip {
+  position:absolute; top:8px; transform:translateX(-50%); pointer-events:none; padding-inline:6px;
+  color:var(--paper); background:var(--text); border-radius:5px; font:12px/22px Consolas,monospace
+}
+.speakerRow {position:relative; margin-top:3px; height:37px}
+.speakerRow .icon {position:absolute; left:4px; z-index:1; color:var(--tint); width:28px; height:28px}
+.speakerRow .icon svg {width:14px; height:14px; fill:currentColor}
+.selectSpeaker {
+  grid-column:1/-1; display:grid; grid-template-columns:subgrid; gap:var(--board-gap);
+  padding:0; width:100%; height:100%
+}
+.selectSpeaker .editLabel {height:100%; padding-inline:34px 7px; gap:5px}
+.selectSpeaker .editLabel small {font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.speakerLane {width:100%; height:23px; border-radius:5px; background:var(--hover)}
+.editTransport {margin:14px 0 7px; gap:var(--control-gap); flex-wrap:wrap}
+.editTransport>.tools {gap:var(--control-gap)}
+.editTimes label {
+  gap:4px; height:32px; font-size:12px; color:var(--muted); padding-inline:9px;
+  border-radius:var(--radius); border:1px solid var(--field-line); background:var(--rail)
+}
+.editTimes label:focus-within {border-color:var(--focus); box-shadow:0 0 0 2px var(--hover)}
+.editTimes input {width:76px; text-align:right; color:var(--text); font:13px Consolas,monospace; outline:none}
+.editTimes input::-webkit-inner-spin-button {appearance:none}
+#editFull {padding-inline:6px}
+.editNotes {gap:4px; flex-wrap:wrap; margin-bottom:14px}
+#editSummary {color:var(--sub); font-variant-numeric:tabular-nums; font-weight:500}
+#sampleEditor .transcriptHead {border-top:1px solid var(--line); padding-top:9px; margin:0 0 4px}
+#sampleEditor .transcriptHead label {font-size:14px; font-weight:600}
+#editTranscribe {font-size:12px; height:28px; margin-right:-6px}
+#editTextError {margin-bottom:6px}
+#sampleEditor .field {margin:0}
+#editText {height:clamp(72px,12vh,128px); min-height:62px; max-height:36vh; resize:vertical}
+.editFooter {margin-top:12px}
+#editReset {margin-left:-7px}
+#editHint {flex:1; padding-left:6px}
+#editSave {min-width:112px}
+@media (hover:hover) and (pointer:fine) {
+  #editAll:hover,.selectSpeaker:hover .editLabel {background-color:var(--hover); color:var(--text)}
+}
+@media (max-width:940px) {
+  #editRef span {display:none}
+  #editRef {width:28px; padding:0}
+}
+@media (max-width:790px) {
+  #sampleEditor {--label:140px; --board-gap:12px; --control-gap:6px}
+  .editTimes label {padding-inline:6px}
+  .editTimes input {width:61px}
+  .editTransport .clock {font-size:12px}
+  .selectSpeaker .editLabel {gap:4px; padding-right:5px}
+  .selectSpeaker .editLabel small {display:none}
+  .editToolbar label {margin-left:3px}
+  .editToolbar .tools {gap:5px}
+  #editCount {width:120px}
+  #editSample {padding-inline:4px}
+  .editNotes {margin-bottom:9px}
+}
+@media (max-width:660px) {
+  .editToolbar,.editToolbar .tools,.editFooter {flex-wrap:wrap}
+  .editFooter #editHint {display:none}
+}
+@media (max-height:650px) {
+  #sampleEditor .dialogBody {padding-block:17px 12px}
+  #editContent {margin-top:0}
+  .editToolbar {padding-block:0 8px}
+  .editTransport {margin-block:7px 3px}
+  .editFooter,.editNotes {margin-block:5px}
+  #trimWave {height:76px}
+  .editBoard {max-height:232px; scroll-padding-top:118px}
+  #sampleEditor .transcriptHead {padding-top:4px}
+  #editText {height:62px}
+}
+@media (max-height:510px) {
+  .editToolbar {padding-bottom:4px}
+  #editAnalysis {margin:0 0 4px}
+  #trimWave {height:64px}
+  .editAxis {height:28px}
+  .editOriginal {top:28px}
+  .speakerRow {height:33px}
+  .editBoard {max-height:188px; scroll-padding-top:96px}
+  .editFooter {margin-bottom:0}
+}

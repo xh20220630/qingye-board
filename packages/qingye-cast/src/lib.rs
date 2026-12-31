@@ -2,6 +2,7 @@ mod media;
 mod pacing;
 mod repair;
 mod rtp;
+mod transfer;
 mod video;
 
 use anyhow::{Context, Result, ensure};
@@ -26,6 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
+pub use transfer::{Device, DeviceId, FileState, Message};
 
 const PORT: u16 = 43991;
 const VIDEO_PORT: u16 = 43992;
@@ -82,7 +84,7 @@ impl Store {
     }
 
     fn save(&self, id: &Identity) -> Result<()> {
-        let dir = self.file.parent().context("没有投屏数据目录")?;
+        let dir = self.file.parent().context("没有设备数据目录")?;
         fs::create_dir_all(dir)?;
         let bytes = (self.protect)(&serde_json::to_vec(id)?, true).map_err(anyhow::Error::msg)?;
         let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
@@ -126,9 +128,11 @@ pub struct SenderFlow {
 pub struct Snapshot {
     pub phase: Phase,
     pub name: String,
+    pub computer_code: String,
     pub qr: String,
     pub addresses: String,
     pub paired: Vec<String>,
+    pub devices: Vec<Device>,
     pub credential_count: usize,
     pub expires_in: u64,
     pub phone: Option<String>,
@@ -172,6 +176,7 @@ struct Session {
 
 struct State {
     identity: Identity,
+    conversations: HashMap<String, transfer::Conversation>,
     expires: Instant,
     secret: String,
     view: Snapshot,
@@ -191,6 +196,11 @@ impl State {
         Ok(())
     }
     fn update_phones(&mut self) {
+        self.conversations
+            .retain(|id, _| self.identity.phones.contains_key(id));
+        for id in self.identity.phones.keys() {
+            self.conversations.entry(id.clone()).or_default();
+        }
         self.view.paired = self.identity.phones.values().cloned().collect();
         self.view.paired.sort();
         // 同一手机重新扫码会留下多个令牌。同名设备只合并展示，不按机型撤销凭据。
@@ -256,6 +266,7 @@ impl State {
             phone: Some(phone),
             paired: std::mem::take(&mut self.view.paired),
             name: std::mem::take(&mut self.view.name),
+            computer_code: std::mem::take(&mut self.view.computer_code),
             addresses: std::mem::take(&mut self.view.addresses),
             qr: std::mem::take(&mut self.view.qr),
             ..Default::default()
@@ -326,9 +337,30 @@ fn local(peer: SocketAddr) -> bool {
 }
 
 impl Receiver {
+    #[cfg(feature = "test-support")]
+    pub fn test_pair(file: PathBuf) -> Result<Self> {
+        let store = Store {
+            file,
+            protect: |bytes, _| Ok(bytes.to_vec()),
+        };
+        let mut identity = store.load()?;
+        for _ in 0..2 {
+            identity
+                .phones
+                .insert(hex(&random::<32>()?), "同名手机".into());
+        }
+        store.save(&identity)?;
+        Self::start(
+            0,
+            store,
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?,
+            UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?,
+        )
+    }
+
     pub fn listen(hwnd: isize, file: PathBuf, protect: Protect) -> Result<Self> {
-        let tcp =
-            TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).context("投屏端口 43991 被占用")?;
+        let tcp = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
+            .context("设备连接端口 43991 被占用")?;
         let udp =
             UdpSocket::bind((Ipv4Addr::UNSPECIFIED, PORT)).context("设备发现端口 43991 被占用")?;
         Self::start(hwnd, Store { file, protect }, tcp, udp)
@@ -337,7 +369,7 @@ impl Receiver {
     fn start(hwnd: isize, store: Store, tcp: TcpListener, udp: UdpSocket) -> Result<Self> {
         tcp.set_nonblocking(true)?;
         udp.set_nonblocking(true)?;
-        let identity = store.load().context("读取投屏配对信息失败")?;
+        let identity = store.load().context("读取设备配对信息失败")?;
         let tls = ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::aws_lc_rs::default_provider(),
         ))
@@ -347,15 +379,20 @@ impl Receiver {
             vec![identity.cert.clone().into()],
             PrivatePkcs8KeyDer::from(identity.key.clone()).into(),
         )?;
+        let pin = hash(&identity.cert);
+        let computer_code = pin[..6].to_uppercase();
+        let alias = format!("青野电脑 · {computer_code}");
         let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "青野电脑".into());
-        let offer = format!("QYCAST1 {}", json!({"id":hash(&identity.cert),"name":name}));
+        let offer = format!("QYCAST1 {}", json!({"id":pin,"name":alias}));
         let mut state = State {
             identity,
+            conversations: HashMap::new(),
             expires: Instant::now(),
             secret: String::new(),
             active: None,
             view: Snapshot {
                 name,
+                computer_code,
                 addresses: addresses(),
                 ..Default::default()
             },
@@ -388,7 +425,7 @@ impl Receiver {
                     }
                     if let Ok((socket, peer)) = tcp.accept()
                         && local(peer)
-                        && server.pending.load(Relaxed) < 5
+                        && server.pending.load(Relaxed) < 12
                     {
                         let s = server.clone();
                         s.pending.fetch_add(1, Relaxed);
@@ -401,6 +438,9 @@ impl Receiver {
                     if checked.elapsed() >= Duration::from_secs(3) {
                         let ips = addresses();
                         let mut state = server.state.lock().unwrap();
+                        for chat in state.conversations.values_mut() {
+                            chat.expire_offers();
+                        }
                         if state.view.addresses != ips || Instant::now() >= state.expires {
                             state.view.addresses = ips;
                             let _ = state.rotate();
@@ -431,6 +471,7 @@ impl Receiver {
         let state = self.0.state.lock().unwrap();
         let mut snapshot = state.view.clone();
         snapshot.credential_count = state.identity.phones.len();
+        snapshot.devices = state.devices();
         if snapshot.phase == Phase::Idle {
             snapshot.expires_in = state
                 .expires
@@ -454,15 +495,32 @@ impl Receiver {
         state.rotate()
     }
     pub fn forget(&self) -> Result<()> {
+        self.revoke(None)
+    }
+    pub fn forget_device(&self, device: &DeviceId) -> Result<()> {
+        self.revoke(Some(device))
+    }
+    fn revoke(&self, device: Option<&DeviceId>) -> Result<()> {
         let mut state = self.0.state.lock().unwrap();
-        ensure!(state.active.is_none(), "请先断开投屏");
-        let old = std::mem::take(&mut state.identity.phones);
+        ensure!(
+            !state
+                .active
+                .as_ref()
+                .is_some_and(|s| device.is_none_or(|id| id.0 == s.owner)),
+            "请先断开投屏"
+        );
+        let old = state.identity.phones.clone();
+        if let Some(id) = device {
+            state.identity.phones.remove(&id.0);
+        } else {
+            state.identity.phones.clear();
+        }
         if let Err(e) = self.0.store.save(&state.identity) {
             state.identity.phones = old;
             return Err(e);
         }
         state.update_phones();
-        state.view.notice = "已解除所有配对".into();
+        state.view.notice = "已解除配对".into();
         state.view.error = false;
         state.rotate()
     }
@@ -489,13 +547,18 @@ impl Shared {
         socket.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut tls = StreamOwned::new(ServerConnection::new(self.tls.clone())?, socket);
         let mut request = String::new();
-        BufReader::new((&mut tls).take(2049)).read_line(&mut request)?;
+        // 文件数据只能在收到接收方确认后发送，首行不包含二进制数据。
+        BufReader::new((&mut tls).take(transfer::HEADER_LIMIT + 1)).read_line(&mut request)?;
         ensure!(
-            request.len() <= 2048 && request.ends_with('\n'),
+            request.len() as u64 <= transfer::HEADER_LIMIT && request.ends_with('\n'),
             "无效的配对消息"
         );
         let value: Value = serde_json::from_str(&request)?;
         let token = value["token"].as_str().unwrap_or_default();
+        if value["op"] == "share" {
+            return self.transfer(&mut tls, &hash(token.as_bytes()), &value);
+        }
+        ensure!(request.len() <= 2048, "无效的配对消息");
         let (stop, ticket) = {
             let mut state = self.state.lock().unwrap();
             if self.quit.load(Relaxed) {
@@ -536,7 +599,7 @@ impl Shared {
                 }
                 state.update_phones();
                 state.view.error = false;
-                state.view.notice = format!("已配对 {name}，在手机上点「开始投屏」");
+                state.view.notice = format!("已配对 {name}");
                 let name = state.view.name.clone();
                 drop(state);
                 return reply(&mut tls, json!({"name":name,"token":key}));
@@ -682,6 +745,7 @@ mod tests {
     #[test]
     fn resume_only_current_phone_before_expiry_and_never_after_stop() -> Result<()> {
         let mut state = State {
+            conversations: HashMap::new(),
             identity: Identity {
                 cert: vec![],
                 key: vec![],

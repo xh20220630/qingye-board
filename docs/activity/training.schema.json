@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:qingye:activity:training:1",
+  "title": "青野足迹 · JSONL 单行训练样本 v1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "task",
+        "source",
+        "input",
+        "target"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "task": {
+          "const": "next_activity"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "session_id",
+            "from_seq",
+            "to_seq"
+          ],
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+            },
+            "from_seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "to_seq": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "weekday",
+            "hour",
+            "previous",
+            "current"
+          ],
+          "properties": {
+            "weekday": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "previous": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/feature"
+                }
+              ]
+            },
+            "current": {
+              "$ref": "#/$defs/feature"
+            }
+          }
+        },
+        "target": {
+          "$ref": "#/$defs/feature"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "task",
+        "source",
+        "input",
+        "target"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "task": {
+          "const": "daily_activities"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local_date"
+          ],
+          "properties": {
+            "local_date": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "weekday",
+            "recent_days"
+          ],
+          "properties": {
+            "weekday": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "recent_days": {
+              "type": "array",
+              "maxItems": 7,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "weekday",
+                  "activities"
+                ],
+                "properties": {
+                  "weekday": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 7
+                  },
+                  "activities": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/feature"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "target": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "device_kind",
+        "platform",
+        "category",
+        "verb",
+        "app"
+      ],
+      "properties": {
+        "device_kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?!.*[\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069])(?=.*\\S).+$"
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?!.*[\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069])(?=.*\\S).+$"
+        },
+        "category": {
+          "enum": [
+            "browsing",
+            "documents",
+            "development",
+            "communication",
+            "creation",
+            "media",
+            "tools",
+            "other",
+            "timeline"
+          ]
+        },
+        "verb": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?!.*[\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069])(?=.*\\S).+$"
+        },
+        "app": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "object": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!.*[\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069])(?=.*\\S).+$"
+        }
+      }
+    }
+  }
+}
