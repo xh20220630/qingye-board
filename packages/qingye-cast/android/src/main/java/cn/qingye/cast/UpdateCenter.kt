@@ -11,7 +11,7 @@ import android.os.SystemClock
 import java.util.concurrent.Executors
 
 internal enum class Phase {
-    IDLE, CHECKING, CURRENT, OFFER, DOWNLOADING, VERIFYING, PERMISSION, READY,
+    IDLE, CHECKING, CURRENT, NO_PREVIEW, OFFER, DOWNLOADING, VERIFYING, PERMISSION, READY,
     PREPARING, CONFIRMING, INSTALLED, DOWNLOAD_FAILED, FAILED
 }
 
@@ -20,6 +20,7 @@ internal data class UpdateState(
     val release: Release? = null,
     val bytes: Long = 0,
     val detail: String = "",
+    val channel: Channel = release?.build?.channel ?: Channel.STABLE,
 ) {
     val busy get() = when (phase) {
         Phase.CHECKING, Phase.DOWNLOADING, Phase.VERIFYING, Phase.PREPARING, Phase.CONFIRMING -> true
@@ -43,6 +44,7 @@ internal class UpdateCenter(private val app: CastApplication) {
     private var request: Transfer? = null
     private var confirmation: Intent? = null
     private var lastCheck: Long? = null
+    private var catalog: UpdateCatalog? = null
     var local = store.installed()
         private set
     var state = offer()
@@ -55,12 +57,35 @@ internal class UpdateCenter(private val app: CastApplication) {
         worker.execute { store.cleanCache(keep) }
         refreshLocal()
         if (store.firstOpenAfterUpgrade(local) && state.phase == Phase.IDLE)
-            show(UpdateState(Phase.INSTALLED))
+            show(UpdateState(Phase.INSTALLED, channel = local.channel))
     }
 
-    private fun offer(): UpdateState {
-        val release = store.available(local) ?: return UpdateState(Phase.IDLE)
+    private fun offer(release: Release? = store.available(local)): UpdateState {
+        if (release == null) return UpdateState(Phase.IDLE, channel = local.channel)
         return UpdateState(if (store.cached(release)) Phase.READY else Phase.OFFER, release)
+    }
+
+    private fun select(versions: UpdateCatalog, channel: Channel) {
+        val release = versions.forChannel(channel)
+        val update = release?.takeIf { it.canInstallOver(local) }
+        show(when {
+            update != null -> offer(update)
+            release == null -> UpdateState(Phase.NO_PREVIEW, channel = channel)
+            else -> UpdateState(Phase.CURRENT, channel = channel)
+        })
+    }
+
+    fun switchTo(channel: Channel) {
+        if (Status.active || state.busy || channel == state.channel) return
+        val versions = catalog
+        if (versions == null) check(true, channel) else select(versions, channel)
+    }
+
+    fun leavePage() {
+        if (state.phase in listOf(Phase.OFFER, Phase.CURRENT, Phase.NO_PREVIEW, Phase.FAILED) &&
+            state.channel != local.channel) {
+            catalog?.let { select(it, local.channel) }
+        }
     }
 
     private fun show(next: UpdateState) {
@@ -73,17 +98,19 @@ internal class UpdateCenter(private val app: CastApplication) {
     fun refreshLocal() {
         local = store.installed()
         val target = store.prefs.getLong("target", 0)
-        if ((target > 0 && local.code >= target) || state.release?.newerThan(local) == false) {
+        if (local.matchesTarget(target, store.prefs.getString("targetName", null)) ||
+            state.release?.canInstallOver(local) == false) {
             request?.cancel()
             request = null
             confirmation = null
             store.clearSession()
             worker.execute { store.cleanCache(null) }
-            show(UpdateState(Phase.INSTALLED))
+            catalog = null
+            show(UpdateState(Phase.INSTALLED, channel = local.channel))
         }
     }
 
-    fun check(manual: Boolean) {
+    fun check(manual: Boolean, channel: Channel = if (manual) state.channel else local.channel) {
         if (Status.active || state.busy) return
         val now = SystemClock.elapsedRealtime()
         if (!manual && (lastCheck?.let { now - it < 12 * 3600000L } == true || !store.due())) return
@@ -91,7 +118,8 @@ internal class UpdateCenter(private val app: CastApplication) {
         val job = Transfer()
         request = job
         val previous = state
-        show(UpdateState(Phase.CHECKING, previous.release))
+        catalog = null
+        show(UpdateState(Phase.CHECKING, previous.release?.takeIf { it.build.channel == channel }, channel = channel))
         worker.execute {
             val result = runCatching { store.check(manual, job) }
             main.post {
@@ -99,15 +127,17 @@ internal class UpdateCenter(private val app: CastApplication) {
                 request = null
                 result.fold(
                     {
-                        when {
-                            it != null -> show(offer())
-                            !manual && previous.phase == Phase.INSTALLED -> show(previous)
-                            else -> show(UpdateState(Phase.CURRENT))
-                        }
+                        catalog = it
+                        val preferred = if (it.preview == null && it.stable.code > local.code)
+                            Channel.STABLE else local.channel
+                        store.remember(it.forChannel(preferred)?.takeIf { release -> release.canInstallOver(local) })
+                        select(it, if (manual) channel else preferred)
+                        if (!manual && previous.phase == Phase.INSTALLED && state.release == null)
+                            show(previous)
                     },
                     {
                         if (!manual && observe == null) show(previous)
-                        else show(UpdateState(Phase.FAILED, previous.release, detail =
+                        else show(UpdateState(Phase.FAILED, state.release, channel = channel, detail =
                             (it as? UpdateError)?.message ?: "暂时无法连接 GitHub，请检查网络后重试。"))
                     },
                 )
@@ -119,7 +149,7 @@ internal class UpdateCenter(private val app: CastApplication) {
         if (state.phase !in listOf(Phase.CHECKING, Phase.DOWNLOADING)) return
         request?.cancel()
         request = null
-        show(offer())
+        show(if (state.phase == Phase.DOWNLOADING) offer(state.release) else offer())
     }
 
     fun download() {
@@ -127,6 +157,7 @@ internal class UpdateCenter(private val app: CastApplication) {
         if (state.busy || Status.active) return
         val job = Transfer()
         request = job
+        store.remember(release)
         show(UpdateState(Phase.DOWNLOADING, release))
         worker.execute {
             var last = 0L

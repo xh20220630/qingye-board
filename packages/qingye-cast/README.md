@@ -7,6 +7,7 @@
 - 安装过 1.0.0 试用版的 Android 9 及以上手机，先[覆盖安装迁移包](https://github.com/xh20220630/qingye-board/releases/download/cast-android-v1.1.3/QingyeCast-Upgrade.apk)。打开 1.1.0 迁移版后点「更新至新版本」，或在底部点「检查更新」。无需删除原应用。Android 8 不支持签名轮换，需先卸载旧试用版再安装新版并配对。
 - 首次使用可从 [GitHub Releases](https://github.com/xh20220630/qingye-board/releases) 下载最新安卓版本的 QingyeCast.apk。请同步使用新版 Windows 客户端。旧接收端仅支持兼容模式，画质上限较低，无法使用丢包修复和分段帧率。
 - 点首页底部「检查更新」，或点顶部的新版本提示，查看当前版本、目标版本、文件大小和更新说明。点「下载更新」后可查看下载进度，返回首页会继续下载。第一次安装可能需要点「前往设置」授权，返回后由 Android 弹窗确认。取消安装可重新进入更新页继续安装。投屏过程中不会自动启动安装。
+- 在「检查更新」顶部选「正式版」或「预测试版」。正式版只提醒正式更新。预测试版展示最新正式版下最新的测试包，点「下载预测试版」并确认安装即可加入。想退出时选「正式版」→「下载并切回正式版」，现有配对和设置保留。1.1.10 及更早的正式版先在原入口更新一次即可看到两个选项。
 - 旧版安装器若提示「已安装相同版本」，先在青野设备首页底部确认当前版本。若仍为旧版，请用手机浏览器下载 [GitHub Releases](https://github.com/xh20220630/qingye-board/releases) 中最新的带版本号 APK 覆盖安装，保留现有配对。无需卸载或经由中间版本更新。
 - 首页每 12 小时自动检查一次，手动检查会请求新的 [静态清单](https://raw.githubusercontent.com/xh20220630/qingye-board/cast-updates/latest.json)，必要时查询发布 API。每个安装包按版本号和 SHA-256 隔离，提交独立的 Android 安装会话前重新核对版本、大小、包名、哈希和签名。局域网投屏不依赖联网检查。
 
@@ -114,7 +115,11 @@
 
 发布前按行更新 [release-notes.txt](android/release-notes.txt)，每行一条面向用户的变化，应用最多展示四条。流水线将实际 APK 的包名、版本号、证书指纹与预期值比对，同时发布旧版兼容的 `QingyeCast.apk` 和浏览器下载用的带版本号文件。两份文件具有相同的 SHA-256。核对 GitHub 上两份文件的大小和摘要后才推进更新清单，重新运行旧任务不会回退清单。
 
-[GitHub Actions](../../.github/workflows/cast-android.yml) 监听 main 上安卓源码和工作流的变化，也可从 Actions 页面手动触发。通过单元测试、Lint、构建、签名和对齐验证后，发布独立的 Android Release 和校验文件，再更新 cast-updates 分支的 latest.json。版本号使用 10000 加工作流运行序号。保留工作流文件名，重新建立发布流程时确保版本号单调递增。签名只在发布步骤读取 QY_CAST_KEYSTORE 与 QY_CAST_PASSWORD 两个 Actions Secret。签名文件和明文密码不进仓库。
+[GitHub Actions](../../.github/workflows/cast-android.yml) 监听 main 上安卓源码和工作流的变化，也可手动触发。单元测试、Lint、构建、签名和对齐验证后，核对 GitHub 资产再更新 `cast-updates/latest.json`。签名仅在发布步骤读取 `QY_CAST_KEYSTORE` 与 `QY_CAST_PASSWORD`。
+
+发布预测试版时，保持 `android/stable-version.txt` 不变，更新 `android/release-notes.txt` 并推送。每次在当前正式版的 Release 下追加 `QingyeCast-<正式版本>-preview.<序号>.apk`，保留历史包、正式包和正式说明。清单只列正式包与最新预测试包。同一组使用相同的 Android versionCode 和签名，按 versionName 区分渠道和序号，允许来回覆盖安装。独立调试试用包不参与这个流程。
+
+发布正式版时，在验证通过的源码上递增 `stable-version.txt` 的三段式版本号并填写正式更新说明。新标签的 versionCode 为 10000 加工作流运行序号，必须高于上一组。新正式版的预测试序号从 1 重新开始。
 
 ## 从源码构建
 

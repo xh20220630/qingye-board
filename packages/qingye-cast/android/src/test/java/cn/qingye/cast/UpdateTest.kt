@@ -10,12 +10,68 @@ class UpdateTest {
 
     @Test
     fun onlyOfferDistinctHigherVersions() {
-        assertTrue(next.newerThan(Installed(10005, "1.1.5")))
-        assertTrue(next.newerThan(Installed(10006, "1.1.6")))
-        assertFalse(next.newerThan(Installed(10007, "1.1.7")))
-        assertFalse(next.newerThan(Installed(10007, "1.1.5")))
-        assertFalse(next.newerThan(Installed(10006, "1.1.7")))
-        assertFalse(next.newerThan(Installed(10008, "1.1.8")))
+        assertTrue(next.canInstallOver(Installed(10005, "1.1.5")))
+        assertTrue(next.canInstallOver(Installed(10006, "1.1.6")))
+        assertFalse(next.canInstallOver(Installed(10007, "1.1.7")))
+        assertFalse(next.canInstallOver(Installed(10007, "1.1.5")))
+        assertFalse(next.canInstallOver(Installed(10006, "1.1.7")))
+        assertFalse(next.canInstallOver(Installed(10008, "1.1.8")))
+    }
+
+    private fun preview(index: Int) = next.copy(name = "1.1.7-preview.$index")
+
+    @Test
+    fun switchChannelsWithoutLoweringVersionCode() {
+        val first = preview(1)
+        val last = preview(12)
+        assertTrue(first.canInstallOver(next.build))
+        assertTrue(last.canInstallOver(first.build))
+        assertFalse(first.canInstallOver(last.build))
+        assertFalse(last.canInstallOver(last.build))
+        assertTrue(next.canInstallOver(last.build))
+        assertTrue(last.canInstallOver(next.build))
+        assertFalse(last.canInstallOver(Installed(10008, "1.1.8")))
+        assertFalse(last.canInstallOver(Installed(10007, "1.1.6")))
+        assertFalse(last.canInstallOver(Installed(10007, "1.1.7-preview.0")))
+        assertTrue(next.copy(code = 10008, name = "1.1.8").canInstallOver(last.build))
+        assertNotEquals(next.filename, first.copy(sha = "f".repeat(64)).filename)
+    }
+
+    @Test
+    fun matchingSessionRequiresTheInstalledNameForSameCode() {
+        val first = preview(1)
+        assertFalse(next.build.matchesTarget(first.code, first.name))
+        assertTrue(first.build.matchesTarget(first.code, first.name))
+        assertFalse(first.build.matchesTarget(next.code, next.name))
+        assertTrue(next.build.matchesTarget(next.code, null))
+        assertFalse(next.build.matchesTarget(0, null))
+    }
+
+    @Test
+    fun newestPreviewIsNumericAndBelongsToCurrentStableOnly() {
+        val list = listOf(preview(10), next, preview(2), preview(1),
+            preview(98).copy(code = 10006), preview(99).copy(name = "1.1.6-preview.99"))
+        assertEquals(UpdateCatalog(next, preview(10)), catalog(list))
+        assertEquals(UpdateCatalog(next, null), catalog(listOf(next)))
+        assertNull(catalog(listOf(preview(2))))
+        val future = next.copy(code = 10008, name = "1.1.8")
+        assertEquals(UpdateCatalog(future, null), catalog(list + future))
+    }
+
+    @Test
+    fun onlyRecognizeStrictAssetsUnderTheirOwnTag() {
+        val metadata = "android-10007-" + next.sha
+        val first = preview(1)
+        for (item in listOf(next, first)) {
+            assertEquals(item, assetRelease(next.name, item.asset, metadata, next.length, emptyList()))
+        }
+        assertTrue(first.url.endsWith("/cast-android-v1.1.7/QingyeCast-1.1.7-preview.1.apk"))
+        assertTrue(next.url.endsWith("/cast-android-v1.1.7/QingyeCast.apk"))
+        for (bad in listOf("1.1.6-preview.1", "1.1.7", "1.1.7-preview.0", "1.1.7-preview.01",
+            "1.1.7-preview.1234567890", "../1.1.7-preview.1", "1.1.7-preview.1.apk?file=x")) {
+            assertNull(assetRelease(next.name, "QingyeCast-$bad.apk", metadata, next.length, emptyList()))
+        }
+        assertNull(assetRelease(next.name, first.asset, "android-10007-abcd", next.length, emptyList()))
     }
 
     @Test

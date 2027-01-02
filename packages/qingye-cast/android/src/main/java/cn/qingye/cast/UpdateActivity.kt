@@ -54,7 +54,7 @@ class UpdateActivity : CastActivity() {
             val width = if (resources.configuration.screenWidthDp > 520) dp(520) else -1
             addView(page, FrameLayout.LayoutParams(width, -1, Gravity.CENTER_HORIZONTAL))
         })
-        if (saved == null && intent.getBooleanExtra("check", false)) center.check(true)
+        if (saved == null && intent.getBooleanExtra("check", false)) center.check(true, center.local.channel)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -89,6 +89,7 @@ class UpdateActivity : CastActivity() {
 
     override fun onPause() {
         center.observe = null
+        if (isFinishing) center.leavePage()
         super.onPause()
     }
 
@@ -180,6 +181,22 @@ class UpdateActivity : CastActivity() {
             if (message.isNotEmpty()) row(text(message, 15, muted), 7)
         }
 
+    private fun channels(state: UpdateState) = line().apply {
+        background = rounded(soft, 16)
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        for (channel in Channel.entries) {
+            val selected = channel == state.channel
+            expand(centered(channel.title, 15, if (selected) green else muted, selected).apply {
+                minimumHeight = dp(48)
+                isSelected = selected
+                isFocusable = true
+                isEnabled = !state.busy
+                if (selected) background = rounded(paper, 12)
+                setOnClickListener { center.switchTo(channel) }
+            })
+        }
+    }
+
     private fun render(state: UpdateState) {
         if (rendered?.copy(bytes = state.bytes) == state) {
             if (state.phase == Phase.DOWNLOADING) progress(state.bytes, requireNotNull(state.release).length)
@@ -189,7 +206,7 @@ class UpdateActivity : CastActivity() {
         val phase = state.phase
         val local = center.local
         val release = state.release?.takeUnless { phase == Phase.CHECKING }
-        val current = phase == Phase.CURRENT || phase == Phase.INSTALLED
+        val current = phase == Phase.CURRENT || phase == Phase.INSTALLED || phase == Phase.NO_PREVIEW
         refresh.visibility = if (state.busy || current || phase == Phase.FAILED || phase == Phase.IDLE)
             View.INVISIBLE else View.VISIBLE
         body.removeAllViews()
@@ -197,22 +214,31 @@ class UpdateActivity : CastActivity() {
         scroll.scrollTo(0, 0)
         val focused = release != null && phase != Phase.OFFER
         val small = compact || focused || resources.configuration.fontScale > 1.2f
-        if (resources.configuration.screenHeightDp > 420)
-            body.row(mark(small), if (small) 2 else 20)
+        body.row(channels(state), 6)
+        if (resources.configuration.screenHeightDp > 500) body.row(mark(small), if (small) 4 else 16)
+        val returning = state.channel == Channel.STABLE && local.channel == Channel.PREVIEW
         val heading = when (phase) {
-            Phase.CURRENT -> "已是最新版本"
+            Phase.CURRENT -> "已是最新" + state.channel.title
+            Phase.NO_PREVIEW -> "暂无预测试版"
             Phase.INSTALLED -> "更新成功"
-            else -> "青野设备 " + (release?.name ?: local.name)
+            Phase.CHECKING -> "正在检查" + state.channel.title
+            else -> release?.let { state.channel.title + " " + it.name } ?: "青野设备"
         }
-        body.row(centered(heading, if (small) 23 else 26, ink, true), if (small) 6 else 16)
-        val subtitle = when {
-            release != null -> "当前版本 " + local.name + "   ·   " + size(release.length)
-            else -> "当前版本 " + local.name + "（" + local.code + "）"
-        }
+        body.row(centered(heading, if (small) 21 else 24, ink, true), if (small) 6 else 12)
+        val subtitle = "当前" + local.channel.title + " " + local.name +
+            if (release != null) "   ·   " + size(release.length) else ""
         body.row(centered(subtitle, 14, muted), 6)
+        val guide = when {
+            phase == Phase.NO_PREVIEW -> "最新正式版下还没有预测试包，可切换到正式版查看更新。"
+            phase != Phase.OFFER && phase != Phase.CURRENT -> null
+            returning -> "切回后保留配对和设置，后续只提醒正式版更新。"
+            state.channel == Channel.PREVIEW -> "预测试功能可能不稳定。你可以随时切回正式版。"
+            else -> "正式版只提醒稳定更新。想试用新功能，可切换到预测试版。"
+        }
+        if (guide != null) body.row(centered(guide, 14, muted), 12)
 
         val panel = when (phase) {
-            Phase.CHECKING -> status("正在检查更新", "正在获取最新的发布信息…", true, false)
+            Phase.CHECKING -> status("正在获取发布信息…", "", true, false)
             Phase.DOWNLOADING -> downloadPanel(requireNotNull(release)).also { progress(state.bytes, release.length) }
             Phase.VERIFYING -> status("正在校验安装包", "核对文件完整性、应用签名和版本号。", true, false)
             Phase.PERMISSION -> status("允许安装更新", "请在系统设置中允许青野设备安装应用。返回后，在系统弹窗中确认更新。", false, false)
@@ -247,11 +273,15 @@ class UpdateActivity : CastActivity() {
             Phase.CHECKING -> action("取消检查", R.drawable.ic_close, fn = center::cancel)
             Phase.DOWNLOADING -> action("取消下载", R.drawable.ic_close, fn = center::cancel)
             Phase.DOWNLOAD_FAILED -> action("重新下载", R.drawable.ic_refresh, true, center::download)
-            Phase.OFFER -> action("下载更新", R.drawable.ic_update, true, center::download)
+            Phase.OFFER -> action(when {
+                returning -> "下载并切回正式版"
+                state.channel == Channel.PREVIEW -> "下载预测试版"
+                else -> "下载更新"
+            }, R.drawable.ic_update, true, center::download)
             Phase.READY -> action("继续安装", R.drawable.ic_install, true, center::install)
             Phase.PERMISSION -> action("前往设置", R.drawable.ic_next, true, ::settings)
             Phase.INSTALLED -> action("完成", R.drawable.ic_install, true) { finish() }
-            Phase.IDLE, Phase.FAILED, Phase.CURRENT ->
+            Phase.IDLE, Phase.FAILED, Phase.CURRENT, Phase.NO_PREVIEW ->
                 action("重新检查", R.drawable.ic_refresh, true) { center.check(true) }
             else -> null
         }

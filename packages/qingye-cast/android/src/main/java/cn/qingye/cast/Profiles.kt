@@ -11,7 +11,7 @@ internal enum class Quality(
     val mbps: Int,
 ) {
     AUTO("自动 · 原生优先 · 最高 120 FPS", 3200, 1440, 120, 64),
-    FAST("极速 · 高帧优先 · 最高 240 FPS", 2560, 1440, 240, 52),
+    FAST("极速 · 高帧优先 · 120 FPS", 2560, 1440, 120, 52),
     BALANCED("均衡 · 1080p / 90 FPS", 1920, 1080, 90, 32),
     CLEAR("高清 · 2K / 60 FPS", 3200, 1440, 60, 48),
     ECO("省电 · 720p / 30 FPS", 1280, 720, 30, 8),
@@ -27,7 +27,7 @@ internal data class Candidate(val edge: Int, val short: Int, val fps: Int) {
     }
 }
 
-internal fun modes(q: Quality, tier: Int, modern: Boolean, maxFps: Int = 120): List<Candidate> {
+internal fun modes(q: Quality, tier: Int, modern: Boolean): List<Candidate> {
     val edges =
         listOf(
             3840 to 2160,
@@ -54,11 +54,9 @@ internal fun modes(q: Quality, tier: Int, modern: Boolean, maxFps: Int = 120): L
     val cap = when (tier) {
         THERMAL_TIER -> 60
         4 -> 90
-        0 -> if (modern && q == Quality.FAST) maxFps.coerceIn(120, 240) else 120
         else -> 120
     }
-    val rates = listOf(cap, 240, 200, 180, 165, 144, 120, 90, 60, 30)
-        .distinct().filter { it <= min(q.fps, cap) }
+    val rates = listOf(120, 90, 60, 30).filter { it <= min(q.fps, cap) }
     val sizes = edges.filter { (w, h) -> w <= limit && h <= q.short }
     val candidates = sizes.flatMap { (w, h) -> rates.map { Candidate(w, h, it) } }
     return candidates

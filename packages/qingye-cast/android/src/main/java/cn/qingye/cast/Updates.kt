@@ -17,59 +17,6 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
 import javax.net.ssl.HttpsURLConnection
-import org.json.JSONArray
-
-private const val REPO = "xh20220630/qingye-board"
-private const val MAX_APK = 48 * 1024 * 1024
-private const val ASSET = "QingyeCast.apk"
-private val tag = Regex("""cast-android-v(\d+\.\d+\.\d+)""")
-private val label = Regex("""android-(\d+)-([a-f0-9]{64})""")
-
-internal data class Installed(val code: Long, val name: String)
-
-internal data class Release(
-    val code: Long,
-    val name: String,
-    val sha: String,
-    val length: Long,
-    val changes: List<String> = emptyList(),
-) {
-    val url
-        get() = "https://github.com/$REPO/releases/download/cast-android-v$name/$ASSET"
-
-    val filename
-        get() = "QingyeCast-$code-$sha.apk"
-
-    fun newerThan(local: Installed) = code > local.code && name != local.name
-
-    fun valid() =
-        code in 1..2_100_000_000L && length in 1L..MAX_APK.toLong() &&
-            tag.matches("cast-android-v$name") && label.matches("android-$code-$sha")
-}
-
-internal fun releases(json: String): List<Release> {
-    val all = JSONArray(json)
-    return buildList {
-        for (i in 0 until all.length()) {
-            val item = all.optJSONObject(i) ?: continue
-            if (item.optBoolean("draft") || item.optBoolean("prerelease")) continue
-            val name = tag.matchEntire(item.optString("tag_name"))?.groupValues?.get(1) ?: continue
-            val files = item.optJSONArray("assets") ?: continue
-            val notes = item.optJSONArray("changes")
-            val changes = (0 until minOf(notes?.length() ?: 0, 4)).mapNotNull {
-                notes?.optString(it)?.trim()?.take(90)?.takeIf(String::isNotEmpty)
-            }
-            for (j in 0 until files.length()) {
-                val asset = files.optJSONObject(j) ?: continue
-                if (asset.optString("name") != ASSET) continue
-                val parts = label.matchEntire(asset.optString("label"))?.groupValues ?: continue
-                val code = parts[1].toLongOrNull() ?: continue
-                val release = Release(code, name, parts[2], asset.optLong("size"), changes)
-                if (release.valid()) add(release)
-            }
-        }
-    }
-}
 
 @Suppress("DEPRECATION")
 private fun PackageInfo.code() =
@@ -137,9 +84,10 @@ internal class Updates(private val app: Context) {
     }
 
     fun firstOpenAfterUpgrade(local: Installed): Boolean {
-        if (prefs.getLong("openedVersion", 0) >= local.code) return false
+        if (prefs.getLong("openedVersion", 0) == local.code &&
+            prefs.getString("openedName", null) == local.name) return false
         val info = pm.getPackageInfo(app.packageName, 0)
-        prefs.edit().putLong("openedVersion", local.code).apply()
+        prefs.edit().putLong("openedVersion", local.code).putString("openedName", local.name).apply()
         return info.lastUpdateTime > info.firstInstallTime
     }
 
@@ -150,7 +98,7 @@ internal class Updates(private val app: Context) {
             prefs.getString("hash", "").orEmpty(),
             prefs.getLong("length", 0),
             prefs.getString("changes", "").orEmpty().lines().filter(String::isNotBlank),
-        ).takeIf { it.valid() && it.newerThan(local) }
+        ).takeIf { it.valid() && it.canInstallOver(local) && (it.build.channel == local.channel || cached(it)) }
 
     fun due(): Boolean =
         (System.currentTimeMillis() - prefs.getLong("checked", 0L)) !in 0L until 12 * 3600000L
@@ -190,14 +138,14 @@ internal class Updates(private val app: Context) {
         throw IOException()
     }
 
-    fun check(manual: Boolean, transfer: Transfer): Release? {
+    fun check(manual: Boolean, transfer: Transfer): UpdateCatalog {
         val fresh = if (manual) "?t=" + System.currentTimeMillis() else ""
         val endpoints = listOf(
             "https://raw.githubusercontent.com/$REPO/cast-updates/latest.json$fresh",
             "https://api.github.com/repos/$REPO/releases?per_page=30",
         )
         val local = installed()
-        var latest: Release? = null
+        var latest: UpdateCatalog? = null
         for (endpoint in endpoints) {
             transfer.ensureActive()
             val result = runCatching {
@@ -213,24 +161,32 @@ internal class Updates(private val app: Context) {
                         data.write(buffer, 0, n)
                     }
                 }
-                releases(data.toString("UTF-8")).maxByOrNull { it.code }
+                catalog(releases(data.toString("UTF-8")))
             }.getOrNull() ?: continue
-            if (latest == null || result.code > latest.code) latest = result
-            if (result.code >= local.code) break
+            latest = result
+            if (result.stable.code >= local.code) break
         }
         transfer.ensureActive()
         val published = latest ?: throw IOException()
-        if ((published.code == local.code) != (published.name == local.name))
+        val stable = published.stable
+        if (stable.code < local.code || (stable.code == local.code) != (stable.name == local.base))
             throw UpdateError("发布信息与本机版本不一致，请稍后重新检查。")
-        prefs.edit()
-            .putLong("checked", System.currentTimeMillis())
+        return published
+    }
+
+    fun remember(published: Release?) {
+        val editor = prefs.edit().putLong("checked", System.currentTimeMillis())
+        if (published == null) {
+            editor.remove("releaseCode").apply()
+            return
+        }
+        editor
             .putLong("releaseCode", published.code)
             .putString("name", published.name)
             .putString("hash", published.sha)
             .putLong("length", published.length)
             .putString("changes", published.changes.joinToString("\n"))
             .apply()
-        return published.takeIf { it.newerThan(installed()) }
     }
 
     fun cached(release: Release) = file(release).length() == release.length
@@ -260,7 +216,7 @@ internal class Updates(private val app: Context) {
             ?: throw UpdateError("无法读取安装包，请重新下载。")
         val current = pm.getPackageInfo(app.packageName, flags)
         if (info.packageName != app.packageName || info.code() != release.code ||
-            info.versionName != release.name || !release.newerThan(Installed(current.code(), current.versionName.orEmpty()))
+            info.versionName != release.name || !release.canInstallOver(Installed(current.code(), current.versionName.orEmpty()))
         ) throw UpdateError("安装包版本与发布记录不符，或已安装此版本。请重新检查更新。")
         if (current.signers().isNullOrEmpty() || current.signers() != info.signers())
             throw UpdateError("安装包和当前应用的签名不同，无法覆盖安装。请确认使用的是青野设备正式版。")
@@ -303,7 +259,7 @@ internal class Updates(private val app: Context) {
     fun pendingSession() = prefs.getInt("session", -1)
 
     fun clearSession() {
-        prefs.edit().remove("session").remove("target").apply()
+        prefs.edit().remove("session").remove("target").remove("targetName").apply()
     }
 
     fun abandon() {
@@ -335,9 +291,10 @@ internal class Updates(private val app: Context) {
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 val result = PendingIntent.getBroadcast(app, id, callback, flags)
-                if (!release.newerThan(installed())) throw UpdateError("本机已安装相同或更高版本。")
+                if (!release.canInstallOver(installed())) throw UpdateError("本机已安装相同或更高版本。")
                 if (Status.active) throw UpdateError("请结束投屏后再安装更新。")
-                check(prefs.edit().putInt("session", id).putLong("target", release.code).commit())
+                check(prefs.edit().putInt("session", id).putLong("target", release.code)
+                    .putString("targetName", release.name).commit())
                 session.commit(result.intentSender)
             }
         } catch (e: Exception) {

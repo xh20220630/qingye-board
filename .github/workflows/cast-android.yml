@@ -36,15 +36,23 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.22.1'
-      - name: Set Android version
+      - name: Select stable release or next preview
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "CODE=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          echo "VERSION=1.1.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          set -euo pipefail
+          python3 -B -m unittest test_publish
+          gh auth setup-git
+          git clone --quiet --depth 1 --branch cast-updates --single-branch \
+            "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/cast-updates"
+          python3 publish.py plan
       - name: Test and build
+        if: env.SKIP != 'true'
         run: |
           bash gradlew --no-daemon --console=plain testDebugUnitTest lintRelease assembleRelease \
             -PcastVersionCode="$CODE" -PcastVersionName="$VERSION"
       - name: Sign and verify
+        if: env.SKIP != 'true'
         env:
           QY_CAST_KEYSTORE: ${{ secrets.QY_CAST_KEYSTORE }}
           QY_CAST_PASSWORD: ${{ secrets.QY_CAST_PASSWORD }}
@@ -65,48 +73,30 @@ jobs:
           "$bt/zipalign" -c -P 16 4 QingyeCast.apk
           sha256sum QingyeCast.apk > QingyeCast.apk.sha256
       - name: Publish Android release
+        if: env.SKIP != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           digest=$(cut -d ' ' -f 1 QingyeCast.apk.sha256)
-          tag="cast-android-v$VERSION"
+          label="android-$CODE-$digest"
           versioned="QingyeCast-$VERSION.apk"
-          bytes=$(stat -c%s QingyeCast.apk)
-          (( bytes > 0 && bytes <= 48 * 1024 * 1024 ))
-          gh auth setup-git
-          channel="$RUNNER_TEMP/cast-updates"
-          git init -q -b cast-updates "$channel"
-          git -C "$channel" remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-          if git -C "$channel" ls-remote --exit-code --heads origin cast-updates >/dev/null; then
-            git -C "$channel" pull --ff-only origin cast-updates
-            previous=$(jq -er '.[0].assets[0].label | capture("^android-(?<code>[0-9]+)-").code' "$channel/latest.json")
-            if (( CODE <= previous )); then
-              echo "Release $CODE already published or superseded by $previous"
-              exit 0
+          cp QingyeCast.apk "$versioned"
+          if (( PREVIEW > 0 )); then
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/assets.json"
+            if ! jq -e --arg name "$versioned" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/assets.json" >/dev/null; then
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$versioned#$label"
             fi
-          fi
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            cp QingyeCast.apk "$versioned"
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+          elif ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "青野设备 Android $VERSION" --latest=false \
               --notes-file release-notes.txt \
-              "QingyeCast.apk#android-$CODE-$digest" "$versioned" QingyeCast.apk.sha256
+              "QingyeCast.apk#$label" "$versioned" QingyeCast.apk.sha256
           fi
-          # 读取正式资产后再更新清单，保留旧客户端下载所需的固定名称和标签。
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,assets > "$RUNNER_TEMP/release.json"
-          jq -e --arg tag "$tag" --arg alias "$versioned" --arg sha "sha256:$digest" \
-            --arg expected "android-$CODE-$digest" --argjson bytes "$bytes" --rawfile notes release-notes.txt '
-              select(.tagName == $tag) |
-              [.assets[] | select(.size == $bytes and .digest == $sha)] as $files |
-              select(any($files[]; .name == $alias)) |
-              [$files[] | select(.name == "QingyeCast.apk" and .label == $expected) | {name,label,size}] as $apk |
-              select(($apk | length) == 1) |
-              [{tag_name:.tagName, assets:$apk, changes:($notes | split("\n") | map(select(length > 0)))}]
-            ' "$RUNNER_TEMP/release.json" > "$channel/latest.json"
-          cd "$channel"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,assets > "$RUNNER_TEMP/release.json"
+          python3 publish.py verify
+          cd "$RUNNER_TEMP/cast-updates"
           git add latest.json
-          git diff --cached --quiet && exit 0
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
             commit -m "Android $VERSION"
           git push origin HEAD:refs/heads/cast-updates

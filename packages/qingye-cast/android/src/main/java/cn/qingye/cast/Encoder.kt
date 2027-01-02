@@ -50,7 +50,7 @@ internal class Encoder
 private constructor(val mode: VideoMode, private val codec: MediaCodec, val surface: Surface) :
     Closeable {
     companion object {
-        fun open(w: Int, h: Int, q: Quality, level: Int, modern: Boolean, maxFps: Int): Encoder {
+        fun open(w: Int, h: Int, q: Quality, level: Int, modern: Boolean): Encoder {
             val encoders =
                 MediaCodecList(MediaCodecList.REGULAR_CODECS)
                     .codecInfos
@@ -59,7 +59,7 @@ private constructor(val mode: VideoMode, private val codec: MediaCodec, val surf
                     }
                     .sortedByDescending(::hardware)
             val tried = mutableSetOf<String>()
-            for (candidate in modes(q, level, modern, maxFps)) for (info in encoders) {
+            for (candidate in modes(q, level, modern)) for (info in encoders) {
                 val fps = candidate.fps
                 if (!hardware(info) && (fps > 30 || candidate.edge > 1920)) continue
                 val caps = runCatching { info.getCapabilitiesForType(MIME) }.getOrNull() ?: continue
@@ -90,8 +90,7 @@ private constructor(val mode: VideoMode, private val codec: MediaCodec, val surf
                                 if (fps < 120)
                                     setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
                             }
-                            // 静帧由独立心跳保活，避免编码器复制上一帧计入实际帧率。
-                            if (!modern) setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
+                            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
                             if (tuned) {
                                 setInteger(MediaFormat.KEY_PRIORITY, 0)
                                 setInteger(MediaFormat.KEY_LATENCY, 0)

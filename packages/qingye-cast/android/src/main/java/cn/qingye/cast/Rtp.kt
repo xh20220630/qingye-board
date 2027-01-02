@@ -212,15 +212,6 @@ internal class Pacer {
     private var due = 0L
     private var bytes = 0
 
-    // 30 FPS 时第一张跟随帧约 33 ms 后到达，排队 45 ms 就会触发丢帧。
-    // 为大 IDR 预留 60 ms 的发送窗口，只提高这一帧的发送速度，不增加编码码率。
-    fun keyRate(base: Int, payloadBytes: Long, encoded: Int, rtt: Int): Int {
-        if (encoded !in 20..40 || rtt !in 0..15 || base >= 24_000_000) return base
-        val wireBytes = payloadBytes * 115 / 100
-        val budget = wireBytes * 8 * 1000 / 60 / 2 // delay 对关键帧已按两倍码率调度。
-        return budget.coerceIn(base.toLong(), minOf(24_000_000L, base * 2L)).toInt()
-    }
-
     fun delay(now: Long, size: Int, rate: Int, catchUp: Boolean = false): Long {
         bytes += size
         // 低码率缩小批次以抑制突发，高码率避免亚毫秒唤醒拖慢发送线程。
@@ -375,7 +366,6 @@ internal class Sender(
     private val retryPacket = ByteBuffer.allocateDirect(1600)
     @Volatile private var retries: RetryCache? = null
     @Volatile private var rate = 0
-    @Volatile private var holdBurstUntil = 0L
     @Volatile private var failure: Exception? = null
     @Volatile private var metrics: IntArray? = null
     @Volatile private var closing = false
@@ -383,10 +373,6 @@ internal class Sender(
 
     fun setRate(value: Int) {
         rate = value
-    }
-
-    fun networkPressure() {
-        holdBurstUntil = System.nanoTime() + 2_000_000_000L
     }
 
     fun enableRetries() {
@@ -433,7 +419,6 @@ internal class Sender(
         }
         // 单包发送失败留给校验包修复，持续失败时交给会话层恢复。
         queue.congested.set(true)
-        networkPressure()
         val now = System.nanoTime()
         if (failedAt == 0L) failedAt = now
         if (now - failedAt >= 1_000_000_000L) throw IOException("无线网络暂时无法发送视频")
@@ -457,21 +442,10 @@ internal class Sender(
                     if (frame == null) packets.heartbeat()
                     else {
                         // 一个大帧发送期间降码率只影响后续帧，避免已经在途的 IDR 被再次拖慢。
-                        val normal = maxOf(rate, pacingRate * 3 / 4)
-                        val recent = metrics
-                        pacingRate =
-                            if (frame.key && recent != null && System.nanoTime() >= holdBurstUntil)
-                                pacer.keyRate(
-                                    normal,
-                                    frame.units.sumOf { (it.end - it.start).toLong() },
-                                    recent[2],
-                                    recent[8],
-                                )
-                            else normal
+                        pacingRate = maxOf(rate, pacingRate * 3 / 4)
                         sendingKey = frame.key
                         packets.frame(frame.mode, frame.timeUs, frame.units, frame.key)
                         sendingKey = false
-                        pacingRate = normal
                         sent.incrementAndGet()
                     }
                     val sample = metrics
@@ -499,7 +473,6 @@ internal class Sender(
 
     fun pressure(): Int {
         val nack = lastNack.getAndSet(0)
-        if (nack >= 3) networkPressure()
         return when {
             queue.stalled.getAndSet(false) || nack >= 8 -> 2
             nack >= 3 -> 1
