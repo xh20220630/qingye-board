@@ -163,8 +163,7 @@ class PatternActivity : CastActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
-        if (Build.VERSION.SDK_INT < 33 && keyCode == android.view.KeyEvent.KEYCODE_BACK &&
-            !event.isCanceled && chart != null) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_BACK && !event.isCanceled && chart != null) {
             menu()
             return true
         }
