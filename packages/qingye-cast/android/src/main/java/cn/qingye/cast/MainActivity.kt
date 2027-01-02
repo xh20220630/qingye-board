@@ -268,6 +268,10 @@ class MainActivity : CastActivity() {
             row(action("开始投屏", R.drawable.ic_play) { start(host) }, 10)
         }
 
+    private fun testChart() = option("画面测试", "帧率、清晰度与色彩", R.drawable.ic_screen) {
+        startActivity(Intent(this, PatternActivity::class.java))
+    }
+
     private fun render() {
         if (isDestroyed || isFinishing) return
         active = Status.active
@@ -342,6 +346,7 @@ class MainActivity : CastActivity() {
                 22,
             )
             val hint = if (recovering) "请保持 Wi-Fi 连接，恢复后将继续本次共享。" else "可以切换到其他应用，随时从通知栏结束共享。"
+            if (!recovering) content.row(testChart(), 14)
             content.row(text(hint, 14, muted).apply { gravity = Gravity.CENTER }, 16)
             return
         }
@@ -411,6 +416,7 @@ class MainActivity : CastActivity() {
                 else -> "仅共享画面，实际帧率取决于手机和网络。"
             }
         content.row(text(hint, 13, muted).apply { setPadding(dp(5), 0, 0, 0) }, 7)
+        content.row(testChart(), 14)
         val unpaired = nearby.values.filter { h -> linked.none { it.id == h.id } }
         if (empty || unpaired.isNotEmpty()) {
             content.row(text("附近的电脑", 16, ink, true), if (compact) 14 else 23)

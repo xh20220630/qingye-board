@@ -200,6 +200,7 @@ class ProjectionService : Service() {
                                 cfg.getLong("ssrc").toInt(),
                                 cfg.optInt("media", 1) >= 2,
                                 cfg.optBoolean("flow"),
+                                cfg.optBoolean("testStats"),
                             )
                             .use { sender ->
                                 if (cfg.optBoolean("nack")) {

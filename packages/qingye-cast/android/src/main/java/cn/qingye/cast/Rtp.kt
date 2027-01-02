@@ -205,6 +205,16 @@ internal class RepairPackets(private val ssrc: Int, private val emit: (ByteArray
         if (rtt >= 0) header.putShort(20, rtt.coerceAtMost(65534).toShort())
         send(103, if (rtt >= 0) 22 else 20)
     }
+
+    fun diagnostics(pattern: PatternStats?, largestKey: Int, largestDelta: Int) {
+        wire[12] = (pattern?.id ?: 0).toByte()
+        wire[13] = (pattern?.target ?: 0).toByte()
+        header.putShort(14, (pattern?.drawn ?: 0).coerceIn(0, 65535).toShort())
+        header.putInt(16, pattern?.elapsedMs ?: 0)
+        header.putInt(20, largestKey)
+        header.putInt(24, largestDelta)
+        send(104, 28)
+    }
 }
 
 // 系统迟唤醒后最多抵扣一批的时间，不能攒下整帧的突发额度。
@@ -212,12 +222,13 @@ internal class Pacer {
     private var due = 0L
     private var bytes = 0
 
-    // 30 FPS 时第一张跟随帧约 33 ms 后到达，排队 45 ms 就会触发丢帧。
-    // 为大 IDR 预留 60 ms 的发送窗口，只提高这一帧的发送速度，不增加编码码率。
-    fun keyRate(base: Int, payloadBytes: Long, encoded: Int, rtt: Int): Int {
-        if (encoded !in 20..40 || rtt !in 0..15 || base >= 24_000_000) return base
+    // 只给健康链路上的大帧短时提速，争取在下一帧等满 45 ms 前发完。保留总码率和发送上限。
+    fun frameRate(base: Int, payloadBytes: Long, encoded: Int, rtt: Int, key: Boolean): Int {
+        if (encoded !in 20..60 || rtt !in 0..15 || base >= 24_000_000) return base
         val wireBytes = payloadBytes * 115 / 100
-        val budget = wireBytes * 8 * 1000 / 60 / 2 // delay 对关键帧已按两倍码率调度。
+        val budgetMs = minOf(60, 1000 / encoded + 27)
+        val multiplier = if (key) 20 else 15
+        val budget = wireBytes * 80_000L / budgetMs / multiplier
         return budget.coerceIn(base.toLong(), minOf(24_000_000L, base * 2L)).toInt()
     }
 
@@ -357,6 +368,7 @@ internal class Sender(
     source: Int,
     val modern: Boolean,
     private val reportFlow: Boolean = false,
+    private val reportDiagnostics: Boolean = false,
 ) : Closeable {
     private val address = InetSocketAddress(ip, port)
     private val socket =
@@ -452,21 +464,20 @@ internal class Sender(
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
                 }
                 var lastMetrics: IntArray? = null
+                var largestKey = 0
+                var largestDelta = 0
                 while (!closing) {
                     val frame = queue.poll(600)
                     if (frame == null) packets.heartbeat()
                     else {
-                        // 一个大帧发送期间降码率只影响后续帧，避免已经在途的 IDR 被再次拖慢。
                         val normal = maxOf(rate, pacingRate * 3 / 4)
                         val recent = metrics
+                        val bytes = frame.units.sumOf { it.end - it.start }
+                        if (frame.key) largestKey = maxOf(largestKey, bytes)
+                        else largestDelta = maxOf(largestDelta, bytes)
                         pacingRate =
-                            if (frame.key && recent != null && System.nanoTime() >= holdBurstUntil)
-                                pacer.keyRate(
-                                    normal,
-                                    frame.units.sumOf { (it.end - it.start).toLong() },
-                                    recent[2],
-                                    recent[8],
-                                )
+                            if (recent != null && System.nanoTime() >= holdBurstUntil)
+                                pacer.frameRate(normal, bytes.toLong(), recent[2], recent[8], frame.key)
                             else normal
                         sendingKey = frame.key
                         packets.frame(frame.mode, frame.timeUs, frame.units, frame.key)
@@ -478,6 +489,11 @@ internal class Sender(
                     if (sample != null && sample !== lastMetrics) {
                         repair?.telemetry(sample[0], sample[1], sample[2], sample[3])
                         if (reportFlow) repair?.flow(sample[4], sample[5], sample[6], sample[7], sample[8])
+                        if (reportDiagnostics) {
+                            repair?.diagnostics(PatternMonitor.current, largestKey, largestDelta)
+                            largestKey = 0
+                            largestDelta = 0
+                        }
                         lastMetrics = sample
                     }
                 }

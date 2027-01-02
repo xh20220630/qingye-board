@@ -27,7 +27,7 @@ class TransportTest {
     fun largeKeyframeLeavesRoomForTheNext30fpsFrameOnAHealthyLink() {
         val rate = 13_600_000
         val pacer = Pacer()
-        val paced = pacer.keyRate(rate, 300_000, 30, 7)
+        val paced = pacer.frameRate(rate, 300_000, 30, 7, true)
         fun millis(bps: Int): Long {
             val clock = Pacer()
             var now = 1_000_000_000L
@@ -36,11 +36,21 @@ class TransportTest {
         }
         assertTrue(millis(rate) > 33 + 45)
         assertTrue(millis(paced) in 55L..62L)
-        assertEquals(rate, pacer.keyRate(rate, 300_000, 30, -1))
-        assertEquals(rate, pacer.keyRate(rate, 300_000, 30, 80))
-        assertEquals(rate, pacer.keyRate(rate, 300_000, 120, 7))
-        assertEquals(rate, pacer.keyRate(rate, 50_000, 30, 7))
-        assertEquals(24_000_000, pacer.keyRate(rate, 2_000_000, 30, 7))
+        assertEquals(rate, pacer.frameRate(rate, 300_000, 30, -1, true))
+        assertEquals(rate, pacer.frameRate(rate, 300_000, 30, 80, true))
+        assertEquals(rate, pacer.frameRate(rate, 300_000, 120, 7, true))
+        assertEquals(rate, pacer.frameRate(rate, 50_000, 30, 7, true))
+        assertEquals(24_000_000, pacer.frameRate(rate, 2_000_000, 30, 7, true))
+    }
+
+    @Test
+    fun largeDeltaFramesOnlyAccelerateWithLowRttAndBoundedCadence() {
+        val p = Pacer()
+        val base = 14_000_000
+        assertEquals(base, p.frameRate(base, 53_000, 31, 8, false))
+        assertEquals(24_000_000, p.frameRate(base, 260_000, 51, 8, false))
+        assertEquals(base, p.frameRate(base, 260_000, 51, 21, false))
+        assertEquals(base, p.frameRate(base, 260_000, 120, 6, false))
     }
 
     @Test
