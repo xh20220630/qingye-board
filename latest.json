@@ -1,18 +1,29 @@
 [
   {
     "tag_name": "cast-android-v1.1.11",
-    "run": 11,
+    "run": 12,
     "assets": [
       {
         "name": "QingyeCast.apk",
         "label": "android-10011-ad6cb90eda650b6efa7c04f0188d336a48fe396eb8f747cb6b0b8366f530ea31",
         "size": 1522550
+      },
+      {
+        "name": "QingyeCast-1.1.11-preview.1.apk",
+        "label": "android-10011-0bbe6548836fe1420718c75e6e9eb8abd2cc80aeb755b2b79537615d6ed96df6",
+        "size": 1522550,
+        "changes": [
+          "优化视频和直播投屏时的关键帧发送，减少排队造成的卡顿",
+          "极速档配合新版电脑端最高支持 240 FPS，实际帧率取决于片源和设备能力",
+          "画面静止时通过心跳保持连接，避免重复编码同一画面"
+        ]
       }
     ],
     "changes": [
       "在「检查更新」中分别查看正式版和最新预测试版",
       "预测试版支持切回正式版，保留已有配对和设置",
       "正式版默认只提醒正式更新，选中渠道后再确认下载"
-    ]
+    ],
+    "preview": 1
   }
 ]
