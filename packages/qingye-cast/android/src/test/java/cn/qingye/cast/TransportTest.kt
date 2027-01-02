@@ -11,6 +11,39 @@ import org.junit.Test
 
 class TransportTest {
     @Test
+    fun ultraHighRefreshNeedsBothPeersAndKeepsTheFallbacks() {
+        val fast = modes(Quality.FAST, 0, true, 240)
+        assertEquals(240, fast.first().fps)
+        assertTrue(fast.any { it.fps == 120 })
+        assertEquals(165, modes(Quality.FAST, 0, true, 165).first().fps)
+        assertEquals(120, modes(Quality.FAST, 0, false, 240).first().fps)
+        assertEquals(120, modes(Quality.FAST, 0, true).first().fps)
+        assertEquals(120, modes(Quality.FAST, 1, true, 240).first().fps)
+        assertEquals(120, modes(Quality.AUTO, 0, true, 240).first().fps)
+        assertEquals(60, modes(Quality.FAST, 5, true, 240).first().fps)
+    }
+
+    @Test
+    fun largeKeyframeLeavesRoomForTheNext30fpsFrameOnAHealthyLink() {
+        val rate = 13_600_000
+        val pacer = Pacer()
+        val paced = pacer.keyRate(rate, 300_000, 30, 7)
+        fun millis(bps: Int): Long {
+            val clock = Pacer()
+            var now = 1_000_000_000L
+            repeat(300) { now += clock.delay(now, 1150, bps, true) }
+            return (now - 1_000_000_000L) / 1_000_000L
+        }
+        assertTrue(millis(rate) > 33 + 45)
+        assertTrue(millis(paced) in 55L..62L)
+        assertEquals(rate, pacer.keyRate(rate, 300_000, 30, -1))
+        assertEquals(rate, pacer.keyRate(rate, 300_000, 30, 80))
+        assertEquals(rate, pacer.keyRate(rate, 300_000, 120, 7))
+        assertEquals(rate, pacer.keyRate(rate, 50_000, 30, 7))
+        assertEquals(24_000_000, pacer.keyRate(rate, 2_000_000, 30, 7))
+    }
+
+    @Test
     fun startupKeepsBandwidthForRepairs() {
         assertEquals(32_000_000, initialRate(VideoMode(1264, 2780, 120, 64_000_000)))
         assertEquals(50_000_000, initialRate(VideoMode(3840, 2160, 120, 100_000_000)))

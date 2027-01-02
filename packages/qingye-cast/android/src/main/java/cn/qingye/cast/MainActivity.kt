@@ -400,11 +400,11 @@ class MainActivity : CastActivity() {
             content.row(deviceCard(host), 9)
         }
         val mode = quality.label.substringBefore(" · ")
-        val detail = if (quality == Quality.AUTO) "自动" else mode + " · " + quality.fps + " FPS"
+        val detail = if (quality == Quality.AUTO) "自动" else "$mode · 最高 ${quality.fps} FPS"
         content.row(option("投屏画质", detail, R.drawable.ic_sliders, ::pickQuality), 16)
         val hint =
             when (quality) {
-                Quality.FAST -> "优先帧率，实际帧率取决于系统和应用。"
+                Quality.FAST -> "最高 240 FPS，需高刷屏、硬件编码和新版电脑端支持。实际帧率随内容变化。"
                 Quality.QHD,
                 Quality.UHD -> "保留屏幕原始比例，画质最高为手机原生分辨率。"
                 Quality.AUTO -> "按设备和网络调整画质，最高 120 FPS。"

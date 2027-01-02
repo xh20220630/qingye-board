@@ -207,7 +207,7 @@ class ProjectionService : Service() {
                                     control.resend = sender::resend
                                 }
                                 try {
-                                    stream(projection, control, sender, quality)
+                                    stream(projection, control, sender, quality, cfg.optInt("maxFps", 120))
                                 } catch (e: IOException) {
                                     control.closed.set(true)
                                     throw e
@@ -249,10 +249,16 @@ class ProjectionService : Service() {
         control: Control,
         sender: Sender,
         quality: Quality,
+        receiverFps: Int,
     ) {
         val screen =
             getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
                 ?: error("无法获取当前屏幕")
+        val mode = screen.mode
+        val panelFps = screen.supportedModes
+            .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+            .maxOfOrNull { (it.refreshRate + 0.5f).toInt() } ?: 120
+        val maxFps = minOf(panelFps, receiverFps)
         val metrics = DisplayMetrics()
         var encoder: Encoder? = null
         var lastSize = 0L
@@ -287,7 +293,7 @@ class ProjectionService : Service() {
                         encoder?.close()
                         encoder = null
                         appliedTier = controlRate.tier
-                        val opened = Encoder.open(w, h, quality, appliedTier, sender.modern)
+                        val opened = Encoder.open(w, h, quality, appliedTier, sender.modern, maxFps)
                         encoder = opened
                         val m = opened.mode
                         opened.bitrate(previousRate ?: initialRate(m))
@@ -321,11 +327,15 @@ class ProjectionService : Service() {
                 val requested = control.force.getAndSet(false)
                 if (sender.needsKey() || requested) enc.keyframe()
                 val ratio = control.loss.getAndSet(-1)
-                val overloaded = control.slow.getAndSet(false) or sender.congested()
+                val receiverSlow = control.slow.getAndSet(false)
+                val overloaded = receiverSlow or sender.congested()
+                if (ratio > 0 || receiverSlow) sender.networkPressure()
                 var stress = 0
                 if (now >= nextPressure) {
                     nextPressure = now + 100
-                    stress = maxOf(sender.pressure(), control.probe?.pressure() ?: 0)
+                    val linkStress = control.probe?.pressure() ?: 0
+                    if (linkStress > 0) sender.networkPressure()
+                    stress = maxOf(sender.pressure(), linkStress)
                 }
                 if (ratio >= 0 || overloaded || stress > 0) {
                     enc.bitrate(controlRate.update(now, ratio, overloaded, enc.rate, enc.mode.rate, stress))
@@ -348,6 +358,7 @@ class ProjectionService : Service() {
                             appliedTier > 0 && m.fps == 120 ->
                                 "\n网络繁忙，已调低分辨率，保留 120 FPS 上限。"
                             appliedTier > 0 -> "\n已降低负载，连接稳定后会逐级恢复画质。"
+                            quality == Quality.FAST -> "\n本次上限 ${m.fps} FPS，实际帧率随内容和系统变化。"
                             m.fps < quality.fps -> "\n当前编码档位上限 ${m.fps} FPS，可切换极速档。"
                             hz in 1..65 && quality.fps > 65 ->
                                 "\n当前手机屏幕模式为 ${hz} Hz，请检查系统和游戏的高帧率设置。"
